@@ -224,7 +224,7 @@ private enum class TT {
     LSHIFT, RSHIFT, URSHIFT, PLUSEQ, MINUSEQ, STAREQ, SLASHEQ, PERCENTEQ, POWEQ,
     ANDEQ, OREQ, CARETEQ, LSHIFTEQ, RSHIFTEQ, URSHIFTEQ,
     PLUSPLUS, MINUSMINUS, DOT, COMMA, SEMI, COLON, QUESTION, QQ, QDOT, LPAREN, RPAREN,
-    LBRACE, RBRACE, LBRACKET, RBRACKET, SPREAD, EOF
+    LBRACE, RBRACE, LBRACKET, RBRACKET, SPREAD, ARROW, EOF
 }
 
 private data class Token(val type: TT, val raw: String, val pos: Int)
@@ -443,7 +443,7 @@ private class Lexer(private val src: String) {
             }
             '/' -> if (next == '=') adv(TT.SLASHEQ, 1) else Token(TT.SLASH, "/", start)
             '%' -> if (next == '=') adv(TT.PERCENTEQ, 1) else Token(TT.PERCENT, "%", start)
-            '=' -> when { next == '=' && nn == '=' -> adv(TT.EQEQEQ, 2); next == '=' -> adv(TT.EQEQ, 1); else -> Token(TT.EQ, "=", start) }
+            '=' -> when { next == '>' -> adv(TT.ARROW, 1); next == '=' && nn == '=' -> adv(TT.EQEQEQ, 2); next == '=' -> adv(TT.EQEQ, 1); else -> Token(TT.EQ, "=", start) }
             '!' -> when { next == '=' && nn == '=' -> adv(TT.NEQEQ, 2); next == '=' -> adv(TT.NEQ, 1); else -> Token(TT.NOT, "!", start) }
             '<' -> when { next == '<' && nn == '=' -> adv(TT.LSHIFTEQ, 2); next == '<' -> adv(TT.LSHIFT, 1); next == '=' -> adv(TT.LTEQ, 1); else -> Token(TT.LT, "<", start) }
             '>' -> when { next == '>' && nn == '>' && src.getOrNull(pos + 2) == '=' -> adv(TT.URSHIFTEQ, 3); next == '>' && nn == '=' -> adv(TT.RSHIFTEQ, 2); next == '>' && nn == '>' -> adv(TT.URSHIFT, 2); next == '>' -> adv(TT.RSHIFT, 1); next == '=' -> adv(TT.GTEQ, 1); else -> Token(TT.GT, ">", start) }
@@ -479,6 +479,8 @@ private class Lexer(private val src: String) {
         return tok
     }
     fun matchIf(t: TT): Boolean = if (peek().type == t) { consume(); true } else false
+    fun mark(): Int = idx
+    fun reset(mark: Int) { idx = mark }
 }
 
 private sealed class Node
@@ -812,6 +814,31 @@ private class Parser(private val lex: Lexer) {
     }
 
     private fun parseAssign(): Node {
+        // Audit-23 #17: arrow functions. `x => body` and
+        // `(a, b) => body`; the parenthesised form needs a
+        // speculative param parse with rewind, since `(a + b)`
+        // is just a grouped expression. Expression bodies
+        // desugar to a return. (`this` is not captured the
+        // way real arrows do — a documented approximation;
+        // deobfuscation arrows rarely rely on it.)
+        if (lex.peek().type == TT.IDENT && lex.peek(1).type == TT.ARROW) {
+            val param = lex.consume().raw
+            lex.consume() // =>
+            return parseArrowBody(listOf(param), emptyList(), null)
+        }
+        if (lex.peek().type == TT.LPAREN) {
+            val mark = lex.mark()
+            val params = try {
+                parseParams()
+            } catch (e: Exception) {
+                null
+            }
+            if (params != null && lex.peek().type == TT.ARROW) {
+                lex.consume() // =>
+                return parseArrowBody(params.names, params.prefix, params.rest)
+            }
+            lex.reset(mark)
+        }
         val left = parseTernary()
         val op = when (lex.peek().type) {
             TT.EQ -> "="; TT.PLUSEQ -> "+="; TT.MINUSEQ -> "-="; TT.STAREQ -> "*="; TT.SLASHEQ -> "/="; TT.PERCENTEQ -> "%="; TT.POWEQ -> "**="
@@ -820,6 +847,19 @@ private class Parser(private val lex: Lexer) {
         }
         lex.consume()
         return AssignExpr(op, left, parseAssign())
+    }
+
+    private fun parseArrowBody(
+        names: List<String>,
+        prefix: List<Node>,
+        rest: String?
+    ): Node {
+        val body = if (lex.peek().type == TT.LBRACE) {
+            parseBlock().stmts
+        } else {
+            listOf(ReturnStmt(parseAssign()))
+        }
+        return FuncExpr(null, names, prefix + body, rest)
     }
 
     private fun parseTernary(): Node {
