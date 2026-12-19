@@ -224,7 +224,7 @@ private enum class TT {
     LSHIFT, RSHIFT, URSHIFT, PLUSEQ, MINUSEQ, STAREQ, SLASHEQ, PERCENTEQ, POWEQ,
     ANDEQ, OREQ, CARETEQ, LSHIFTEQ, RSHIFTEQ, URSHIFTEQ,
     PLUSPLUS, MINUSMINUS, DOT, COMMA, SEMI, COLON, QUESTION, QQ, QDOT, LPAREN, RPAREN,
-    LBRACE, RBRACE, LBRACKET, RBRACKET, EOF
+    LBRACE, RBRACE, LBRACKET, RBRACKET, SPREAD, EOF
 }
 
 private data class Token(val type: TT, val raw: String, val pos: Int)
@@ -451,7 +451,7 @@ private class Lexer(private val src: String) {
             '|' -> when { next == '|' -> adv(TT.OR, 1); next == '=' -> adv(TT.OREQ, 1); else -> Token(TT.PIPE, "|", start) }
             '^' -> if (next == '=') adv(TT.CARETEQ, 1) else Token(TT.CARET, "^", start)
             '~' -> Token(TT.TILDE, "~", start)
-            '.' -> Token(TT.DOT, ".", start)
+            '.' -> if (next == '.' && nn == '.') adv(TT.SPREAD, 2) else Token(TT.DOT, ".", start)
             ',' -> Token(TT.COMMA, ",", start)
             ';' -> Token(TT.SEMI, ";", start)
             ':' -> Token(TT.COLON, ":", start)
@@ -502,7 +502,7 @@ private data class CondExpr(val test: Node, val cons: Node, val alt: Node) : Nod
 private data class NullishExpr(val left: Node, val right: Node) : Node()
 private data class TypeofExpr(val expr: Node) : Node()
 private data class SeqExpr(val exprs: List<Node>) : Node()
-private data class FuncExpr(val name: String?, val params: List<String>, val body: List<Node>) : Node()
+private data class FuncExpr(val name: String?, val params: List<String>, val body: List<Node>, val restParam: String? = null) : Node()
 private data class VarDecl(val decls: List<Pair<String, Node?>>) : Node()
 private data class ExprStmt(val expr: Node) : Node()
 private data class BlockStmt(val stmts: List<Node>) : Node()
@@ -634,19 +634,46 @@ private class Parser(private val lex: Lexer) {
         lex.consume() // "function"
         val name = if (lex.peek().type == TT.IDENT) lex.consume().raw else null
         val params = parseParams()
-        val body = parseBlock().stmts
-        return if (name != null) VarDecl(listOf(name to FuncExpr(name, params, body))) else FuncExpr(name, params, body)
+        val body = params.prefix + parseBlock().stmts
+        val fn = FuncExpr(name, params.names, body, params.rest)
+        return if (name != null) VarDecl(listOf(name to fn)) else fn
     }
 
-    private fun parseParams(): List<String> {
+    // Audit-23 #16: default values desugar to a body prefix
+    // (`if (a === undefined) a = <default>`), rest collects
+    // the tail arguments at call time.
+    private class ParamList(
+        val names: List<String>,
+        val prefix: List<Node>,
+        val rest: String?
+    )
+
+    private fun parseParams(): ParamList {
         lex.expect(TT.LPAREN)
         val params = mutableListOf<String>()
+        val prefix = mutableListOf<Node>()
+        var rest: String? = null
         while (lex.peek().type != TT.RPAREN && lex.peek().type != TT.EOF) {
-            params.add(lex.expect(TT.IDENT).raw)
+            if (lex.matchIf(TT.SPREAD)) {
+                rest = lex.expect(TT.IDENT).raw
+            } else {
+                val name = lex.expect(TT.IDENT).raw
+                params.add(name)
+                if (lex.matchIf(TT.EQ)) {
+                    val def = parseAssign()
+                    prefix.add(
+                        IfStmt(
+                            BinExpr("===", Ident(name), UndefinedLit),
+                            ExprStmt(AssignExpr("=", Ident(name), def)),
+                            null
+                        )
+                    )
+                }
+            }
             if (!lex.matchIf(TT.COMMA)) break
         }
         lex.expect(TT.RPAREN)
-        return params
+        return ParamList(params, prefix, rest)
     }
 
     private fun parseReturn(): ReturnStmt {
@@ -1050,7 +1077,7 @@ private class Parser(private val lex: Lexer) {
                     "function" -> {
                         val fname = if (lex.peek().type == TT.IDENT) lex.consume().raw else null
                         val params = parseParams()
-                        FuncExpr(fname, params, parseBlock().stmts)
+                        FuncExpr(fname, params.names, params.prefix + parseBlock().stmts, params.rest)
                     }
                     else -> Ident(name)
                 }
@@ -1402,6 +1429,7 @@ private class JsFunction(
     val params: List<String>,
     val body: List<Node>,
     val closure: Scope,
+    val restParam: String? = null,
 )
 
 private class Scope(val parent: Scope? = null, val isFunctionRoot: Boolean = false) {
@@ -1841,7 +1869,7 @@ private class JsInterpreter(
             // rewritten to VarDecl by the parser, so they keep
             // their binding from there; the in-body binding is
             // installed at call time in callAny.
-            JsFunction(node.name, node.params, node.body, scope)
+            JsFunction(node.name, node.params, node.body, scope, node.restParam)
         }
         is SeqExpr -> node.exprs.fold(Unit as Any?) { _, e -> evalExpr(e, scope) }
         is TypeofExpr -> {
@@ -2344,6 +2372,9 @@ private class JsInterpreter(
             fnScope.define("this", thisVal)
             fnScope.define("arguments", JsList(args.toMutableList()))
             callee.params.forEachIndexed { i, p -> fnScope.define(p, args.getOrElse(i) { Unit }) }
+            callee.restParam?.let { rest ->
+                fnScope.define(rest, JsList(args.drop(callee.params.size).toMutableList()))
+            }
             try {
                 var last: Any? = Unit
                 for (s in callee.body) last = execNode(s, fnScope)
