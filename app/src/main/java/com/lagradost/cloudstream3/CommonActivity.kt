@@ -247,16 +247,19 @@ object CommonActivity {
 
         MainActivity.activityResultLauncher =
             componentActivity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-                if (result.resultCode == AppCompatActivity.RESULT_OK) {
-                    val actionUid =
-                        getKey<String>("last_click_action") ?: return@registerForActivityResult
+                // Audit-23 #41: consume the pending action keys
+                // on ANY result. They used to survive a
+                // RESULT_CANCELED, so a later unrelated OK
+                // result ran the stale handler against the
+                // stale last_opened episode.
+                val actionUid = getKey<String>("last_click_action")
+                removeKey("last_click_action")
+                if (result.resultCode == AppCompatActivity.RESULT_OK && actionUid != null) {
                     Log.d(TAG, "Loading action $actionUid result handler")
                     val action = VideoClickActionHolder.getByUniqueId(actionUid) as? OpenInAppAction
-                        ?: return@registerForActivityResult
-                    action.onResultSafe(act, result.data)
-                    removeKey("last_click_action")
-                    removeKey("last_opened")
+                    action?.onResultSafe(act, result.data)
                 }
+                removeKey("last_opened")
             }
 
         // Ask for notification permissions on Android 13

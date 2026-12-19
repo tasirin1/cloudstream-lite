@@ -32,6 +32,12 @@ class PlayInBrowserAction: VideoClickAction() {
         index: Int?
     ) {
         val link = result.links.getOrNull(index ?: 0) ?: return
+        // Audit-23 #41: "Play in Browser" must not become a
+        // launcher for arbitrary provider-supplied schemes
+        // (market://, tel:, file://, other apps' deep links).
+        if (!link.url.startsWith("http://") &&
+            !link.url.startsWith("https://")
+        ) return
         val i = Intent(Intent.ACTION_VIEW)
         i.data = link.url.toUri()
         launch(i)

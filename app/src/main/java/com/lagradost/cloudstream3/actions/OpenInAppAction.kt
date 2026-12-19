@@ -20,7 +20,13 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper
 import java.io.File
 
 fun updateDurationAndPosition(position: Long, duration: Long) {
+    // Audit-23 #41: position/duration come from an external
+    // player and were only checked positive — position far
+    // beyond duration or near Long.MAX_VALUE was stored and
+    // overflowed percent calculations downstream.
     if (position <= 0 || duration <= 0) return
+    if (duration > 7L * 24 * 60 * 60 * 1000) return
+    if (position > duration) return
     val episode = getKey<ResultEpisode>("last_opened") ?: return
     DataStoreHelper.setViewPosAndResume(episode.id, position, duration, episode, null)
     ResultFragment.updateUI()
@@ -35,27 +41,43 @@ fun makeTempM3U8Intent(
     intent: Intent,
     result: LinkLoadingResult
 ) {
-    if (result.links.size == 1) {
-        intent.setDataAndType(result.links.first().url.toUri(), "video/*")
+    // Audit-23 #41: provider-supplied URLs/names are written
+    // into a playlist handed to another app. Only http(s)
+    // links belong there, and CR/LF in a name or URL must not
+    // inject extra playlist entries.
+    val links = result.links.filter {
+        it.url.startsWith("http://") || it.url.startsWith("https://")
+    }
+    if (links.isEmpty()) return
+    if (links.size == 1) {
+        intent.setDataAndType(links.first().url.toUri(), "video/*")
         return
     }
 
-    intent.apply {
-        addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-    }
+    // The receiving player only reads the playlist; the old
+    // grant also gave write + persistable + prefix access.
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
     // Audit-6 #29: generated playlists live in a dedicated
     // subfolder — it is the only directory the FileProvider
     // exposes (see res/xml/provider_paths.xml).
     val sharedDir = File(context.cacheDir, "shared").apply { mkdirs() }
+    // Audit-23 #41: mirrorlist files (with signed/token URLs)
+    // accumulated forever. Sweep ones older than an hour —
+    // a player still holding a fresh one is unaffected.
+    val cutoff = System.currentTimeMillis() - 60 * 60 * 1000L
+    sharedDir.listFiles()?.forEach { file ->
+        if (file.name.startsWith("mirrorlist") && file.lastModified() < cutoff) {
+            file.delete()
+        }
+    }
     val outputFile = File.createTempFile("mirrorlist", ".m3u8", sharedDir)
     var text = "#EXTM3U\n#EXT-X-VERSION:3"
 
-    result.links.forEach { link ->
-        text += "\n#EXTINF:0,${link.name}\n${link.url}"
+    links.forEach { link ->
+        val safeName = link.name.replace(Regex("[\r\n]+"), " ")
+        val safeUrl = link.url.replace(Regex("[\r\n]+"), "")
+        text += "\n#EXTINF:0,$safeName\n$safeUrl"
     }
 
     //With subtitles it doesn't work for no reason :(
