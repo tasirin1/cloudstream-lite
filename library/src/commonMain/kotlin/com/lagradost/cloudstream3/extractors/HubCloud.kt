@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.amap
@@ -97,6 +98,7 @@ class HubCloud : ExtractorApi() {
                     // Audit-23 #43: one failing BuzzServer button
                     // cancelled the whole amap, including valid
                     // FSL links from sibling buttons.
+                    if (!isPublicHttpUrl(link)) return@amap
                     val buzzResp = try {
                         app.get("$link/download", referer = link, allowRedirects = false)
                     } catch (e: kotlinx.coroutines.CancellationException) {
@@ -105,7 +107,7 @@ class HubCloud : ExtractorApi() {
                         return@amap
                     }
                     val dlink = buzzResp.headers["hx-redirect"].orEmpty()
-                    if (dlink.isNotBlank()) {
+                    if (dlink.isNotBlank() && isPublicHttpUrl(dlink)) {
                         callback.invoke(
                             newExtractorLink(
                                 "$referer [BuzzServer]",

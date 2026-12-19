@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.app
@@ -31,6 +32,9 @@ open class Up4Stream : ExtractorApi() {
         val redirectResponse = app.get(url, cookies = mapOf("id" to movieId))
         val redirectForm = redirectResponse.document.selectFirst("form[method=POST]") ?: return
         val redirectUrl = fixUrl(redirectForm.attr("action"))
+        // Audit-23 #48: form action is remote-controlled;
+        // never POST hidden fields into the device LAN.
+        if (!isPublicHttpUrl(redirectUrl)) return
         val redirectParams = redirectForm.select("input[type=hidden]").associate { input ->
             input.attr("name") to input.attr("value")
         }

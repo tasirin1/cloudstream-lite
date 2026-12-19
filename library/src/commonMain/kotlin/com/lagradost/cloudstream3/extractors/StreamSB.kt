@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.SubtitleFile
@@ -172,7 +173,7 @@ open class StreamSB : ExtractorApi() {
         // successful generateM3u8, so one dead stream URL
         // discarded every valid subtitle.
         val streamFile = mapped?.streamData?.file
-        if (!streamFile.isNullOrBlank()) {
+        if (!streamFile.isNullOrBlank() && isPublicHttpUrl(streamFile)) {
             try {
                 M3u8Helper.generateM3u8(
                     name,

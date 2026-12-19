@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.app
@@ -68,6 +69,7 @@ open class ByseSX : ExtractorApi() {
     private suspend fun getPlayback(mainUrl: String): PlaybackRoot? {
         val details = getDetails(mainUrl) ?: return null
         val embedFrameUrl = details.embedFrameUrl
+        if (!isPublicHttpUrl(embedFrameUrl)) return null
         val embedBase = getBaseUrl(embedFrameUrl)
         val code = getCodeFromUrl(embedFrameUrl)
         val playbackUrl = "$embedBase/api/videos/$code/embed/playback"

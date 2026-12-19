@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.utils.*
@@ -82,7 +83,7 @@ open class Filesim : ExtractorApi() {
                         base.substringAfter("//").substringBefore("/") + iframeSrc
                 else -> base.substringBeforeLast("/") + "/" + iframeSrc
             }
-            pageResponse = try {
+            pageResponse = if (!isPublicHttpUrl(iframeUrl)) pageResponse else try {
                 app.get(
                     iframeUrl,
                     headers = mapOf(

@@ -1,6 +1,7 @@
 // Adapted for CloudStream - taken from https://github.com/vargalex/ResolveURL/blob/fix/videa-resolver-add-cookie/script.module.resolveurl/lib/resolveurl/plugins/videa.py
 package com.lagradost.cloudstream3.extractors
 
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.SubtitleFile
@@ -103,7 +104,9 @@ class Videa : ExtractorApi() {
             // Check for redirect in XML error
             val redirectMatch = hoistedRegex1.find(videaXml)
 
-            if (redirectMatch != null && redirectMatch.groupValues[1] != currentUrl) {
+            if (redirectMatch != null && redirectMatch.groupValues[1] != currentUrl &&
+                isPublicHttpUrl(redirectMatch.groupValues[1])
+            ) {
                 currentUrl = redirectMatch.groupValues[1]
             } else {
                 parseVideoSources(videaXml, callback)

@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.SubtitleFile
@@ -100,6 +101,7 @@ open class GDMirrorbot : ExtractorApi() {
             val base = siteUrls[key]?.trimEnd('/') ?: return@forEach
             val path = mresult[key]?.trimStart('/') ?: return@forEach
             val fullUrl = "$base/$path"
+            if (!isPublicHttpUrl(fullUrl)) return@forEach
             val friendlyName = siteFriendlyNames?.get(key) ?: key
             try {
                 when (friendlyName) {
