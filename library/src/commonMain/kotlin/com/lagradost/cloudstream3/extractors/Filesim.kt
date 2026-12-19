@@ -73,11 +73,16 @@ open class Filesim : ExtractorApi() {
         // and the script/WebView fallbacks never ran. Take the
         // first iframe with a usable src and resolve it.
         val iframeSrc = pageResponse.document.select("iframe")
-            .firstNotNullOfOrNull { it.attr("src").takeIf { src -> src.isNotBlank() } }
+            .firstNotNullOfOrNull {
+                it.attr("src").takeIf { src ->
+                    src.isNotBlank() && !src.startsWith("about:", ignoreCase = true)
+                }
+            }
         if (iframeSrc != null) {
             val base = pageResponse.url
             val iframeUrl = when {
-                iframeSrc.startsWith("http") -> iframeSrc
+                iframeSrc.startsWith("http://", ignoreCase = true) ||
+                    iframeSrc.startsWith("https://", ignoreCase = true) -> iframeSrc
                 iframeSrc.startsWith("//") -> "https:$iframeSrc"
                 iframeSrc.startsWith("/") ->
                     base.substringBefore("/", base) + "//" +

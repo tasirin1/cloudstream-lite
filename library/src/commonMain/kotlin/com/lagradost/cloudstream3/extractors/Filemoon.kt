@@ -55,9 +55,17 @@ open class FilemoonV2 : ExtractorApi() {
         )
 
         val initialResponse = app.get(url, defaultHeaders)
-        val iframeSrcUrl = initialResponse.document.selectFirst("iframe")?.attr("src")
+        // Audit-24 #18: first iframe may be an ad/about:blank/
+        // non-public — pick the first usable public one so the
+        // script/WebView fallbacks are not skipped by a decoy.
+        val iframeSrcUrl = initialResponse.document.select("iframe")
+            .firstNotNullOfOrNull { element ->
+                element.attr("src").takeIf { src ->
+                    src.isNotBlank() && !src.startsWith("about:", ignoreCase = true)
+                }
+            }
 
-        if (iframeSrcUrl.isNullOrEmpty()) {
+        suspend fun scriptFallback() {
             val fallbackScriptData = initialResponse.document
                 .selectFirst("script:containsData(function(p,a,c,k,e,d))")
                 ?.data().orEmpty()
@@ -75,6 +83,10 @@ open class FilemoonV2 : ExtractorApi() {
             if (!linkFound) {
                 Log.d("FilemoonV2", "No iframe and no video URL found in script fallback.")
             }
+        }
+
+        if (iframeSrcUrl.isNullOrEmpty()) {
+            scriptFallback()
             return
         }
 
@@ -82,16 +94,24 @@ open class FilemoonV2 : ExtractorApi() {
         // Audit-23 #45: a relative iframe src threw and killed
         // the script/WebView fallbacks; resolve it first.
         val resolvedIframeUrl = when {
-            iframeSrcUrl.startsWith("http") -> iframeSrcUrl
+            iframeSrcUrl.startsWith("http://", ignoreCase = true) ||
+                iframeSrcUrl.startsWith("https://", ignoreCase = true) -> iframeSrcUrl
             iframeSrcUrl.startsWith("//") -> "https:$iframeSrcUrl"
             iframeSrcUrl.startsWith("/") ->
                 url.substringBefore("/", url) + "//" +
                     url.substringAfter("//").substringBefore("/") + iframeSrcUrl
             else -> url.substringBeforeLast("/") + "/" + iframeSrcUrl
         }
-        if (!isPublicHttpUrl(resolvedIframeUrl)) return
+        if (!isPublicHttpUrl(resolvedIframeUrl)) {
+            scriptFallback()
+            return
+        }
         val iframeHeaders = defaultHeaders + ("Accept-Language" to "en-US,en;q=0.5")
-        val iframeResponse = getPublic(resolvedIframeUrl, headers = iframeHeaders) ?: return
+        val iframeResponse = getPublic(resolvedIframeUrl, headers = iframeHeaders)
+        if (iframeResponse == null) {
+            scriptFallback()
+            return
+        }
 
         val iframeScriptData = iframeResponse.document
             .selectFirst("script:containsData(function(p,a,c,k,e,d))")
