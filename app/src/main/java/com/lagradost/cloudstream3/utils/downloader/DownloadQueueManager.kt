@@ -170,15 +170,19 @@ object DownloadQueueManager {
     }
 
     private fun reorder(downloadQueueWrapper: DownloadQueueWrapper, newPosition: Int) {
+        // Audit-23 #32: reorder used to INSERT the passed wrapper
+        // when it was no longer queued. A drag racing a pop,
+        // cancel, or completion therefore resurrected an active
+        // or cancelled download as a duplicate queue entry.
+        // Only move the instance still present in the queue.
+        if (downloadQueueWrapper.isCurrentlyDownloading()) return
         _queue.update { localQueue ->
-            val newIndex = newPosition.coerceIn(0, localQueue.size)
-            val id = downloadQueueWrapper.id
-
-            val newQueue = localQueue.filter { it.id != id }.toMutableList().apply {
-                this.add(newIndex, downloadQueueWrapper)
-            }.toTypedArray()
-
-            newQueue
+            val existing = localQueue.firstOrNull { it.id == downloadQueueWrapper.id }
+                ?: return@update localQueue
+            val remaining = localQueue.filter { it.id != existing.id }.toMutableList()
+            val newIndex = newPosition.coerceIn(0, remaining.size)
+            remaining.add(newIndex, existing)
+            remaining.toTypedArray()
         }
     }
 
@@ -266,8 +270,8 @@ object DownloadQueueManager {
         }
     }
 
-    /** Will move the download queue wrapper to a new position in the queue.
-     * If the item does not exist it will also insert it. */
+    /** Moves an already-queued download to a new position.
+     * Missing, active, or cancelled items are not re-inserted. */
     fun reorderItem(downloadQueueWrapper: DownloadQueueWrapper, newPosition: Int) {
         ioSafe {
             reorder(downloadQueueWrapper, newPosition)
