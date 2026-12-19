@@ -187,9 +187,14 @@ abstract class AccountManager {
 
         fun updateAccounts(prefix: String, array: Array<AuthData>) {
             require(prefix != "NONE")
-            writeAccountsToDisk(prefix, array)
-            synchronized(cachedAccounts) {
-                cachedAccounts[prefix] = array
+            // Audit-24 #33: every token write takes the write
+            // lock itself (reentrant for callers holding it),
+            // not only the callers that remembered to.
+            synchronized(accountsWriteLock) {
+                writeAccountsToDisk(prefix, array)
+                synchronized(cachedAccounts) {
+                    cachedAccounts[prefix] = array
+                }
             }
         }
 
@@ -202,15 +207,20 @@ abstract class AccountManager {
         // name, reverting selection to id-only matching.
         fun updateAccountsId(prefix: String, id: Int, name: String?) {
             require(prefix != "NONE")
-            setKey(ACCOUNT_IDS, "${prefix}/${DataStoreHelper.currentAccount}", id)
-            if (name == null) {
-                removeKey(ACCOUNT_ID_NAMES, "${prefix}/${DataStoreHelper.currentAccount}")
-            } else {
-                setKey(ACCOUNT_ID_NAMES, "${prefix}/${DataStoreHelper.currentAccount}", name)
-            }
-            synchronized(cachedAccountIds) {
-                cachedAccountIds[prefix] = id
-                cachedAccountNames[prefix] = name
+            // Audit-24 #33: id+name are two keys; write both
+            // under the write lock so logout/login cannot
+            // interleave half a selection.
+            synchronized(accountsWriteLock) {
+                setKey(ACCOUNT_IDS, "${prefix}/${DataStoreHelper.currentAccount}", id)
+                if (name == null) {
+                    removeKey(ACCOUNT_ID_NAMES, "${prefix}/${DataStoreHelper.currentAccount}")
+                } else {
+                    setKey(ACCOUNT_ID_NAMES, "${prefix}/${DataStoreHelper.currentAccount}", name)
+                }
+                synchronized(cachedAccountIds) {
+                    cachedAccountIds[prefix] = id
+                    cachedAccountNames[prefix] = name
+                }
             }
         }
 
