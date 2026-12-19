@@ -1941,7 +1941,25 @@ class ResultViewModel2 : ViewModel() {
 
         val ranges = currentRanges[indexer]
 
-        if (ranges?.contains(range) != true) {
+        if (ranges == null) {
+            // Audit-23 #4: the season and dub pickers list the
+            // union over all indexers, so changing one side can
+            // name a combination that does not exist (Sub has
+            // S1+S2, Dub only S1). Installing that ghost indexer
+            // showed an empty episode list and persisted the
+            // ghost as the user's preference. Resolve to the
+            // closest real indexer instead, same metric as the
+            // initial selection: season distance, dub mismatch
+            // heavily penalised.
+            val closest = currentRanges.keys.minByOrNull { index ->
+                kotlin.math.abs(index.season - indexer.season) +
+                    if (index.dubStatus == indexer.dubStatus) 0 else 100000
+            } ?: return
+            postEpisodeRange(closest, range, sorting)
+            return
+        }
+
+        if (!ranges.contains(range)) {
             // if the current ranges does not include the range then select the range with the closest matching start episode
             // this usually happens when dub has less episodes then sub -> the range does not exist
             ranges?.minByOrNull { kotlin.math.abs(it.startEpisode - range.startEpisode) }
