@@ -32,20 +32,29 @@ class WebviewFragment : BaseFragment<FragmentWebviewBinding>(
     // rate-limits and de-duplicates calls (a same-origin
     // iframe can still reach it while the page is shown).
     private var initialHost: String? = null
+    private var initialPort: Int = -1
     private var repoApi: RepoApi? = null
 
     override fun onBindingCreated(binding: FragmentWebviewBinding) {
         val url = arguments?.getString(WEBVIEW_URL) ?: "".also {
             findNavController().popBackStack()
         }
-        initialHost = Uri.parse(url).host
+        // Audit-24 #8: bind to the full https origin
+        // (scheme+host+port), not host alone — an https->http
+        // downgrade on the same host must not re-arm the bridge.
+        val initialUri = Uri.parse(url)
+        initialHost = if (initialUri.scheme == "https") initialUri.host else null
+        initialPort = initialUri.port
         val api = RepoApi(activity).also { repoApi = it }
 
         binding.webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, pageUrl, favicon)
-                val host = pageUrl?.let { Uri.parse(it).host }
-                if (host != null && host == initialHost) {
+                val uri = pageUrl?.let { Uri.parse(it) }
+                if (uri != null && uri.scheme == "https" &&
+                    uri.host != null && uri.host == initialHost &&
+                    uri.port == initialPort
+                ) {
                     view?.addJavascriptInterface(api, "RepoApi")
                 } else {
                     view?.removeJavascriptInterface("RepoApi")
@@ -56,7 +65,13 @@ class WebviewFragment : BaseFragment<FragmentWebviewBinding>(
                 view: WebView?,
                 request: WebResourceRequest?
             ): Boolean {
-                val requestUrl = request?.url.toString()
+                // Audit-24 #8: only the main frame may trigger
+                // app intent URLs; an ad iframe navigating to
+                // cloudstreamrepo:// must not spawn dialogs.
+                if (request?.isForMainFrame != true) {
+                    return super.shouldOverrideUrlLoading(view, request)
+                }
+                val requestUrl = request.url.toString()
                 val performedAction = MainActivity.handleAppIntentUrl(activity, requestUrl, true)
                 if (performedAction) {
                     findNavController().popBackStack()
@@ -70,7 +85,9 @@ class WebviewFragment : BaseFragment<FragmentWebviewBinding>(
         binding.webView.apply {
             WebViewResolver.webViewUserAgent = settings.userAgentString
 
-            addJavascriptInterface(api, "RepoApi")
+            // Audit-24 #8: only arm the bridge for an https
+            // initial origin; onPageStarted re-checks per page.
+            if (initialHost != null) addJavascriptInterface(api, "RepoApi")
             settings.javaScriptEnabled = true
             settings.userAgentString = USER_AGENT
             settings.domStorageEnabled = true
