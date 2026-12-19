@@ -705,6 +705,14 @@ object PluginManager {
 
         Log.d(TAG, "Reloading all local plugins!")
         if (activity == null) return
+        // Audit-23 #34: the browsable cloudstreamapp: deep link
+        // reaches this reload, so any app or web page could
+        // resurrect the very local plugin safe mode exists to
+        // keep unloaded after a crash loop.
+        if (isSafeMode()) {
+            Log.w(TAG, "Skipping local plugin hot reload: safe mode")
+            return
+        }
         getPluginsLocal().forEach {
             unloadPlugin(it.filePath)
         }
@@ -723,6 +731,14 @@ object PluginManager {
     @Throws
     suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(context: Context, forceReload: Boolean) {
         assertNonRecursiveCallstack()
+
+        // Audit-23 #34: safe mode must gate every entry point,
+        // not only MainActivity startup.
+        if (isSafeMode()) {
+            Log.w(TAG, "Skipping local plugins: safe mode")
+            loadedLocalPlugins = true
+            return
+        }
 
         val dir = File(LOCAL_PLUGINS_PATH)
 
