@@ -5,6 +5,7 @@ import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.M3u8Helper
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
@@ -57,6 +58,8 @@ open class UpstreamExtractor : ExtractorApi() {
 
             result?.forEach {
                 val linkUrl = "https://${domain}/hls/${it}/master.m3u8"
+                // Audit-24 #5: domain is assembled from page data.
+                if (!isPublicHttpUrl(linkUrl)) return@forEach
                 M3u8Helper.generateM3u8(
                     this.name,
                     linkUrl,

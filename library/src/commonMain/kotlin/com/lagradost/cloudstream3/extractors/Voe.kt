@@ -13,6 +13,7 @@ import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
@@ -81,7 +82,8 @@ open class Voe : ExtractorApi() {
                         url.substringAfter("//").substringBefore("/") + redirectUrl
                 else -> url.substringBeforeLast("/") + "/" + redirectUrl
             }
-            res = app.get(resolved, referer = referer)
+            // Audit-24 #5: JS redirect target is second-order.
+            if (isPublicHttpUrl(resolved)) res = app.get(resolved, referer = referer)
         }
 
         val encodedString = res.document.selectFirst("script[type=application/json]")

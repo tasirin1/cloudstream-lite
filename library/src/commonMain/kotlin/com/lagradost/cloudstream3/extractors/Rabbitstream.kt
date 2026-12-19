@@ -18,6 +18,7 @@ import dev.whyoleg.cryptography.algorithms.MD5
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
@@ -124,7 +125,7 @@ open class Rabbitstream : ExtractorApi() {
         decryptedSources?.sources?.map { source ->
             // Audit-23 #43: one bad/blank source cancelled the
             // valid sources and every subtitle after it.
-            val file = source?.file?.takeIf { it.isNotBlank() } ?: return@map
+            val file = source?.file?.takeIf { it.isNotBlank() && isPublicHttpUrl(it) } ?: return@map // Audit-24 #5
             try {
                 M3u8Helper.generateM3u8(
                     name,

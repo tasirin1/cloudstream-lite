@@ -11,6 +11,7 @@ import com.lagradost.cloudstream3.utils.getAndUnpack
 import com.lagradost.cloudstream3.utils.getPacked
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 
 open class Jeniusplay : ExtractorApi() {
     override val name = "Jeniusplay"
@@ -34,7 +35,7 @@ open class Jeniusplay : ExtractorApi() {
 
         // Audit-23 #43: a blank/dead videoSource threw before
         // the packed-script extraction ever ran.
-        if (m3uLink.isNotBlank()) {
+        if (m3uLink.isNotBlank() && isPublicHttpUrl(m3uLink)) { // Audit-24 #5
             try {
                 M3u8Helper.generateM3u8(
                     this.name,

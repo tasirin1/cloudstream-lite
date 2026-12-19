@@ -71,6 +71,9 @@ class HubCloud : ExtractorApi() {
             // branches below published it unchecked, producing
             // dead links. Skip the button entirely.
             if (link.isBlank()) return@amap
+            // Audit-24 #5: every branch publishes or fetches this
+            // second-order href; guard once for all of them.
+            if (!isPublicHttpUrl(link)) return@amap
             val text = element.text()
 
             when {

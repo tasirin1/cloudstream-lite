@@ -19,6 +19,7 @@ import io.ktor.http.Url
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.jsoup.nodes.Document
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
@@ -149,7 +150,7 @@ object GogoHelper {
         // Audit-23 #43: first bad m3u8 source cancelled valid
         // sources and the whole sourceBk list.
         suspend fun invokeSafe(source: GogoSource) {
-            if (source.file.isBlank()) return
+            if (source.file.isBlank() || !isPublicHttpUrl(source.file)) return // Audit-24 #5
             try {
                 invokeGogoSource(source, callback)
             } catch (e: kotlinx.coroutines.CancellationException) {
