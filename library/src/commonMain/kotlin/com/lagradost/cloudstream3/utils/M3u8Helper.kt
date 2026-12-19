@@ -102,10 +102,47 @@ object M3u8Helper2 {
     // regex (METHOD,URI,IV in that exact order) silently skipped
     // legally ordered tags like URI=...,METHOD=AES-128, leaving
     // those segments to be "decrypted" with the wrong/no key.
-    private val KEY_METHOD_REGEX = Regex("METHOD=([^,]+)")
-    private val KEY_URI_REGEX = Regex("URI=\"([^\"]+)\"")
-    private val KEY_IV_REGEX = Regex("IV=([^,]+)")
-    private val MAP_BYTERANGE_REGEX = Regex("BYTERANGE=\"(\\d+(?:@\\d+)?)\"")
+    /**
+     * Audit-23 #38 (A22-8/C-16): quote-aware HLS attribute
+     * list parser. The old per-attribute regexes matched the
+     * FIRST "IV="/"METHOD="/"URI=" anywhere, including inside
+     * a quoted URI value — a key URL containing "IV=..." in
+     * its query produced a wrong IV and silently corrupt
+     * decryption, and "METHOD=" inside a URI produced a
+     * bogus method. Values may be quoted (commas and equals
+     * inside quotes are data) or bare up to the next comma.
+     */
+    private fun parseHlsAttributes(attributes: String): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        var i = 0
+        val n = attributes.length
+        while (i < n) {
+            while (i < n && (attributes[i] == ',' || attributes[i] == ' ')) i++
+            if (i >= n) break
+            val keyStart = i
+            while (i < n && attributes[i] != '=' && attributes[i] != ',') i++
+            if (i >= n || attributes[i] != '=') {
+                while (i < n && attributes[i] != ',') i++
+                continue
+            }
+            val key = attributes.substring(keyStart, i).trim().uppercase()
+            i++ // '='
+            val value: String
+            if (i < n && attributes[i] == '"') {
+                i++
+                val valueStart = i
+                while (i < n && attributes[i] != '"') i++
+                value = attributes.substring(valueStart, i)
+                if (i < n) i++ // closing quote
+            } else {
+                val valueStart = i
+                while (i < n && attributes[i] != ',') i++
+                value = attributes.substring(valueStart, i).trim()
+            }
+            if (key.isNotEmpty()) result[key] = value
+        }
+        return result
+    }
     // TS_EXTENSION_REGEX was removed in Audit-5 #4: segment
     // extraction is a line scan in hslLazy now (see there).
 
@@ -612,8 +649,10 @@ object M3u8Helper2 {
             val line = rawLine.trim()
             when {
                 line.startsWith("#EXT-X-KEY:") -> {
-                    val attributes = line.substringAfter("#EXT-X-KEY:")
-                    val method = KEY_METHOD_REGEX.find(attributes)?.groupValues?.getOrNull(1)
+                    val attributes = parseHlsAttributes(
+                        line.substringAfter("#EXT-X-KEY:")
+                    )
+                    val method = attributes["METHOD"]
                         ?: throw IllegalStateException("EXT-X-KEY without a METHOD: $line")
                     when {
                         method.equals("NONE", ignoreCase = true) -> {
@@ -625,7 +664,7 @@ object M3u8Helper2 {
                         }
 
                         method.equals("AES-128", ignoreCase = true) -> {
-                            val keyUrl = KEY_URI_REGEX.find(attributes)?.groupValues?.getOrNull(1)
+                            val keyUrl = attributes["URI"]
                                 ?.takeIf { it.isNotEmpty() }
                                 ?: throw IllegalStateException("EXT-X-KEY without a URI")
                             val resolvedKeyUrl =
@@ -645,9 +684,7 @@ object M3u8Helper2 {
                                     keyBody.close()
                                 }
                             }
-                            val iv = parseEncryptionIv(
-                                KEY_IV_REGEX.find(attributes)?.groupValues?.getOrNull(1)
-                            )
+                            val iv = parseEncryptionIv(attributes["IV"])
                             keyRanges += LazyHlsDownloadData.KeyRange(
                                 fromIndex = keySegmentIndex,
                                 key = key,
@@ -727,12 +764,13 @@ object M3u8Helper2 {
                 }
 
                 line.startsWith("#EXT-X-MAP:") -> {
-                    val attributes = line.removePrefix("#EXT-X-MAP:")
-                    val uri = KEY_URI_REGEX.find(attributes)?.groupValues?.getOrNull(1)
+                    val attributes = parseHlsAttributes(
+                        line.removePrefix("#EXT-X-MAP:")
+                    )
+                    val uri = attributes["URI"]
                     if (!uri.isNullOrEmpty()) {
                         currentInitUrl = resolveUrl(playlistStream.streamUrl, uri)
-                        val range = MAP_BYTERANGE_REGEX.find(attributes)
-                            ?.groupValues?.getOrNull(1)
+                        val range = attributes["BYTERANGE"]
                         currentInitLength = range?.substringBefore('@')?.toLongOrNull()
                         currentInitStart = range?.substringAfter('@', "")
                             ?.toLongOrNull()
