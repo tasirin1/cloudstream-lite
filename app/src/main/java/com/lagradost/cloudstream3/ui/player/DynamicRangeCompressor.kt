@@ -138,6 +138,11 @@ class DynamicRangeCompressor : AudioProcessor {
     override fun configure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
             inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
+            // Audit-23 #23: clear the previous format. Keeping
+            // it left isActive() true after a mid-stream switch
+            // to e.g. PCM 24-bit, and queueInput processed the
+            // new bytes as the old format — garbage audio.
+            format = AudioFormat.NOT_SET
             return inputAudioFormat  // pass unsupported formats through unchanged
         }
         format       = inputAudioFormat
@@ -159,7 +164,11 @@ class DynamicRangeCompressor : AudioProcessor {
         if (!inputBuffer.hasRemaining()) return
         val remaining = inputBuffer.remaining()
         val out = replaceOutputBuffer(remaining)
-        if (!enabled) { out.put(inputBuffer); out.flip(); return }
+        // Audit-23 #23: never process bytes whose format was
+        // not accepted by configure().
+        if (!enabled || format == AudioFormat.NOT_SET) {
+            out.put(inputBuffer); out.flip(); return
+        }
         updateCoefficients()
         val makeupLinear = dbToLinear(makeupGain)
         val threshLinear = dbToLinear(threshold)
