@@ -938,9 +938,9 @@ object M3u8Helper2 {
     }
 
     private val CONTENT_RANGE_REGEX =
-        Regex("""bytes\\s+(\\d+)\\s*-\\s*(\\d+)\\s*/\\s*(\\d+|\\*)""")
+        Regex("""bytes\s+(\d+)\s*-\s*(\d+)\s*/\s*(\d+|\*)""")
 
-    private val HLS_VARIABLE_REGEX = Regex("""\\{\\$([A-Za-z0-9\\-_]+)\\}""")
+    private val HLS_VARIABLE_REGEX = Regex("""\{\$([A-Za-z0-9\-_]+)\}""")
 
     private fun substituteHlsVariables(
         text: String,
