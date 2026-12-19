@@ -136,8 +136,10 @@ class DynamicRangeCompressor : AudioProcessor {
     // ── AudioProcessor ────────────────────────────────────────────────────────
 
     override fun configure(inputAudioFormat: AudioFormat): AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
-            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
+        if ((inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) ||
+            inputAudioFormat.channelCount <= 0 ||
+            inputAudioFormat.sampleRate <= 0) {
             // Audit-23 #23: clear the previous format. Keeping
             // it left isActive() true after a mid-stream switch
             // to e.g. PCM 24-bit, and queueInput processed the

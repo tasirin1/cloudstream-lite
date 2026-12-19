@@ -442,8 +442,17 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
                                 str = str.replace(rgx, "\n")
                             }
                         if (currentStyle.upperCase) {
+                            // Audit-24 #26: WebVTT tags/entities are
+                            // case-sensitive; restore them.
                             str = str.uppercase()
                                 .replace("{\\AN", "{\\an")
+                                .replace(
+                                    Regex("</?(I|B|U|FONT|C|V|RUBY|RT|LANG)(?=[\\s>.])")
+                                ) { it.value.lowercase() }
+                                .replace("COLOR=", "color=")
+                                .replace(
+                                    Regex("&(AMP|LT|GT|QUOT|APOS|NBSP);")
+                                ) { it.value.lowercase() }
                         }
                     }
                 }
