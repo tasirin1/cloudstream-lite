@@ -86,6 +86,17 @@ object AesHelper {
         saltLength: Int,
         iterations: Int = 1,
     ): Pair<ByteArray, ByteArray>? {
+        // Audit-23 #9: ivLength/saltLength come from remote JSON
+        // (iv/s field lengths). The loop below re-hashes the
+        // whole salt per 16-byte block, so a 400 KB iv + 400 KB
+        // salt meant ~2.5 GB of MD5. AES-CBC needs a 16-byte IV
+        // and CryptoJS salts are 8 bytes; reject anything far
+        // outside that instead of amplifying it.
+        if (keyLength !in 16..32 || ivLength !in 0..64 ||
+            saltLength !in 0..64 || saltLength > salt.size
+        ) {
+            return null
+        }
         return try {
             val digestLength = 16 // MD5 digest is always 16 bytes
             val targetKeySize = keyLength + ivLength
