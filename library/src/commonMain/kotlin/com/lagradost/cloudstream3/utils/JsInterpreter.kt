@@ -969,7 +969,7 @@ private class Parser(private val lex: Lexer) {
         val op = when (lex.peek().type) {
             TT.EQ -> "="; TT.PLUSEQ -> "+="; TT.MINUSEQ -> "-="; TT.STAREQ -> "*="; TT.SLASHEQ -> "/="; TT.PERCENTEQ -> "%="; TT.POWEQ -> "**="
             TT.ANDEQ -> "&="; TT.OREQ -> "|="; TT.CARETEQ -> "^="; TT.LSHIFTEQ -> "<<="; TT.RSHIFTEQ -> ">>="; TT.URSHIFTEQ -> ">>>="
-            TT.QQEQ -> "??="; TT.ANDANDEQ -> "&&="; TT.OROREQ -> "||=""
+            TT.QQEQ -> "??="; TT.ANDANDEQ -> "&&="; TT.OROREQ -> "||="
             else -> return left
         }
         lex.consume()
