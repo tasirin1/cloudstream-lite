@@ -104,22 +104,22 @@ actual class WebViewResolver actual constructor(
     ): Pair<Request?, List<Request>> {
         val url = request.url.toString()
         val headers = request.headers
-        Log.i(TAG, "Initial web-view request: $url")
+        Log.i(TAG, "Initial web-view request") // Audit-24 #23: URL may carry tokens
         var webView: WebView? = null
         // Extra assurance it exits as it should.
-        var shouldExit = false
+        val shouldExit = java.util.concurrent.atomic.AtomicBoolean(false)
 
         fun destroyWebView() {
             main {
                 webView?.stopLoading()
                 webView?.destroy()
                 webView = null
-                shouldExit = true
+                shouldExit.set(true)
                 Log.i(TAG, "Destroyed webview")
             }
         }
 
-        var fixedRequest: Request? = null
+        val fixedRequest = java.util.concurrent.atomic.AtomicReference<Request?>(null)
         val extraRequestList = atomicListOf<Request>()
 
         main {
@@ -147,7 +147,7 @@ actual class WebViewResolver actual constructor(
                         request: WebResourceRequest
                     ): WebResourceResponse? = runBlocking {
                         val webViewUrl = request.url.toString()
-                        Log.i(TAG, "Loading WebView URL: $webViewUrl")
+                        Log.i(TAG, "Loading WebView host: ${request.url.host}")
 
                         // Fork fix (audit #10): the resolver script only
                         // makes sense for the page itself; evaluating it
@@ -161,9 +161,9 @@ actual class WebViewResolver actual constructor(
                         }
 
                         if (interceptUrl.containsMatchIn(webViewUrl)) {
-                            fixedRequest = request.toRequest()?.also {
+                            fixedRequest.set(request.toRequest()?.also {
                                 requestCallBack(it)
-                            }
+                            })
                             Log.i(TAG, "Web-view request finished") // Audit-23 #61: URL may carry tokens
                             destroyWebView()
                             return@runBlocking null
@@ -175,8 +175,10 @@ actual class WebViewResolver actual constructor(
                             }?.let {
                                 // Audit-23 #61: unbounded growth on
                                 // chatty pages.
-                                if (extraRequestList.size < 64) {
-                                    extraRequestList.add(it)
+                                extraRequestList.withLock {
+                                    if (extraRequestList.size < 64) {
+                                        extraRequestList.add(it)
+                                    }
                                 }
                             }
                         }
@@ -365,14 +367,16 @@ actual class WebViewResolver actual constructor(
             val delayTime = 100L
 
             // A bit sloppy, but couldn't find a better way
-            while (loop < totalTime / delayTime && !shouldExit) {
-                if (fixedRequest != null) return fixedRequest to extraRequestList
+            while (loop < totalTime / delayTime && !shouldExit.get()) {
+                fixedRequest.get()?.let { fixed ->
+                    return fixed to extraRequestList.withLock { extraRequestList.toList() }
+                }
                 delay(delayTime)
                 loop += 1
             }
 
             Log.i(TAG, "Web-view timeout after ${totalTime / 1000}s")
-            return fixedRequest to extraRequestList
+            return fixedRequest.get() to extraRequestList.withLock { extraRequestList.toList() }
         } finally {
             // Audit sesi 15 #21: a cancelled caller exits through
             // delay()'s CancellationException; without this the
