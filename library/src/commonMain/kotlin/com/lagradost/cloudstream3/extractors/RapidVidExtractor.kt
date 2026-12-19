@@ -9,7 +9,6 @@ import com.lagradost.cloudstream3.utils.*
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
 private val hoistedRegex1 = Regex("""file": "([^"]*)",""")
-private val hoistedRegex2 = Regex("""\};\s*(eval\(function[\s\S]{0,200000}?)var played = \d+;""")
 private val hoistedRegex3 = Regex("""file":"([^"]*)","label""")
 
 
@@ -58,7 +57,12 @@ open class RapidVid : ExtractorApi() {
                 }
             }
         } else {
-            val evalJWSsetup = hoistedRegex2.find(videoReq)?.groupValues?.get(1) ?: throw ErrorLoadingException("File not found")
+            // Audit-24 #15: slice by markers instead of a
+            // 200 KB lazy regex rescanned per "};" on the page.
+            val evalStart = videoReq.indexOf("eval(function")
+            val playedAt = if (evalStart >= 0) videoReq.indexOf("var played =", evalStart) else -1
+            if (evalStart < 0 || playedAt < 0) throw ErrorLoadingException("File not found")
+            val evalJWSsetup = videoReq.substring(evalStart, playedAt)
             val JWSsetup      = getAndUnpack(getAndUnpack(evalJWSsetup)).replace("\\\\", "\\")
             extractedValue  = hoistedRegex3.find(JWSsetup)?.groupValues?.get(1)?.replace("\\\\x", "")
 
