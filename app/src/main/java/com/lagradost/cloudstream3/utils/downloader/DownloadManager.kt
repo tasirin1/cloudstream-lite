@@ -1435,6 +1435,29 @@ object VideoDownloadManager {
                             // fileChecker, which needs the same
                             // lock to mark IsStopped.
                             while (metadata.type == DownloadType.IsPaused) delay(100)
+                            // Audit-23 #33: enforce the 16 MB
+                            // pending cap DURING a chunk, not
+                            // only before taking the next one.
+                            // Three jobs could each start a
+                            // 10 MiB chunk just under the cap
+                            // and buffer ~46 MB on a low-RAM
+                            // STB. Delaying the callback pauses
+                            // socket reads (backpressure); the
+                            // in-order response that drains the
+                            // queue always proceeds.
+                            while (response.startByte != metadata.bytesWritten &&
+                                metadata.bytesDownloaded - metadata.bytesWritten > 16_000_000
+                            ) {
+                                if (!isActive) return@callback
+                                if (metadata.type == DownloadType.IsStopped ||
+                                    metadata.type == DownloadType.IsFailed
+                                ) {
+                                    this.cancel()
+                                    return@callback
+                                }
+                                delay(100)
+                                while (metadata.type == DownloadType.IsPaused) delay(100)
+                            }
                             fileMutex.withLock {
                                 // if stopped then throw
                                 if (metadata.type == DownloadType.IsStopped || metadata.type == DownloadType.IsFailed) {
