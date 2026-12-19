@@ -210,6 +210,13 @@ class GeneralPreferences(preferences: PreferenceStore) {
     /** Very weird setKey based usage, just having this setting might not do it */
     val jsdelivrProxy = preferences.getBoolean("jsdelivr_proxy_key", false)
 
+    // Audit-23 #12: same key PluginManager reads from the
+    // default prefs (Audit-3 #13 opt-in). The Compose general
+    // screen never got the switch when the legacy fragment was
+    // deleted (Audit-14 #43), so the gate could only be opened
+    // by restoring a backup.
+    val localPluginsEnabled = preferences.getBoolean("local_plugins_enabled", false)
+
     /** This should honesty be refactored to a single setting */
     val downloadPath = preferences.getString("download_path_key", "")
     val downloadPathVisual = preferences.getString("download_path_key_visual", "")

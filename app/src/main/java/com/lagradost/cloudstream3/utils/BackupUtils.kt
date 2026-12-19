@@ -71,6 +71,10 @@ object BackupUtils {
         // legitimately updated plugin files until they were
         // re-downloaded.
         PLUGIN_FILE_HASHES_KEY,
+        // Audit-23 #12: the local-plugin opt-in is a security
+        // gate (Audit-3 #13) — a shared backup must not be
+        // able to open it.
+        "local_plugins_enabled",
 
         AccountManager.ACCOUNT_TOKEN,
         AccountManager.ACCOUNT_IDS,

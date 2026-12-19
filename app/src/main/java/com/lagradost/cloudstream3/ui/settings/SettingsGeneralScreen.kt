@@ -266,6 +266,14 @@ object SettingsGeneralScreen : SearchableSettings {
                             )
                             true
                         }
+                    ),
+                    // Audit-23 #12: restore the Audit-3 #13
+                    // opt-in switch lost with the legacy
+                    // settings fragment.
+                    Preference.PreferenceItem.SwitchPreference(
+                        title = stringResource(R.string.local_plugins_pref),
+                        subtitle = stringResource(R.string.local_plugins_pref_summary),
+                        preference = settings.general.localPluginsEnabled,
                     )
                 )
             ),
