@@ -1395,7 +1395,13 @@ object VideoDownloadManager {
             }
 
             metadata.totalBytes = items.totalLength
-            metadata.type = DownloadType.IsDownloading
+            // Audit-24 #11: a Pause/Stop pressed during the
+            // probe must not be overwritten back to downloading.
+            if (metadata.type != DownloadType.IsPaused &&
+                metadata.type != DownloadType.IsStopped
+            ) {
+                metadata.type = DownloadType.IsDownloading
+            }
             metadata.setDownloadFileInfoTemplate(
                 DownloadedFileInfo(
                     totalBytes = metadata.approxTotalBytes,
@@ -1784,7 +1790,13 @@ object VideoDownloadManager {
             }
 
             metadata.hlsTotal = items.size
-            metadata.type = DownloadType.IsDownloading
+            // Audit-24 #11: a Pause/Stop pressed during the
+            // probe must not be overwritten back to downloading.
+            if (metadata.type != DownloadType.IsPaused &&
+                metadata.type != DownloadType.IsStopped
+            ) {
+                metadata.type = DownloadType.IsDownloading
+            }
 
             val currentMutex = Mutex()
             val current = (startAt until items.size).iterator()
