@@ -1476,10 +1476,29 @@ class ResultViewModel2 : ViewModel() {
 
             ACTION_PLAY_EPISODE_IN_PLAYER -> {
                 val list = HashMap<String, String>(currentResponse?.syncData ?: emptyMap())
-                val generator = generator ?: return
+                if (generator == null) return
 
                 // I know kinda shit to iterate all, but it is 100% sure to work
-                val index = generator.videos.indexOfFirst { value -> value.id == click.data.id }
+                var index = generator!!.videos.indexOfFirst { value -> value.id == click.data.id }
+                if (index < 0) {
+                    // Audit-23 #25: the generator only holds the
+                    // active dub, but resume/autostart can name
+                    // an episode from another dub. Index -1 used
+                    // to open the player with no episode at all.
+                    // Switch to the clicked episode's indexer
+                    // (rebuilds the generator) and retry.
+                    val owner = currentEpisodes.entries.firstOrNull { entry ->
+                        entry.value.any { it.id == click.data.id }
+                    }?.key ?: return
+                    postEpisodeRange(
+                        owner,
+                        currentRanges[owner]?.firstOrNull() ?: return,
+                        currentSorting ?: DataStoreHelper.resultsSortingMode
+                    )
+                    index = generator!!.videos.indexOfFirst { value -> value.id == click.data.id }
+                    if (index < 0) return
+                }
+                val generator = generator!!
 
                 if (currentResponse?.type == TvType.CustomMedia) {
                     generator.generateLinks(
