@@ -2199,7 +2199,19 @@ class CS3IPlayer : IPlayer {
                 .setSelectionFlags(0)
                 .build()
             when (sub.origin) {
-                SubtitleOrigin.DOWNLOADED_FILE, SubtitleOrigin.EMBEDDED_IN_VIDEO -> {
+                // Audit-23 #21: embedded tracks already live in
+                // the video source and are selected by track id.
+                // Building a SingleSampleMediaSource for them
+                // used the backend track id ("1", "eng") as a
+                // file URI — the merging source then errored on
+                // reload/mirror switch and could cascade through
+                // every mirror of a healthy video.
+                SubtitleOrigin.EMBEDDED_IN_VIDEO -> {
+                    activeSubtitles.add(sub)
+                    null
+                }
+
+                SubtitleOrigin.DOWNLOADED_FILE -> {
                     if (offlineSourceFactory != null) {
                         activeSubtitles.add(sub)
                         SingleSampleMediaSource.Factory(offlineSourceFactory)
