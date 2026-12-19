@@ -520,8 +520,18 @@ private data class ForStmt(val init: Node?, val test: Node?, val update: Node?, 
 // Audit-22 #4/#5: loop target may be an identifier, a
 // member expression (for (obj.k of arr)), or a destructuring
 // pattern (for (const {a, b: c} of arr) / [x, y]).
+// Audit-24 #35: entries carry a target NODE (ident, member,
+// or nested pattern), an optional default, and a rest flag —
+// the old Pair<String,String> dropped defaults, turned rest
+// into one element, and could not parse nested/member targets.
+private data class DestructEntry(
+    val key: String,
+    val target: Node,
+    val default: Node? = null,
+    val rest: Boolean = false,
+)
 private data class DestructPattern(
-    val entries: List<Pair<String, String>>,
+    val entries: List<DestructEntry>,
     val isArray: Boolean
 ) : Node()
 private data class ForInStmt(val target: Node, val obj: Node, val body: Node, val declared: Boolean = true) : Node()
@@ -721,35 +731,54 @@ private class Parser(private val lex: Lexer) {
         return WhileStmt(test, parseStatement())
     }
 
+    private fun parseDestructTarget(): Node =
+        if (lex.peek().type == TT.LBRACE || lex.peek().type == TT.LBRACKET) {
+            parseDestructPattern()
+        } else {
+            val t = parseCall()
+            if (t !is Ident && t !is MemberExpr)
+                throw RuntimeException("invalid destructuring target")
+            t
+        }
+
     private fun parseDestructPattern(): DestructPattern {
         return if (lex.matchIf(TT.LBRACE)) {
-            val entries = mutableListOf<Pair<String, String>>()
+            val entries = mutableListOf<DestructEntry>()
             while (lex.peek().type != TT.RBRACE && lex.peek().type != TT.EOF) {
-                val key = when (lex.peek().type) {
-                    TT.STRING -> lex.consume().raw
-                    TT.NUMBER -> lex.consume().raw
-                    else -> lex.expect(TT.IDENT).raw
+                if (lex.matchIf(TT.SPREAD)) {
+                    entries.add(DestructEntry("", parseDestructTarget(), rest = true))
+                    if (lex.peek().type == TT.COMMA && lex.peek(1).type != TT.RBRACE)
+                        throw RuntimeException("rest element must be last")
+                } else {
+                    val key = when (lex.peek().type) {
+                        TT.STRING -> lex.consume().raw
+                        TT.NUMBER -> lex.consume().raw
+                        else -> lex.expect(TT.IDENT).raw
+                    }
+                    val target = if (lex.matchIf(TT.COLON)) parseDestructTarget() else Ident(key)
+                    val default = if (lex.matchIf(TT.EQ)) parseAssign() else null
+                    entries.add(DestructEntry(key, target, default))
                 }
-                val name = if (lex.matchIf(TT.COLON)) lex.expect(TT.IDENT).raw else key
-                if (lex.matchIf(TT.EQ)) parseAssign() // default: parsed, not applied
-                entries.add(key to name)
                 if (!lex.matchIf(TT.COMMA)) break
             }
             lex.expect(TT.RBRACE)
             DestructPattern(entries, isArray = false)
         } else {
             lex.expect(TT.LBRACKET)
-            val entries = mutableListOf<Pair<String, String>>()
+            val entries = mutableListOf<DestructEntry>()
             var index = 0
             while (lex.peek().type != TT.RBRACKET && lex.peek().type != TT.EOF) {
                 if (lex.peek().type == TT.COMMA) {
                     lex.consume(); index++; continue
                 }
                 if (lex.matchIf(TT.SPREAD)) {
-                    entries.add(index.toString() to lex.expect(TT.IDENT).raw)
+                    entries.add(DestructEntry(index.toString(), parseDestructTarget(), rest = true))
+                    if (lex.peek().type == TT.COMMA && lex.peek(1).type != TT.RBRACKET)
+                        throw RuntimeException("rest element must be last")
                 } else {
-                    entries.add(index.toString() to lex.expect(TT.IDENT).raw)
-                    if (lex.matchIf(TT.EQ)) parseAssign()
+                    val target = parseDestructTarget()
+                    val default = if (lex.matchIf(TT.EQ)) parseAssign() else null
+                    entries.add(DestructEntry(index.toString(), target, default))
                 }
                 index++
                 if (!lex.matchIf(TT.COMMA)) break
@@ -1612,6 +1641,8 @@ private class JsList(val elements: MutableList<Any?> = mutableListOf()) {
     // properties in JS (`a[-1] = 5` sets property "-1",
     // length unchanged) — kept apart from the elements.
     val negProps: MutableMap<Int, Any?> = mutableMapOf()
+    // Audit-24 #35: named properties (a.foo = 1) were dropped.
+    val props: MutableMap<String, Any?> = mutableMapOf()
     var length: Int
         get() = elements.size
         set(v) {
@@ -2120,16 +2151,34 @@ private class JsInterpreter(
                 if (declared) loopVarScope.define(target.name, value)
                 else scope.set(target.name, value)
             is MemberExpr -> assignTo(target, value, scope)
-            is DestructPattern -> for ((key, name) in target.entries) {
-                val extracted = when (value) {
-                    is JsObject -> value.props[key] ?: Unit
-                    is JsList -> key.toIntOrNull()?.let { value[it] } ?: Unit
-                    is String -> key.toIntOrNull()
-                        ?.let { value.getOrNull(it)?.toString() } ?: Unit
-                    else -> Unit
+            is DestructPattern -> {
+                val namedKeys = target.entries.filter { !it.rest }.map { it.key }.toSet()
+                for (entry in target.entries) {
+                    var extracted: Any? = if (entry.rest) {
+                        when (value) {
+                            is JsObject -> JsObject(
+                                value.props.filterKeys { it !in namedKeys }.toMutableMap()
+                            )
+                            is JsList -> JsList(
+                                value.elements.drop(entry.key.toIntOrNull() ?: 0).toMutableList()
+                            )
+                            is String -> JsList(
+                                value.drop(entry.key.toIntOrNull() ?: 0)
+                                    .map { it.toString() as Any? }.toMutableList()
+                            )
+                            else -> if (target.isArray) JsList() else JsObject()
+                        }
+                    } else when (value) {
+                        // containsKey: explicit null is not undefined.
+                        is JsObject -> if (value.props.containsKey(entry.key))
+                            value.props[entry.key] else Unit
+                        is JsList, is String -> getMember(value, entry.key)
+                        else -> Unit
+                    }
+                    if (extracted is Unit && entry.default != null)
+                        extracted = evalExpr(entry.default, scope)
+                    bindLoopTarget(entry.target, extracted, declared, loopVarScope, scope)
                 }
-                if (declared) loopVarScope.define(name, extracted)
-                else scope.set(name, extracted)
             }
             else -> {}
         }
@@ -2311,8 +2360,18 @@ private class JsInterpreter(
             }
             "in" -> when (r) {
                 is JsObject -> toJsString(l) in r.props
-                is JsList -> toNumber(l).toInt().let {
-                    (it >= 0 && it < r.elements.size) || r.negProps.containsKey(it)
+                // Audit-24 #35: only canonical index strings are
+                // indices — "foo"/"01"/"1.5"/true/null used to
+                // coerce to 0 and report present.
+                is JsList -> {
+                    val key = toJsString(l)
+                    val idx = key.toIntOrNull()
+                    when {
+                        key == "length" -> true
+                        idx != null && idx.toString() == key ->
+                            idx in r.elements.indices || r.negProps.containsKey(idx)
+                        else -> r.props.containsKey(key) || getMember(r, key) !is Unit
+                    }
                 }
                 else -> false
             }
@@ -2381,9 +2440,10 @@ private class JsInterpreter(
                 when (obj) {
                     is JsObject -> obj.props[key] = value
                     is JsList -> {
-                        val idx = key.toIntOrNull()
+                        val idx = key.toIntOrNull()?.takeIf { it.toString() == key }
                         if (idx != null) obj[idx] = value
                         else if (key == "length") obj.length = toNumber(value).toInt()
+                        else obj.props[key] = value
                     }
                     else -> {}
                 }
@@ -2512,7 +2572,8 @@ private class JsInterpreter(
                 obj.elements.forEach { if (it is JsList) result.elements.addAll(it.elements) else result.elements.add(it) }
                 result
             }
-            else -> key.toIntOrNull()?.let { obj[it] } ?: Unit
+            else -> if (obj.props.containsKey(key)) obj.props[key]
+                else key.toIntOrNull()?.takeIf { it.toString() == key }?.let { obj[it] } ?: Unit
         }
         is String -> when (key) {
             "length" -> obj.length.toDouble()
