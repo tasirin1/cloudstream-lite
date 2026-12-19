@@ -453,6 +453,15 @@ object PluginManager {
     @Throws
     suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_updateAllOnlinePluginsAndLoadThem(activity: Activity) {
         assertNonRecursiveCallstack()
+        // Audit-24 #30: safe mode gated only local plugins;
+        // online plugins (the usual crash-loop culprit) still
+        // loaded and updated.
+        if (isSafeMode()) {
+            Log.w(TAG, "Skipping online plugins: safe mode")
+            loadedOnlinePlugins = true
+            return
+        }
+
 
         // Load all plugins as fast as possible!
         ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(activity)
@@ -648,6 +657,15 @@ object PluginManager {
     @Throws
     suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(context: Context) {
         assertNonRecursiveCallstack()
+        // Audit-24 #30: safe mode gated only local plugins;
+        // online plugins (the usual crash-loop culprit) still
+        // loaded and updated.
+        if (isSafeMode()) {
+            Log.w(TAG, "Skipping online plugins: safe mode")
+            loadedOnlinePlugins = true
+            return
+        }
+
 
         // Audit-9 #1: restore any plugin whose file is missing
         // but whose .bak survived — an update interrupted between
@@ -1381,6 +1399,15 @@ object PluginManager {
     @Throws
     suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_manuallyReloadAndUpdatePlugins(activity: Activity) {
         assertNonRecursiveCallstack()
+        // Audit-24 #30: safe mode gated only local plugins;
+        // online plugins (the usual crash-loop culprit) still
+        // loaded and updated.
+        if (isSafeMode()) {
+            Log.w(TAG, "Skipping online plugins: safe mode")
+            loadedOnlinePlugins = true
+            return
+        }
+
 
         showToast(activity.getString(R.string.starting_plugin_update_manually), Toast.LENGTH_LONG)
 

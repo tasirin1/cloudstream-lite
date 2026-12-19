@@ -25,8 +25,10 @@ import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.UnsafeSSL
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.insecureApp
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.network.initClient
+import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.ui.settings.SettingsProvidersScreen.toStringRes
 import com.lagradost.cloudstream3.utils.BatteryOptimizationChecker.isAppRestricted
@@ -274,6 +276,26 @@ object SettingsGeneralScreen : SearchableSettings {
                         title = stringResource(R.string.local_plugins_pref),
                         subtitle = stringResource(R.string.local_plugins_pref_summary),
                         preference = settings.general.localPluginsEnabled,
+                        // Audit-24 #30: apply immediately — off
+                        // unloads, on loads — instead of waiting
+                        // for the next process start.
+                        onValueChanged = { newValue ->
+                            ioSafe {
+                                if (newValue) {
+                                    PluginManager
+                                        .___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(
+                                            context, true
+                                        )
+                                } else {
+                                    PluginManager.getPluginsLocal().forEach {
+                                        PluginManager.unloadPlugin(it.filePath)
+                                    }
+                                    com.lagradost.cloudstream3.MainActivity
+                                        .afterPluginsLoadedEvent.invoke(true)
+                                }
+                            }
+                            true
+                        }
                     )
                 )
             ),
