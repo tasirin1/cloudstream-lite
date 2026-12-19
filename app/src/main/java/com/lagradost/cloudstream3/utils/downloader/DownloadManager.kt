@@ -2305,7 +2305,10 @@ object VideoDownloadManager {
         companion object {
             private fun displayNotification(context: Context, id: Int, notification: Notification) {
                 safe {
-                    if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    // Audit-23 #11: see DownloadQueueService —
+                    // the permission does not exist below API 33.
+                    if (SDK_INT >= 33 &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED
                     ) return@safe
 

@@ -114,7 +114,11 @@ class DownloadQueueService : Service() {
 
 
     private fun updateNotification(context: Context, downloads: Int, queued: Int) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+        // Audit-23 #11: POST_NOTIFICATIONS exists only on
+        // API 33+; below that the check always reads DENIED
+        // and no download notification ever posted.
+        if (SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) return
 
