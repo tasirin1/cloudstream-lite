@@ -86,17 +86,17 @@ open class Voe : ExtractorApi() {
             if (isPublicHttpUrl(resolved)) res = app.get(resolved, referer = referer)
         }
 
-        val encodedString = res.document.selectFirst("script[type=application/json]")
-            ?.data()?.trim()
-            ?.substringAfter("[\"")
-            ?.substringBeforeLast("\"]")
-
-        if (encodedString == null) {
-            println("encoded string not found.")
-            return
-        }
-
-        val decryptedJson = decryptF7(encodedString)
+        // Audit-24 #20: try every JSON script — the first may
+        // be a decoy that does not decrypt to a source.
+        val decryptedJson = res.document.select("script[type=application/json]")
+            .take(16)
+            .firstNotNullOfOrNull { element ->
+                val encoded = element.data().trim()
+                    .substringAfter("[\"", "")
+                    .substringBeforeLast("\"]", "")
+                if (encoded.isBlank()) null else decryptF7(encoded)
+                    ?.takeIf { !it.source.isNullOrBlank() || !it.directAccessUrl.isNullOrBlank() }
+            }
         val m3u8 = decryptedJson?.source
         val mp4 = decryptedJson?.directAccessUrl
         if (!m3u8.isNullOrBlank()) {

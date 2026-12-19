@@ -40,11 +40,16 @@ open class Fastream : ExtractorApi() {
         } else {
             app.get(url, referer = url).document
         }
-        response.select("script").amap { script ->
-            if (getPacked(script.data()) != null) {
-                val unPacked = getAndUnpack(script.data())
-                JwPlayerHelper.extractStreamLinks(unPacked, name, mainUrl, callback, subtitleCallback)
+        response.select("script")
+            .filter { getPacked(it.data()) != null }.take(16).amap { script ->
+                try {
+                    val unPacked = getAndUnpack(script.data())
+                    JwPlayerHelper.extractStreamLinks(unPacked, name, mainUrl, callback, subtitleCallback)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // one bad script must not kill its siblings
+                }
             }
-        }
     }
 }

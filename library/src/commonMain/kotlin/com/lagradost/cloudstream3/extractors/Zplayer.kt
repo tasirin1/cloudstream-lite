@@ -39,7 +39,9 @@ open class ZplayerV2 : ExtractorApi() {
         // one bad URL cancelled every sibling. Collect via
         // amap results instead, guarding each URL.
         val sources = mutableListOf<ExtractorLink>()
-        doc.select("script").forEach { script ->
+        doc.select("script")
+            .filter { it.data().contains("eval(function(p,a,c,k,e,d)") }
+            .take(16).forEach { script ->
             if (script.data().contains("eval(function(p,a,c,k,e,d)")) {
                 val testdata = try {
                     getAndUnpack(script.data())

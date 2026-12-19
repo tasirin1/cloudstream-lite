@@ -27,7 +27,8 @@ open class StreamSilk : ExtractorApi() {
         // Audit-23 #45: the first script containing the marker
         // may be a decoy/analytics block; try each candidate
         // until one yields a link.
-        for (scriptElement in response.document.select("script")) {
+        for (scriptElement in response.document.select("script")
+            .filter { it.html().contains("h,u,n,t,e,r") }.take(32)) {
             val hunted = scriptElement.html()
             if (!hunted.contains("h,u,n,t,e,r")) continue
             val script = try {

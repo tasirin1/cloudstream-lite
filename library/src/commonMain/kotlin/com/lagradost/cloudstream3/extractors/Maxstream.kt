@@ -18,13 +18,21 @@ open class Maxstream : ExtractorApi() {
         val response = app.get(url).text
         // Audit-23 #49: indexOf scan instead of the quadratic
         // eval((.|\n)*?)</script> regex.
-        val evalAt = response.indexOf("cript\">eval")
-        val endAt = if (evalAt >= 0) response.indexOf("</script>", evalAt) else -1
-        val jstounpack = if (evalAt >= 0 && endAt > evalAt)
-            response.substring(evalAt + 11, endAt) else null
-        val unpacjed = JsUnpacker(jstounpack).unpack()
-        // Audit-7 #45: missing match -> "null" URL published.
-        val extractedUrl = unpacjed?.let { hoistedRegex2.find(it) }?.groups?.get(1)?.value ?: return null
+        // Audit-24 #20: try each eval block, not only the first.
+        var extractedUrl: String? = null
+        var searchFrom = 0
+        var attempts = 0
+        while (extractedUrl.isNullOrBlank() && attempts < 16) {
+            attempts++
+            val evalAt = response.indexOf("cript\">eval", searchFrom)
+            if (evalAt < 0) break
+            val endAt = response.indexOf("</script>", evalAt)
+            if (endAt <= evalAt) break
+            val unpacked = JsUnpacker(response.substring(evalAt + 11, endAt)).unpack()
+            extractedUrl = unpacked?.let { hoistedRegex2.find(it) }?.groups?.get(1)?.value
+            searchFrom = endAt + 1
+        }
+        if (extractedUrl.isNullOrBlank()) return null
 
         M3u8Helper.generateM3u8(
             name,

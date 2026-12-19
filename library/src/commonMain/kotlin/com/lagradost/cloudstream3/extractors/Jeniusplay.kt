@@ -31,11 +31,11 @@ open class Jeniusplay : ExtractorApi() {
             data = mapOf("hash" to hash, "r" to "$referer"),
             referer = url,
             headers = mapOf("X-Requested-With" to "XMLHttpRequest"),
-        ).parsedSafe<ResponseSource>()?.videoSource ?: return // Audit-7 #44
+        ).parsedSafe<ResponseSource>()?.videoSource // Audit-24 #20: packed fallback below must still run
 
         // Audit-23 #43: a blank/dead videoSource threw before
         // the packed-script extraction ever ran.
-        if (m3uLink.isNotBlank() && isPublicHttpUrl(m3uLink)) { // Audit-24 #5
+        if (!m3uLink.isNullOrBlank() && isPublicHttpUrl(m3uLink)) { // Audit-24 #5
             try {
                 M3u8Helper.generateM3u8(
                     this.name,
@@ -48,7 +48,8 @@ open class Jeniusplay : ExtractorApi() {
                 // fall through to packed scripts
             }
         }
-        document.select("script").map { script ->
+        document.select("script").filter { getPacked(it.data()) != null }
+            .take(32).map { script ->
             if (getPacked(script.data()) != null) {
                 try {
                     val unpacked = getAndUnpack(script.data())
@@ -64,8 +65,8 @@ open class Jeniusplay : ExtractorApi() {
 
     @Serializable
     data class ResponseSource(
-        @JsonProperty("hls") @SerialName("hls") val hls: Boolean,
-        @JsonProperty("videoSource") @SerialName("videoSource") val videoSource: String,
-        @JsonProperty("securedLink") @SerialName("securedLink") val securedLink: String?,
+        @JsonProperty("hls") @SerialName("hls") val hls: Boolean? = null,
+        @JsonProperty("videoSource") @SerialName("videoSource") val videoSource: String? = null,
+        @JsonProperty("securedLink") @SerialName("securedLink") val securedLink: String? = null,
     )
 }

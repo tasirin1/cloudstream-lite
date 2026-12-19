@@ -64,15 +64,19 @@ class Megacloud : Rabbitstream() {
         }
 
         val regex = hoistedRegex1
-        val indexPairs = regex.findAll(script).take(256).toList().map { match ->
-            val matchKey1 = matchingKey(match.groupValues[1])
-            val matchKey2 = matchingKey(match.groupValues[2])
+        val indexPairs = regex.findAll(script).take(256).toList().mapNotNull { match ->
+            // Audit-24 #20: one decoy pair must not kill the rest.
             try {
-                listOf(matchKey1.toInt(16), matchKey2.toInt(16))
-            } catch (_: NumberFormatException) {
-                emptyList()
+                listOf(
+                    matchingKey(match.groupValues[1]).toInt(16),
+                    matchingKey(match.groupValues[2]).toInt(16)
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
             }
-        }.filter { it.isNotEmpty() }
+        }
 
         return indexPairs
     }
@@ -122,7 +126,7 @@ open class Rabbitstream : ExtractorApi() {
             )
         }
 
-        decryptedSources?.sources?.map { source ->
+        decryptedSources?.sources?.take(32)?.map { source ->
             // Audit-23 #43: one bad/blank source cancelled the
             // valid sources and every subtitle after it.
             val file = source?.file?.takeIf { it.isNotBlank() && isPublicHttpUrl(it) } ?: return@map // Audit-24 #5
@@ -139,7 +143,7 @@ open class Rabbitstream : ExtractorApi() {
             }
         }
 
-        decryptedSources?.tracks?.map { track ->
+        decryptedSources?.tracks?.take(32)?.map { track ->
             subtitleCallback.invoke(
                 newSubtitleFile(
                     track?.label ?: return@map,

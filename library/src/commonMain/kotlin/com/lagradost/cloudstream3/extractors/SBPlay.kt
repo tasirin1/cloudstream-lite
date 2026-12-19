@@ -96,6 +96,8 @@ open class SBPlay : ExtractorApi() {
                         )
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logError(e)
             }

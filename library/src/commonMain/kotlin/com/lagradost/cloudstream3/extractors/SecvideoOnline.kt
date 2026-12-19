@@ -30,13 +30,13 @@ open class SecvideoOnline : ExtractorApi() {
         callback: (ExtractorLink) -> Unit
     ) {
         val doc = app.get(url, referer = referer).document
-        for (script in doc.select("script")) {
+        for (script in doc.select("script").take(32)) {
             val files = fileListRegex.findAll(script.data())
                 .mapNotNull { it.groupValues.getOrNull(1)?.split(",") }
                 .flatten()
                 .distinct()
 
-            for (file in files) {
+            for (file in files.take(64)) {
                 val labelAndSourceMatch = labelSourceRegex.find(file) ?: continue
                 if (labelAndSourceMatch.groupValues[2].isBlank()) continue
                 callback.invoke(
@@ -57,7 +57,7 @@ open class SecvideoOnline : ExtractorApi() {
                 .flatten()
                 .distinct()
 
-            for (subtitle in subtitles) {
+            for (subtitle in subtitles.take(64)) {
                 val languageAndSourceMatch = labelSourceRegex.find(subtitle) ?: continue
                 if (languageAndSourceMatch.groupValues[2].isBlank()) continue
                 subtitleCallback.invoke(
