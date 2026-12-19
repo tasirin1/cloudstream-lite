@@ -351,6 +351,10 @@ object M3u8Helper2 {
         val initByteRangeStart: Long? = null,
         val initByteRangeLength: Long? = null,
         val includeInit: Boolean = false,
+        // Audit-24 #37: EXT-X-KEY in effect where the MAP
+        // appeared — RFC 8216 4.3.2.4 encrypts the init too.
+        val initKey: ByteArray? = null,
+        val initIv: ByteArray? = null,
     )
 
     data class LazyHlsDownloadData(
@@ -469,6 +473,12 @@ object M3u8Helper2 {
             rangeLength: Long?,
             what: String,
         ): ByteArray {
+            if (rangeStart != null && rangeLength != null &&
+                (rangeStart < 0 || rangeLength <= 0 ||
+                    rangeLength > Long.MAX_VALUE - rangeStart)
+            ) throw ErrorLoadingException(
+                "$what invalid byte range $rangeStart+$rangeLength"
+            )
             val requestHeaders = if (rangeStart != null && rangeLength != null) {
                 headers + mapOf(
                     "Range" to "bytes=$rangeStart-${rangeStart + rangeLength - 1}"
@@ -482,6 +492,34 @@ object M3u8Helper2 {
                 if (response.code !in 200..299) {
                     throw ErrorLoadingException("$what answered HTTP ${response.code}")
                 }
+                // Audit-24 #37: a 206 was accepted blind — wrong
+                // offset or truncated body silently corrupted
+                // the download. Validate Content-Range when the
+                // server sends one (EOF clamp allowed) and the
+                // exact body length either way.
+                var expectedSize = rangeLength
+                if (response.code == 206 && rangeStart != null && rangeLength != null) {
+                    val cr = response.headers.entries
+                        .firstOrNull { it.key.equals("Content-Range", true) }
+                        ?.value?.trim()
+                    val m = cr?.let { CONTENT_RANGE_REGEX.matchEntire(it) }
+                    if (cr != null && m == null)
+                        throw ErrorLoadingException("$what bad Content-Range: $cr")
+                    if (m != null) {
+                        val s = m.groupValues[1].toLongOrNull()
+                        val e = m.groupValues[2].toLongOrNull()
+                        val total = m.groupValues[3].toLongOrNull()
+                        val wantEnd = rangeStart + rangeLength - 1
+                        val eofClamp = total != null && e != null &&
+                            e == total - 1 && e < wantEnd
+                        if (s == null || e == null || s != rangeStart ||
+                            (e != wantEnd && !eofClamp)
+                        ) throw ErrorLoadingException(
+                            "$what Content-Range $cr != requested $rangeStart-$wantEnd"
+                        )
+                        expectedSize = e - s + 1
+                    }
+                }
                 val cap = when {
                     rangeLength == null -> MAX_HLS_SEGMENT_BYTES
                     response.code == 206 -> rangeLength
@@ -494,17 +532,28 @@ object M3u8Helper2 {
                 } else {
                     body.source().readBytesBounded(cap, what)
                 }
-                if (rangeStart == null || rangeLength == null || response.code == 206) {
+                if (rangeStart == null || rangeLength == null) {
+                    if (response.code == 206)
+                        throw ErrorLoadingException(
+                            "$what answered 206 without a Range request"
+                        )
                     return data
                 }
-                val from = rangeStart.toInt()
-                val to = (rangeStart + rangeLength).toInt()
-                if (from < 0 || to > data.size) {
+                if (response.code == 206) {
+                    if (data.size.toLong() != expectedSize)
+                        throw ErrorLoadingException(
+                            "$what range body ${data.size} != expected $expectedSize bytes"
+                        )
+                    return data
+                }
+                if (rangeStart > data.size || rangeLength > data.size - rangeStart) {
                     throw ErrorLoadingException(
                         "$what range $rangeStart+$rangeLength outside ${data.size} bytes"
                     )
                 }
-                return data.copyOfRange(from, to)
+                return data.copyOfRange(
+                    rangeStart.toInt(), (rangeStart + rangeLength).toInt()
+                )
             } finally {
                 body.close()
             }
@@ -563,13 +612,28 @@ object M3u8Helper2 {
             // emit it ahead of the first segment that uses it
             // (and again where the playlist changes it).
             if (ts.includeInit && ts.initUrl != null) {
-                val init = fetchRange(
+                val rawInit = fetchRange(
                     ts.initUrl,
                     ts.initByteRangeStart,
                     ts.initByteRangeLength,
                     "Init segment"
                 )
-                if (init.isEmpty()) throw ErrorLoadingException("no init data")
+                if (rawInit.isEmpty()) throw ErrorLoadingException("no init data")
+                // Audit-24 #37: MAP under an AES-128 KEY means
+                // the init is encrypted too. The MP4-box guard
+                // keeps sloppy playlists (MAP after KEY, plain
+                // init) working.
+                val looksPlainBox = rawInit.size >= 8 &&
+                    rawInit.copyOfRange(4, 8).decodeToString() in
+                    setOf("ftyp", "styp", "moov", "free", "skip", "sidx")
+                val init = if (ts.initKey?.isNotEmpty() == true && !looksPlainBox) {
+                    getDecrypted(
+                        ts.initKey, rawInit,
+                        ts.initIv?.takeIf { it.isNotEmpty() }
+                            ?: toBytes16Big(mediaSequence + index),
+                        index
+                    )
+                } else rawInit
                 return init + mediaData
             }
             return mediaData
@@ -582,6 +646,7 @@ object M3u8Helper2 {
         selectBest: Boolean = true,
         requireAudio: Boolean,
         depth: Int = 3,
+        inheritedVariables: Map<String, String> = emptyMap(),
     ): LazyHlsDownloadData {
         // Allow nesting, but not too much:
         // Master Playlist (different videos)
@@ -643,9 +708,19 @@ object M3u8Helper2 {
                 ),
                 selectBest = selectBest,
                 requireAudio = requireAudio,
-                depth = depth - 1
+                depth = depth - 1,
+                inheritedVariables = parsed.variableDefinitions
             )
         }
+
+        // Audit-24 #37: EXT-X-DEFINE substitution for the
+        // media playlist (NAME/VALUE, IMPORT from the master,
+        // QUERYPARAM from the playlist URL), applied in order
+        // so a definition only affects lines after it. The
+        // download path used to pass {$var} through raw.
+        val playlistText = substituteHlsVariables(
+            playlistResponse, playlistStream.streamUrl, inheritedVariables
+        )
 
         // This is already a "Media Segments" file
 
@@ -666,7 +741,7 @@ object M3u8Helper2 {
         // Audit-7 #37: see the EXTINF branch of the scan below.
         var pendingKeyExtinf = false
         val keyCache = mutableMapOf<String, ByteArray>()
-        for (rawLine in playlistResponse.lineSequence()) {
+        for (rawLine in playlistText.lineSequence()) {
             val line = rawLine.trim()
             when {
                 line.startsWith("#EXT-X-KEY:") -> {
@@ -767,10 +842,16 @@ object M3u8Helper2 {
         var currentInitUrl: String? = null
         var currentInitStart: Long? = null
         var currentInitLength: Long? = null
+        var currentInitKey: ByteArray? = null
+        var currentInitIv: ByteArray? = null
+        var currentInitKeyTag = 0
+        var keyTagCount = 0
         var emittedInitKey: String? = null
-        for (rawLine in playlistResponse.lineSequence()) {
+        for (rawLine in playlistText.lineSequence()) {
             val line = rawLine.trim()
             when {
+                line.startsWith("#EXT-X-KEY:") -> keyTagCount++
+
                 line.startsWith("#EXTINF:") -> {
                     pendingDuration = line.removePrefix("#EXTINF:")
                         .substringBefore(',').toDoubleOrNull()
@@ -796,6 +877,10 @@ object M3u8Helper2 {
                         currentInitStart = range?.substringAfter('@', "")
                             ?.toLongOrNull()
                             ?: if (currentInitLength != null) 0L else null
+                        val initKeyRange = keyRanges.getOrNull(keyTagCount - 1)
+                        currentInitKey = initKeyRange?.key?.takeIf { it.isNotEmpty() }
+                        currentInitIv = initKeyRange?.iv
+                        currentInitKeyTag = keyTagCount
                     }
                 }
 
@@ -813,7 +898,8 @@ object M3u8Helper2 {
                         lastRangeEnd = rangeStart + rangeLength
                     }
                     val initKey = currentInitUrl?.let {
-                        "$it|${currentInitStart}|${currentInitLength}"
+                        "$it|${currentInitStart}|${currentInitLength}|" +
+                            "${if (currentInitKey != null) currentInitKeyTag else 0}"
                     }
                     allTsList += TsLink(
                         url = url,
@@ -823,7 +909,9 @@ object M3u8Helper2 {
                         initUrl = currentInitUrl,
                         initByteRangeStart = currentInitStart,
                         initByteRangeLength = currentInitLength,
-                        includeInit = initKey != null && initKey != emittedInitKey
+                        includeInit = initKey != null && initKey != emittedInitKey,
+                        initKey = currentInitKey,
+                        initIv = currentInitIv
                     )
                     if (initKey != null) emittedInitKey = initKey
                     pendingRangeLength = null
@@ -835,7 +923,7 @@ object M3u8Helper2 {
 
         if (allTsList.isEmpty()) throw IllegalStateException("M3u8 must contains TS files")
 
-        val mediaSequence = MEDIA_SEQUENCE_REGEX.find(playlistResponse)
+        val mediaSequence = MEDIA_SEQUENCE_REGEX.find(playlistText)
             ?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
         return LazyHlsDownloadData(
@@ -848,6 +936,40 @@ object M3u8Helper2 {
         ).apply {
             this.mediaSequence = mediaSequence
             this.keyRanges = keyRanges
+        }
+    }
+
+    private val CONTENT_RANGE_REGEX =
+        Regex("""bytes\\s+(\\d+)\\s*-\\s*(\\d+)\\s*/\\s*(\\d+|\\*)""")
+
+    private val HLS_VARIABLE_REGEX = Regex("""\\{\\$([A-Za-z0-9\\-_]+)\\}""")
+
+    private fun substituteHlsVariables(
+        text: String,
+        playlistUrl: String,
+        inherited: Map<String, String>,
+    ): String {
+        val vars = mutableMapOf<String, String>()
+        fun sub(s: String) = s.replace(HLS_VARIABLE_REGEX) {
+            vars[it.groupValues[1]] ?: it.value
+        }
+        return text.lineSequence().joinToString("\n") { raw ->
+            val line = raw.trim()
+            if (line.startsWith("#EXT-X-DEFINE:")) {
+                val attrs = parseHlsAttributes(line.removePrefix("#EXT-X-DEFINE:"))
+                when {
+                    attrs["NAME"] != null && attrs["VALUE"] != null ->
+                        vars[attrs["NAME"]!!] = sub(attrs["VALUE"]!!)
+                    attrs["IMPORT"] != null ->
+                        inherited[attrs["IMPORT"]]?.let { vars[attrs["IMPORT"]!!] = it }
+                    attrs["QUERYPARAM"] != null ->
+                        runCatching {
+                            io.ktor.http.Url(playlistUrl)
+                                .parameters[attrs["QUERYPARAM"]!!]
+                        }.getOrNull()?.let { vars[attrs["QUERYPARAM"]!!] = it }
+                }
+                raw
+            } else sub(raw)
         }
     }
 }

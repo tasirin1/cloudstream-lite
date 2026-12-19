@@ -157,6 +157,7 @@ object HlsPlaylistParser {
     private val REGEX_PRECISE: Regex = compileBooleanAttrPattern("PRECISE")
     private val REGEX_VALUE: Regex = Regex("VALUE=\"(.+?)\"")
     private val REGEX_IMPORT: Regex = Regex("IMPORT=\"(.+?)\"")
+    private val REGEX_QUERYPARAM: Regex = Regex("QUERYPARAM=\"(.+?)\"")
     private val REGEX_ID: Regex = Regex("[:,]ID=\"(.+?)\"")
     private val REGEX_CLASS: Regex = Regex("CLASS=\"(.+?)\"")
     private val REGEX_START_DATE: Regex = Regex("START-DATE=\"(.+?)\"")
@@ -1811,6 +1812,14 @@ object HlsPlaylistParser {
                     parseOptionalStringAttr(line, REGEX_VALUE, variableDefinitions)
                 if (defineName != null && defineValue != null) {
                     variableDefinitions[defineName] = defineValue
+                } else {
+                    // Audit-24 #37: QUERYPARAM form.
+                    val queryParam =
+                        parseOptionalStringAttr(line, REGEX_QUERYPARAM, variableDefinitions)
+                    if (queryParam != null) {
+                        runCatching { Url(baseUri).parameters[queryParam] }
+                            .getOrNull()?.let { variableDefinitions[queryParam] = it }
+                    }
                 }
             } else if (line == TAG_INDEPENDENT_SEGMENTS) {
                 hasIndependentSegmentsTag = true
