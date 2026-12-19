@@ -9,7 +9,6 @@ import com.lagradost.cloudstream3.utils.*
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
 private val hoistedRegex1 = Regex("""file": "([^"]*)",""")
-private val hoistedRegex2 = Regex("""\};\s*(eval\(function[\s\S]{0,200000}?)var played = \d+;""")
 private val hoistedRegex3 = Regex("""file":"([^"]*)","label""")
 
 
@@ -54,11 +53,15 @@ open class VidMoxy : ExtractorApi() {
                     extractedValue.split("\\x").filter { it.isNotEmpty() }
                         .map { it.toInt(16).toByte() }.toByteArray().decodeToString()
                 } catch (_: Exception) {
-                    throw ErrorLoadingException("File not found")
+                    null // Audit-24 #21: eval fallback below
                 }
             }
-        } else {
-            val evaljwSetup = hoistedRegex2.find(videoReq)?.groupValues?.get(1) ?: throw ErrorLoadingException("File not found")
+        }
+        if (decoded.isNullOrBlank()) {
+            val evalStart = videoReq.indexOf("eval(function")
+            val playedAt = if (evalStart >= 0) videoReq.indexOf("var played =", evalStart) else -1
+            if (evalStart < 0 || playedAt < 0) throw ErrorLoadingException("File not found")
+            val evaljwSetup = videoReq.substring(evalStart, playedAt)
             val jwSetup     = getAndUnpack(getAndUnpack(evaljwSetup)).replace("\\\\", "\\")
             extractedValue  = hoistedRegex3.find(jwSetup)?.groupValues?.get(1)?.replace("\\\\x", "")
 

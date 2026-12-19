@@ -53,10 +53,11 @@ open class RapidVid : ExtractorApi() {
                     extractedValue.split("\\x").filter { it.isNotEmpty() }
                         .map { it.toInt(16).toByte() }.toByteArray().decodeToString()
                 } catch (_: Exception) {
-                    throw ErrorLoadingException("File not found")
+                    null // Audit-24 #21: eval fallback below
                 }
             }
-        } else {
+        }
+        if (decoded.isNullOrBlank()) {
             // Audit-24 #15: slice by markers instead of a
             // 200 KB lazy regex rescanned per "};" on the page.
             val evalStart = videoReq.indexOf("eval(function")
