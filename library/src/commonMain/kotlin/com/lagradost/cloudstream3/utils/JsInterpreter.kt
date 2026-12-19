@@ -493,7 +493,11 @@ private object NullLit : Node()
 private object UndefinedLit : Node()
 private data class Ident(val name: String) : Node()
 private data class ArrayLit(val elems: List<Node>) : Node()
-private data class ObjLit(val pairs: List<Pair<String, Node>>) : Node()
+// Audit-23 #19: key node is StrLit for static keys, any
+// expression for computed keys, null for a spread entry.
+private data class ObjLit(val pairs: List<Pair<Node?, Node>>) : Node()
+private data class SpreadExpr(val expr: Node) : Node()
+private data class GetterExpr(val fn: Node) : Node()
 private data class MemberExpr(val obj: Node, val prop: Node, val computed: Boolean, val optional: Boolean = false) : Node()
 private data class CallExpr(val callee: Node, val args: List<Node>) : Node()
 private data class NewExpr(val callee: Node, val args: List<Node>) : Node()
@@ -1076,7 +1080,11 @@ private class Parser(private val lex: Lexer) {
         lex.expect(TT.LPAREN)
         val args = mutableListOf<Node>()
         while (lex.peek().type != TT.RPAREN && lex.peek().type != TT.EOF) {
-            args.add(parseAssign())
+            // Audit-23 #19: spread argument f(...a)
+            args.add(
+                if (lex.matchIf(TT.SPREAD)) SpreadExpr(parseAssign())
+                else parseAssign()
+            )
             if (!lex.matchIf(TT.COMMA)) break
         }
         lex.expect(TT.RPAREN)
@@ -1118,7 +1126,11 @@ private class Parser(private val lex: Lexer) {
                         elems.add(UndefinedLit)
                         lex.consume()
                     } else {
-                        elems.add(parseAssign())
+                        // Audit-23 #19: spread element [...a]
+                        elems.add(
+                            if (lex.matchIf(TT.SPREAD)) SpreadExpr(parseAssign())
+                            else parseAssign()
+                        )
                         if (lex.peek().type == TT.COMMA) lex.consume() else break
                     }
                 }
@@ -1127,15 +1139,61 @@ private class Parser(private val lex: Lexer) {
             }
             TT.LBRACE -> {
                 lex.consume()
-                val pairs = mutableListOf<Pair<String, Node>>()
+                val pairs = mutableListOf<Pair<Node?, Node>>()
                 while (lex.peek().type != TT.RBRACE && lex.peek().type != TT.EOF) {
-                    val key = when (lex.peek().type) {
-                        TT.IDENT, TT.STRING -> lex.consume().raw
-                        TT.NUMBER -> lex.consume().raw
-                        else -> lex.consume().raw
+                    when {
+                        // {...o} spread
+                        lex.matchIf(TT.SPREAD) ->
+                            pairs.add(null to parseAssign())
+                        // {[expr]: value} computed key
+                        lex.peek().type == TT.LBRACKET -> {
+                            lex.consume()
+                            val key = parseAssign()
+                            lex.expect(TT.RBRACKET)
+                            lex.expect(TT.COLON)
+                            pairs.add(key to parseAssign())
+                        }
+                        else -> {
+                            val keyTok = lex.consume()
+                            val key = keyTok.raw
+                            when {
+                                // {get x() {...}} / {set x(v) {...}}
+                                // Getter is evaluated once at
+                                // literal creation (approximation);
+                                // setter is kept as a method.
+                                (key == "get" || key == "set") &&
+                                    lex.peek().type == TT.IDENT -> {
+                                    val prop = lex.consume().raw
+                                    val params = parseParams()
+                                    val fn = FuncExpr(
+                                        prop, params.names,
+                                        params.prefix + parseBlock().stmts,
+                                        params.rest
+                                    )
+                                    pairs.add(
+                                        StrLit(prop) to
+                                            if (key == "get") GetterExpr(fn) else fn
+                                    )
+                                }
+                                // {m(a) {...}} method shorthand
+                                lex.peek().type == TT.LPAREN -> {
+                                    val params = parseParams()
+                                    pairs.add(
+                                        StrLit(key) to FuncExpr(
+                                            key, params.names,
+                                            params.prefix + parseBlock().stmts,
+                                            params.rest
+                                        )
+                                    )
+                                }
+                                // {x: value}
+                                lex.matchIf(TT.COLON) ->
+                                    pairs.add(StrLit(key) to parseAssign())
+                                // {x} shorthand
+                                else -> pairs.add(StrLit(key) to Ident(key))
+                            }
+                        }
                     }
-                    lex.expect(TT.COLON)
-                    pairs.add(key to parseAssign())
                     lex.matchIf(TT.COMMA)
                 }
                 lex.expect(TT.RBRACE)
@@ -1956,8 +2014,43 @@ private class JsInterpreter(
         NullLit -> null
         UndefinedLit -> Unit
         is Ident -> scope.get(node.name)
-        is ArrayLit -> JsList(node.elems.map { evalExpr(it, scope) }.toMutableList())
-        is ObjLit -> JsObject(node.pairs.associate { (k, v) -> k to evalExpr(v, scope) }.toMutableMap())
+        is ArrayLit -> {
+            val out = mutableListOf<Any?>()
+            for (elem in node.elems) {
+                if (elem is SpreadExpr) {
+                    when (val v = evalExpr(elem.expr, scope)) {
+                        is JsList -> out.addAll(v.elements)
+                        is String -> v.forEach { out.add(it.toString()) }
+                        else -> {}
+                    }
+                } else {
+                    out.add(evalExpr(elem, scope))
+                }
+            }
+            JsList(out)
+        }
+        is ObjLit -> {
+            val props = mutableMapOf<String, Any?>()
+            for ((keyNode, valueNode) in node.pairs) {
+                if (keyNode == null) {
+                    when (val v = evalExpr(valueNode, scope)) {
+                        is JsObject -> props.putAll(v.props)
+                        is JsList -> v.elements.forEachIndexed { i, e ->
+                            props[i.toString()] = e
+                        }
+                        else -> {}
+                    }
+                } else {
+                    val key = toJsString(evalExpr(keyNode, scope))
+                    props[key] = if (valueNode is GetterExpr) {
+                        callAny(evalExpr(valueNode.fn, scope), emptyList(), null)
+                    } else {
+                        evalExpr(valueNode, scope)
+                    }
+                }
+            }
+            JsObject(props)
+        }
         is FuncExpr -> {
             // Audit-21 #6: a named function EXPRESSION's name
             // is bound only inside its own body in JS. Defining
@@ -2430,9 +2523,26 @@ private class JsInterpreter(
         else -> Unit
     }
 
+    // Audit-23 #19: expand spread arguments.
+    private fun evalArgs(argNodes: List<Node>, scope: Scope): List<Any?> {
+        val args = mutableListOf<Any?>()
+        for (arg in argNodes) {
+            if (arg is SpreadExpr) {
+                when (val v = evalExpr(arg.expr, scope)) {
+                    is JsList -> args.addAll(v.elements)
+                    is String -> v.forEach { args.add(it.toString()) }
+                    else -> {}
+                }
+            } else {
+                args.add(evalExpr(arg, scope))
+            }
+        }
+        return args
+    }
+
     private fun evalCall(node: CallExpr, scope: Scope): Any? {
         val (callee, thisVal) = resolveCallee(node.callee, scope)
-        val args = node.args.map { evalExpr(it, scope) }
+        val args = evalArgs(node.args, scope)
         return callAny(callee, args, thisVal)
     }
 
@@ -2448,7 +2558,7 @@ private class JsInterpreter(
 
     private fun evalNew(node: NewExpr, scope: Scope): Any? {
         val callee = evalExpr(node.callee, scope)
-        val args = node.args.map { evalExpr(it, scope) }
+        val args = evalArgs(node.args, scope)
         // NativeFn constructors (e.g. Array) return their value directly
         if (callee is NativeFn) return callee.fn(args)
         val thisVal = JsObject(constructor = callee as? JsFunction)
