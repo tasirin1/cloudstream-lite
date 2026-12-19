@@ -45,7 +45,7 @@ open class Userload : ExtractorApi() {
         // the cleanup never applied.
         val cleaned = text.replace(hoistedRegex1, "")
         val data = cleaned.split("""+(ﾟДﾟ)[ﾟoﾟ]""").getOrNull(1) ?: return emptyList()
-        val chars = data.split("""+ (ﾟДﾟ)[ﾟεﾟ]+""").drop(1)
+        val chars = data.split("""+(ﾟДﾟ)[ﾟεﾟ]+""").drop(1)
         val newchars = chars.map { char ->
             char.replace("(oﾟｰﾟo)", "u")
                 .replace("c", "0")
@@ -75,8 +75,10 @@ open class Userload : ExtractorApi() {
             val code = it.toIntOrNull(8) ?: return@forEach
             txtresult = txtresult.plus(code.toChar())
         }
-        val val1 = Regex(""""morocco="((.|\\n)*?)"&mycountry="""").find(txtresult)?.groups?.get(1)?.value.toString().drop(1).dropLast(1)
+        val val1 = Regex(""""morocco="((.|\\n)*?)"&mycountry="""").find(txtresult)?.groups?.get(1)?.value?.drop(1)?.dropLast(1)
+            ?: return emptyList()
         val val2 = txtresult.substringAfter("""&mycountry="+""").substringBefore(")")
+        if (val1.isBlank() || val2.isBlank()) return emptyList()
 
         return listOf(val1, val2)
     }
@@ -102,7 +104,10 @@ open class Userload : ExtractorApi() {
             "morocco" to morocco,
             "mycountry" to mycountry
         ))
-        val videoLink = videoLinkPage.text
+        val videoLink = videoLinkPage.text.trim()
+        // Audit-23 #7: never publish a non-URL response body as
+        // a link — it poisons downstream caches and mirrors.
+        if (!videoLink.startsWith("http")) return null
         // Audit-3 #20: the title used to be fetched with a second
         // full GET of the same page; take it from the copy already
         // downloaded above.
