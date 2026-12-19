@@ -71,7 +71,10 @@ internal fun PreferenceItem(
     // overwrote the newer one; an exception in onValueChanged
     // crashed. Changes for one item are now serialized in
     // submission order and failures are contained.
-    val changeMutex = remember(item) { Mutex() }
+    // Audit-24 #31: item instances are rebuilt on every
+    // recomposition, so remember(item) minted a fresh mutex
+    // each time and serialization never actually happened.
+    val changeMutex = remember(item.title) { Mutex() }
     fun launchChange(block: suspend () -> Unit) {
         // Audit-23 #59: this called launchChange itself
         // (infinite recursion on first toggle) — the batch
@@ -185,9 +188,17 @@ internal fun PreferenceItem(
                     icon = item.icon,
                     value = values,
                     onConfirm = {
-                        val accepted = item.onValueChanged(it)
-                        if (accepted) item.preference.set(it)
-                        accepted
+                        changeMutex.withLock {
+                            try {
+                                val accepted = item.onValueChanged(it)
+                                if (accepted) item.preference.set(it)
+                                accepted
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Throwable) {
+                                false
+                            }
+                        }
                     },
                 )
             }

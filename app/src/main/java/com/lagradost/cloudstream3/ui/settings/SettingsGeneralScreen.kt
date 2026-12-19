@@ -280,6 +280,10 @@ object SettingsGeneralScreen : SearchableSettings {
                         // unloads, on loads — instead of waiting
                         // for the next process start.
                         onValueChanged = { newValue ->
+                            // onValueChanged runs before the
+                            // framework persists; write first so
+                            // the loader reads the new value.
+                            settings.general.localPluginsEnabled.set(newValue)
                             ioSafe {
                                 if (newValue) {
                                     PluginManager
