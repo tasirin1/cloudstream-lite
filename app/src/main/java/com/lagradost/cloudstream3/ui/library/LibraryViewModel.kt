@@ -89,21 +89,31 @@ class LibraryViewModel : ViewModel() {
         // whose coroutine started late could arm itself with
         // the NEW generation for the OLD pages and still pass
         // the guard. reloadPages samples at call time too.
-        val sortGeneration = libraryLoadIndex
+        val sortGeneration = ++librarySortIndex
+        val reloadGeneration = libraryLoadIndex
         ioSafe {
             val value = _pages.value ?: return@ioSafe
             if (value is Resource.Success) {
-                sort(method, query, value.value, sortGeneration)
+                sort(method, query, value.value, sortGeneration, reloadGeneration)
             }
         }
     }
+
+    // Audit-23 #50: sorts have their own generation — two
+    // rapid sorts could finish out of order, and the stale
+    // one persisted its method and mutated page order before
+    // the reload-generation check ever ran.
+    private var librarySortIndex = 0
 
     private fun sort(
         method: ListSorting,
         query: String? = null,
         items: List<SyncAPI.Page>,
-        generation: Int? = null
+        generation: Int? = null,
+        reloadGeneration: Int? = null
     ) {
+        if (generation != null && generation != librarySortIndex) return
+        if (reloadGeneration != null && reloadGeneration != libraryLoadIndex) return
         currentSortingMethod = method
         DataStoreHelper.librarySortingMode = method.ordinal
 
@@ -112,7 +122,8 @@ class LibraryViewModel : ViewModel() {
         }
         // Audit-11 #8: a newer reload started while sorting —
         // these pages are stale, do not post them.
-        if (generation != null && generation != libraryLoadIndex) return
+        if (reloadGeneration != null && reloadGeneration != libraryLoadIndex) return
+        if (generation != null && generation != librarySortIndex) return
         _pages.postValue(Resource.Success(items))
     }
 

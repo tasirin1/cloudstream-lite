@@ -188,7 +188,8 @@ class SearchViewModel : ViewModel() {
         // HomeViewModel.expandAndReturn for the failure modes
         // (double expand skipping a page; cancellation leaking
         // the lock and killing load-more for the session).
-        if (!lock.add(name)) return null
+        val lockKey = "$searchIndex:$name"
+        if (!lock.add(lockKey)) return null
 
         try {
 
@@ -233,7 +234,7 @@ class SearchViewModel : ViewModel() {
             item.hasNext
         )
         } finally {
-            lock -= name
+            lock -= lockKey
         }
     }
 

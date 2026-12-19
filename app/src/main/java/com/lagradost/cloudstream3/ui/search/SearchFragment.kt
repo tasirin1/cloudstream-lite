@@ -454,15 +454,26 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         // so a no-change open/close (including via
                         // Cancel) no longer re-runs the search.
                         val allNames = validAPIs.map { it.name }.toSet()
+                        // Audit-23 #50: unchecking every provider
+                        // used to persist the empty set, which
+                        // means "search ALL providers" — the
+                        // exact opposite of the user's action.
+                        // Keep the previous selection instead.
+                        val effectiveSelected =
+                            if (currentSelectedApis.isEmpty()) {
+                                if (previousSelectedApis.isEmpty()) allNames
+                                else previousSelectedApis
+                            } else currentSelectedApis
                         val persisted =
-                            if (currentSelectedApis == allNames) mutableSetOf() else currentSelectedApis
+                            if (effectiveSelected == allNames) mutableSetOf()
+                            else effectiveSelected.toMutableSet()
                         DataStoreHelper.searchPreferenceProviders = persisted.toList()
                         selectedApis = persisted
 
                         // run search when dialog is close
                         val previousExpanded =
                             if (previousSelectedApis.isEmpty()) allNames else previousSelectedApis
-                        if (currentSelectedApis != previousExpanded || previousSelectedSearchTypes != selectedSearchTypes.toSet()) {
+                        if (effectiveSelected != previousExpanded || previousSelectedSearchTypes != selectedSearchTypes.toSet()) {
                             search(binding.mainSearch.query.toString())
                         }
                     }

@@ -157,7 +157,16 @@ class HomeViewModel : ViewModel() {
     val resumeWatching: LiveData<List<SearchResponse>> = _resumeWatching
     val preview: LiveData<Resource<Pair<Boolean, List<LoadResponse>>>> = _preview
 
-    private fun loadResumeWatching() = viewModelScope.launchSafe {
+    // Audit-23 #50: cancel the previous load — without a job
+    // handle a slow older load could post over a newer one
+    // (deleted continue-watching items reappearing, previous
+    // account's bookmarks after an account switch).
+    private var resumeJob: Job? = null
+    private var storedJob: Job? = null
+
+    private fun loadResumeWatching() {
+        resumeJob?.cancel()
+        resumeJob = viewModelScope.launchSafe {
         val resumeWatchingResult = getResumeWatching()
         if (isLayout(TV) && resumeWatchingResult != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             ioSafe {
@@ -168,9 +177,12 @@ class HomeViewModel : ViewModel() {
         resumeWatchingResult?.let {
             _resumeWatching.postValue(it)
         }
+        }
     }
 
-    fun loadStoredData(preferredWatchStatus: Set<WatchType>?) = viewModelScope.launchSafe {
+    fun loadStoredData(preferredWatchStatus: Set<WatchType>?) {
+        storedJob?.cancel()
+        storedJob = viewModelScope.launchSafe {
         val watchStatusIds = withContext(Dispatchers.IO) {
             getAllWatchStateIds()?.map { id ->
                 Pair(id, getResultWatchState(id))
@@ -213,6 +225,7 @@ class HomeViewModel : ViewModel() {
                 .sortedBy { -it.latestUpdatedTime }
         }
         _bookmarks.postValue(Pair(true, list))
+        }
     }
 
     private var onGoingLoad: Job? = null
@@ -268,8 +281,13 @@ class HomeViewModel : ViewModel() {
         // so a cancellation mid-fetch locked the section's
         // load-more until app restart. Claim atomically; release
         // in finally.
-        if (!lock.add(name)) return null
+        // Audit-23 #50: lock key includes the generation — a
+        // slow expand from the previous home locked the new
+        // home's same-named section, and scroll already counted
+        // the attempt so load-more never retried.
         val loadIndex = homeLoadIndex
+        val lockKey = "$loadIndex:$name"
+        if (!lock.add(lockKey)) return null
 
         try {
         repo?.apply {
@@ -318,7 +336,7 @@ class HomeViewModel : ViewModel() {
 
         return expandable[name]
         } finally {
-            lock -= name
+            lock -= lockKey
         }
     }
 
@@ -400,6 +418,9 @@ class HomeViewModel : ViewModel() {
         expandable.clear()
 
         if (repo?.hasMainPage != true) {
+            // Audit-23 #50: a previous provider's load-more
+            // could still post Success over this None state.
+            addJob?.cancel()
             _page.postValue(Resource.Success(emptyMap()))
             _preview.postValue(Resource.Failure(false, "No homepage"))
             return@ioSafe
