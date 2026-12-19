@@ -345,11 +345,21 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
             // larger than an early cue's start pushed its start
             // time negative, and a negative-time cue never
             // displays, with no explanation to the user.
+            // Audit-23 #62: flooring the start at zero kept
+            // the full duration, stretching early cues past
+            // their real end. Shrink duration by the floored
+            // amount so the end time stays put.
+            val shiftedStart =
+                maxOf(0L, newCue.startTimeUs - subtitleOffset.times(1000))
+            val flooredBy =
+                (newCue.startTimeUs - subtitleOffset.times(1000))
+                    .let { if (it < 0L) -it else 0L }
             val updatedCues =
                 CuesWithTiming(
                     newCue.cues,
-                    maxOf(0L, newCue.startTimeUs - subtitleOffset.times(1000)),
-                    newCue.durationUs
+                    shiftedStart,
+                    if (newCue.durationUs < 0L) newCue.durationUs
+                    else maxOf(0L, newCue.durationUs - flooredBy)
                 )
 
             output.accept(updatedCues)
