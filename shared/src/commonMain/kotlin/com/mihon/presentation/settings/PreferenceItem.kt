@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
@@ -28,7 +29,10 @@ import com.mihon.presentation.settings.widget.PrefsVerticalPadding
 import com.mihon.presentation.settings.widget.SwitchPreferenceWidget
 import com.mihon.presentation.settings.widget.TextPreferenceWidget
 import com.mihon.presentation.settings.widget.TitleFontSize
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 val LocalPreferenceHighlighted = compositionLocalOf(structuralEqualityPolicy()) { false }
 val LocalPreferenceMinHeight = compositionLocalOf(structuralEqualityPolicy()) { 56.dp }
@@ -60,6 +64,28 @@ internal fun PreferenceItem(
     highlightKey: String?,
 ) {
     val scope = rememberCoroutineScope()
+    // Audit-23 #42: every change launched its own coroutine
+    // and preference.set() ran after the suspend
+    // onValueChanged finished, so rapid toggles/slider steps
+    // could complete out of order and an older value
+    // overwrote the newer one; an exception in onValueChanged
+    // crashed. Changes for one item are now serialized in
+    // submission order and failures are contained.
+    val changeMutex = remember(item) { Mutex() }
+    fun launchChange(block: suspend () -> Unit) {
+        launchChange {
+            changeMutex.withLock {
+                try {
+                    block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // contained: a failing preference handler
+                    // must not crash the settings screen
+                }
+            }
+        }
+    }
     StatusWrapper(
         item = item,
         highlightKey = highlightKey,
@@ -73,7 +99,7 @@ internal fun PreferenceItem(
                     icon = item.icon,
                     checked = value,
                     onCheckedChanged = { newValue ->
-                        scope.launch {
+                        launchChange {
                             if (item.onValueChanged(newValue)) {
                                 item.preference.set(newValue)
                             }
@@ -91,7 +117,7 @@ internal fun PreferenceItem(
                     icon = item.icon,
                     color = derivedColor,
                     onValueChange = { newValue ->
-                        scope.launch {
+                        launchChange {
                             if(item.onValueChanged(newValue.toArgb())) {
                                 item.preference.set(newValue.toArgb())
                             }
@@ -110,7 +136,7 @@ internal fun PreferenceItem(
                     entries = item.entries,
                     iconProvider = item::InternalIconProvider,
                     onValueChange = { newValue ->
-                        scope.launch {
+                        launchChange {
                             if (item.internalOnValueChanged(newValue)) {
                                 item.internalSet(newValue)
                             }
@@ -128,7 +154,7 @@ internal fun PreferenceItem(
                     icon = item.icon,
                     entries = item.entries,
                     onValuesChange = { newValues ->
-                        scope.launch {
+                        launchChange {
                             if (item.internalOnValueChanged(newValues)) {
                                 item.internalSet(newValues)
                             }
@@ -180,7 +206,7 @@ internal fun PreferenceItem(
                     valueString = item.valueString.takeUnless { it.isNullOrEmpty() }
                         ?: state.toString(),
                     onChange = { newValue ->
-                        scope.launch {
+                        launchChange {
                             if(item.onValueChanged(newValue)) {
                                 item.preference.set(newValue)
                             }

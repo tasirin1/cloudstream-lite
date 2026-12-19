@@ -1052,7 +1052,20 @@ class ExtensionsViewModel2(
                 newRepositories
             }
 
-            copy(repositories = repositories.setTo(newData = newRepositoriesWithLocal))
+            // Audit-23 #42: plugins of repositories deleted
+            // outside this screen stayed as orphans forever.
+            val keptPlugins = plugins.data.filterValues { plugin ->
+                plugin.repository in newRepositoriesWithLocal.keys ||
+                    plugin.repository == localUuid
+            }.toPersistentMap()
+            copy(
+                repositories = repositories.setTo(newData = newRepositoriesWithLocal),
+                plugins = if (keptPlugins.size != plugins.data.size) {
+                    plugins.setTo(keptPlugins)
+                } else {
+                    plugins
+                }
+            )
         }
 
         repositoryDispatcher.launch(localUuid) {
@@ -1107,6 +1120,12 @@ class ExtensionsViewModel2(
 
         val repositories = state.value.repositories.data
         for ((uuid, repository) in repositories) {
+            // Audit-23 #42: on a second init() the local
+            // repository is already in state; loading it as a
+            // remote repository cancelled getLocalPlugins
+            // (same dispatcher label) and fetched its built-in
+            // URL as if it were a stored remote repo.
+            if (uuid == localUuid) continue
             loadRepository(uuid, repository.info)
         }
     }
