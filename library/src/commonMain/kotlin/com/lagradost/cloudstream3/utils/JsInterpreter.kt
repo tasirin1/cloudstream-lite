@@ -509,7 +509,7 @@ private data class CondExpr(val test: Node, val cons: Node, val alt: Node) : Nod
 private data class NullishExpr(val left: Node, val right: Node) : Node()
 private data class TypeofExpr(val expr: Node) : Node()
 private data class SeqExpr(val exprs: List<Node>) : Node()
-private data class FuncExpr(val name: String?, val params: List<String>, val body: List<Node>, val restParam: String? = null, val bindName: Boolean = true) : Node()
+private data class FuncExpr(val name: String?, val params: List<String>, val body: List<Node>, val restParam: String? = null, val bindName: Boolean = true, val arrow: Boolean = false) : Node()
 private data class VarDecl(val decls: List<Pair<String, Node?>>) : Node()
 private data class ExprStmt(val expr: Node) : Node()
 private data class BlockStmt(val stmts: List<Node>) : Node()
@@ -686,6 +686,9 @@ private class Parser(private val lex: Lexer) {
         while (lex.peek().type != TT.RPAREN && lex.peek().type != TT.EOF) {
             if (lex.matchIf(TT.SPREAD)) {
                 rest = lex.expect(TT.IDENT).raw
+                // Audit-24 #36: rest must be last.
+                if (lex.peek().type == TT.COMMA && lex.peek(1).type != TT.RPAREN)
+                    throw RuntimeException("rest parameter must be last")
             } else {
                 val name = lex.expect(TT.IDENT).raw
                 params.add(name)
@@ -921,14 +924,14 @@ private class Parser(private val lex: Lexer) {
     private fun parseSwitch(): SwitchStmt {
         lex.consume() // "switch"
         lex.expect(TT.LPAREN)
-        val discriminant = parseAssign()
+        val discriminant = parseSeq()
         lex.expect(TT.RPAREN)
         lex.expect(TT.LBRACE)
         val cases = mutableListOf<Pair<Node?, MutableList<Node>>>()
         while (lex.peek().type != TT.RBRACE && lex.peek().type != TT.EOF) {
             if (lex.peek().type == TT.IDENT && lex.peek().raw == "case") {
                 lex.consume()
-                val test = parseAssign()
+                val test = parseSeq()
                 lex.expect(TT.COLON)
                 cases.add(test to mutableListOf())
             } else if (lex.peek().type == TT.IDENT && lex.peek().raw == "default") {
@@ -1015,7 +1018,7 @@ private class Parser(private val lex: Lexer) {
         } else {
             listOf(ReturnStmt(parseAssign()))
         }
-        return FuncExpr(null, names, prefix + body, rest)
+        return FuncExpr(null, names, prefix + body, rest, arrow = true)
     }
 
     private fun parseTernary(): Node {
@@ -1685,6 +1688,7 @@ private class JsFunction(
     val closure: Scope,
     val restParam: String? = null,
     val bindName: Boolean = true,
+    val arrow: Boolean = false,
 )
 
 private class Scope(val parent: Scope? = null, val isFunctionRoot: Boolean = false) {
@@ -2238,7 +2242,7 @@ private class JsInterpreter(
             // rewritten to VarDecl by the parser, so they keep
             // their binding from there; the in-body binding is
             // installed at call time in callAny.
-            JsFunction(node.name, node.params, node.body, scope, node.restParam, node.bindName)
+            JsFunction(node.name, node.params, node.body, scope, node.restParam, node.bindName, node.arrow)
         }
         is SeqExpr -> node.exprs.fold(Unit as Any?) { _, e -> evalExpr(e, scope) }
         is TypeofExpr -> {
@@ -2267,12 +2271,41 @@ private class JsInterpreter(
         else -> Unit
     }
 
+    // Audit-24 #36: a member target's object+key evaluate
+    // ONCE per assignment — a[i++] ||= 5 used to read a[0]
+    // then write a[1] (and i ended at 2).
+    private class Ref(val get: () -> Any?, val set: (Any?) -> Unit)
+
+    private fun refOf(target: Node, scope: Scope): Ref =
+        if (target is MemberExpr) {
+            val obj = evalExpr(target.obj, scope)
+            val key = propKey(target.prop, target.computed, scope)
+            Ref({ getMember(obj, key) }, { v -> assignMember(obj, key, v) })
+        } else {
+            Ref({ evalExpr(target, scope) }, { v -> assignTo(target, v, scope) })
+        }
+
+    private fun assignMember(obj: Any?, key: String, value: Any?) {
+        when (obj) {
+            is JsObject -> obj.props[key] = value
+            is JsList -> {
+                val idx = key.toIntOrNull()?.takeIf { it.toString() == key }
+                if (idx != null) obj[idx] = value
+                else if (key == "length") obj.length = toNumber(value).toInt()
+                else obj.props[key] = value
+            }
+            is NativeFn -> obj.props[key] = value
+            else -> {}
+        }
+    }
+
     private fun evalUnary(node: UnaryExpr, scope: Scope): Any? {
         if (node.op == "++" || node.op == "--") {
             val delta = if (node.op == "++") 1.0 else -1.0
-            val old = toNumber(evalExpr(node.expr, scope))
+            val ref = refOf(node.expr, scope)
+            val old = toNumber(ref.get())
             val newVal = old + delta
-            assignTo(node.expr, newVal, scope)
+            ref.set(newVal)
             return if (node.prefix) newVal else old
         }
         val v = evalExpr(node.expr, scope)
@@ -2384,7 +2417,8 @@ private class JsInterpreter(
         // evaluates (and assignment only happens) when the
         // current value requires it.
         if (node.op == "??=" || node.op == "&&=" || node.op == "||=") {
-            val left = evalExpr(node.left, scope)
+            val ref = refOf(node.left, scope)
+            val left = ref.get()
             val shouldAssign = when (node.op) {
                 "??=" -> left == null || left is Unit
                 "&&=" -> toBoolean(left)
@@ -2392,12 +2426,19 @@ private class JsInterpreter(
             }
             if (!shouldAssign) return left
             val value = evalExpr(node.right, scope)
-            assignTo(node.left, value, scope)
+            ref.set(value)
             return value
         }
+        if (node.op == "=") {
+            val ref = refOf(node.left, scope)
+            val value = evalExpr(node.right, scope)
+            ref.set(value)
+            return value
+        }
+        val ref = refOf(node.left, scope)
+        val left = ref.get()
         val right = evalExpr(node.right, scope)
-        val value = if (node.op == "=") right else {
-            val left = evalExpr(node.left, scope)
+        val value = run {
             when (node.op) {
                 // Audit-18 #6: same ToPrimitive rule as
                 // binary + — arrays/objects stringify first,
@@ -2427,7 +2468,7 @@ private class JsInterpreter(
                 else -> right
             }
         }
-        assignTo(node.left, value, scope)
+        ref.set(value)
         return value
     }
 
@@ -2437,16 +2478,7 @@ private class JsInterpreter(
             is MemberExpr -> {
                 val obj = evalExpr(target.obj, scope)
                 val key = propKey(target.prop, target.computed, scope)
-                when (obj) {
-                    is JsObject -> obj.props[key] = value
-                    is JsList -> {
-                        val idx = key.toIntOrNull()?.takeIf { it.toString() == key }
-                        if (idx != null) obj[idx] = value
-                        else if (key == "length") obj.length = toNumber(value).toInt()
-                        else obj.props[key] = value
-                    }
-                    else -> {}
-                }
+                assignMember(obj, key, value)
             }
             // Anything else (e.g. `true++` or `5 = 3`) is not a valid assignment target in
             // JS. This would be a SyntaxError/ReferenceError there, so we fail the same way
@@ -2468,7 +2500,28 @@ private class JsInterpreter(
     }
 
     private fun getMember(obj: Any?, key: String): Any? = when (obj) {
-        is NativeFn -> obj.props[key] ?: Unit
+        // Audit-24 #36: Function.prototype bind/call/apply.
+        is JsFunction, is NativeFn -> when (key) {
+            "bind" -> nativeFn("bind") { args ->
+                nativeFn("bound") { a2 -> callAny(obj, args.drop(1) + a2, args.getOrNull(0)) }
+            }
+            "call" -> nativeFn("call") { args ->
+                callAny(obj, args.drop(1), args.getOrNull(0))
+            }
+            "apply" -> nativeFn("apply") { args ->
+                val list = when (val a = args.getOrNull(1)) {
+                    is JsList -> a.elements.toList()
+                    is JsObject -> (0 until toNumber(a.props["length"]).toInt()
+                        .coerceIn(0, JS_MAX_NATIVE_SIZE))
+                        .map { a.props[it.toString()] ?: Unit }
+                    else -> emptyList()
+                }
+                callAny(obj, list, args.getOrNull(0))
+            }
+            "name" -> if (obj is JsFunction) obj.name ?: "" else (obj as NativeFn).name
+            "length" -> if (obj is JsFunction) obj.params.size.toDouble() else 0.0
+            else -> if (obj is NativeFn) obj.props[key] ?: Unit else Unit
+        }
         is JsObject -> obj.props[key] ?: Unit
         is JsList -> when (key) {
             "length" -> obj.length.toDouble()
@@ -2791,8 +2844,16 @@ private class JsInterpreter(
             val nameScope = Scope(callee.closure)
             if (callee.name != null && callee.bindName) nameScope.define(callee.name, callee)
             val fnScope = Scope(nameScope, isFunctionRoot = true)
-            fnScope.define("this", thisVal)
-            fnScope.define("arguments", JsList(args.toMutableList()))
+            // Audit-24 #36: arrows capture this/arguments.
+            fnScope.define(
+                "this",
+                if (callee.arrow) callee.closure.get("this") else thisVal
+            )
+            fnScope.define(
+                "arguments",
+                if (callee.arrow) callee.closure.get("arguments")
+                else JsList(args.toMutableList())
+            )
             callee.params.forEachIndexed { i, p -> fnScope.define(p, args.getOrElse(i) { Unit }) }
             callee.restParam?.let { rest ->
                 fnScope.define(rest, JsList(args.drop(callee.params.size).toMutableList()))
@@ -2818,7 +2879,10 @@ private fun parseJsonValue(src: String): Any? {
     var pos = 0
     fun fail(): Nothing = throw IllegalArgumentException("bad json")
     fun ws() {
-        while (pos < src.length && src[pos].isWhitespace()) pos++
+        // Audit-24 #36: JSON whitespace is exactly these four.
+        while (pos < src.length &&
+            (src[pos] == ' ' || src[pos] == '\t' || src[pos] == '\n' || src[pos] == '\r')
+        ) pos++
     }
     fun parseString(): String {
         if (pos >= src.length || src[pos] != '"') fail()
@@ -2843,12 +2907,13 @@ private fun parseJsonValue(src: String): Any? {
                             if (pos + 4 > src.length) fail()
                             val hex = src.substring(pos, pos + 4)
                             pos += 4
-                            sb.append((hex.toIntOrNull(16) ?: fail()).toChar())
+                            if (!hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) fail()
+                            sb.append(hex.toInt(16).toChar())
                         }
                         else -> fail()
                     }
                 }
-                else -> sb.append(c)
+                else -> { if (c < ' ') fail(); sb.append(c) }
             }
         }
         fail()
@@ -2926,11 +2991,26 @@ private fun parseJsonValue(src: String): Any? {
                 null
             }
             else -> {
+                // Audit-24 #36: strict JSON number grammar —
+                // +1/.5/01/1. used to parse via toDoubleOrNull.
                 val start = pos
-                while (pos < src.length &&
-                    (src[pos].isDigit() || src[pos] in "+-.eE")
-                ) pos++
-                if (pos == start) fail()
+                if (pos < src.length && src[pos] == '-') pos++
+                if (pos >= src.length) fail()
+                if (src[pos] == '0') pos++
+                else if (src[pos] in '1'..'9') {
+                    while (pos < src.length && src[pos].isDigit()) pos++
+                } else fail()
+                if (pos < src.length && src[pos] == '.') {
+                    pos++
+                    if (pos >= src.length || !src[pos].isDigit()) fail()
+                    while (pos < src.length && src[pos].isDigit()) pos++
+                }
+                if (pos < src.length && (src[pos] == 'e' || src[pos] == 'E')) {
+                    pos++
+                    if (pos < src.length && (src[pos] == '+' || src[pos] == '-')) pos++
+                    if (pos >= src.length || !src[pos].isDigit()) fail()
+                    while (pos < src.length && src[pos].isDigit()) pos++
+                }
                 src.substring(start, pos).toDoubleOrNull() ?: fail()
             }
         }
