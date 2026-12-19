@@ -1758,6 +1758,17 @@ private class JsInterpreter(
         globalScope.define("Number", nativeFn("Number") { args -> toNumber(args.getOrNull(0)) })
         globalScope.define("Boolean", nativeFn("Boolean") { args -> toBoolean(args.getOrNull(0)) })
 
+        // Audit-23 #20: JSON.parse/stringify.
+        val jsonObj = JsObject(mutableMapOf(
+            "parse" to nativeFn("parse") { args ->
+                parseJsonValue(toJsString(args.getOrNull(0)))
+            },
+            "stringify" to nativeFn("stringify") { args ->
+                stringifyJsonValue(args.getOrNull(0)) ?: Unit
+            },
+        ))
+        globalScope.define("JSON", jsonObj)
+
         // console.log (no-op for silence, but avoids errors)
         val consoleObj = JsObject(mutableMapOf(
             "log" to nativeFn("log") { _ -> Unit },
@@ -2593,6 +2604,196 @@ private class JsInterpreter(
         }
         else -> Unit
     }
+}
+
+// Audit-23 #20: bounded JSON parser producing interpreter
+// values (JsObject/JsList/Double/String/Boolean/null).
+// Invalid input yields Unit (undefined) instead of throwing
+// out of the eval, matching this interpreter's lenient
+// failure style.
+private fun parseJsonValue(src: String): Any? {
+    var pos = 0
+    fun fail(): Nothing = throw IllegalArgumentException("bad json")
+    fun ws() {
+        while (pos < src.length && src[pos].isWhitespace()) pos++
+    }
+    fun parseString(): String {
+        if (pos >= src.length || src[pos] != '"') fail()
+        pos++
+        val sb = StringBuilder()
+        while (pos < src.length) {
+            val c = src[pos++]
+            when (c) {
+                '"' -> return sb.toString()
+                '\\' -> {
+                    if (pos >= src.length) fail()
+                    when (val e = src[pos++]) {
+                        '"' -> sb.append('"')
+                        '\\' -> sb.append('\\')
+                        '/' -> sb.append('/')
+                        'b' -> sb.append('\b')
+                        'f' -> sb.append('\u000C')
+                        'n' -> sb.append('\n')
+                        'r' -> sb.append('\r')
+                        't' -> sb.append('\t')
+                        'u' -> {
+                            if (pos + 4 > src.length) fail()
+                            val hex = src.substring(pos, pos + 4)
+                            pos += 4
+                            sb.append((hex.toIntOrNull(16) ?: fail()).toChar())
+                        }
+                        else -> fail()
+                    }
+                }
+                else -> sb.append(c)
+            }
+        }
+        fail()
+    }
+    fun parseValue(depth: Int): Any? {
+        if (depth > 100) fail()
+        ws()
+        if (pos >= src.length) fail()
+        return when (src[pos]) {
+            '{' -> {
+                pos++
+                val props = mutableMapOf<String, Any?>()
+                ws()
+                if (pos < src.length && src[pos] == '}') {
+                    pos++
+                    return JsObject(props)
+                }
+                while (true) {
+                    ws()
+                    val key = parseString()
+                    ws()
+                    if (pos >= src.length || src[pos] != ':') fail()
+                    pos++
+                    props[key] = parseValue(depth + 1)
+                    ws()
+                    if (pos >= src.length) fail()
+                    when (src[pos]) {
+                        ',' -> pos++
+                        '}' -> {
+                            pos++
+                            return JsObject(props)
+                        }
+                        else -> fail()
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE") JsObject(props)
+            }
+            '[' -> {
+                pos++
+                val elems = mutableListOf<Any?>()
+                ws()
+                if (pos < src.length && src[pos] == ']') {
+                    pos++
+                    return JsList(elems)
+                }
+                while (true) {
+                    elems.add(parseValue(depth + 1))
+                    ws()
+                    if (pos >= src.length) fail()
+                    when (src[pos]) {
+                        ',' -> pos++
+                        ']' -> {
+                            pos++
+                            return JsList(elems)
+                        }
+                        else -> fail()
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE") JsList(elems)
+            }
+            '"' -> parseString()
+            't' -> {
+                if (!src.startsWith("true", pos)) fail()
+                pos += 4
+                true
+            }
+            'f' -> {
+                if (!src.startsWith("false", pos)) fail()
+                pos += 5
+                false
+            }
+            'n' -> {
+                if (!src.startsWith("null", pos)) fail()
+                pos += 4
+                null
+            }
+            else -> {
+                val start = pos
+                while (pos < src.length &&
+                    (src[pos].isDigit() || src[pos] in "+-.eE")
+                ) pos++
+                if (pos == start) fail()
+                src.substring(start, pos).toDoubleOrNull() ?: fail()
+            }
+        }
+    }
+    return try {
+        val value = parseValue(0)
+        ws()
+        if (pos != src.length) fail()
+        value
+    } catch (e: Exception) {
+        Unit
+    }
+}
+
+// Audit-23 #20: JSON.stringify — undefined/functions are
+// omitted from objects and become null in arrays; non-finite
+// numbers become null; cycles degrade to null.
+private fun stringifyJsonValue(value: Any?): String? {
+    fun esc(s: String): String {
+        val sb = StringBuilder()
+        sb.append('"')
+        for (c in s) {
+            when (c) {
+                '"' -> sb.append("\\\"")
+                '\\' -> sb.append("\\\\")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                '\b' -> sb.append("\\b")
+                '\u000C' -> sb.append("\\f")
+                else -> if (c < ' ') {
+                    sb.append("\\u")
+                    sb.append(c.code.toString(16).padStart(4, '0'))
+                } else sb.append(c)
+            }
+        }
+        sb.append('"')
+        return sb.toString()
+    }
+    fun write(v: Any?, seen: MutableSet<Any>): String? = when (v) {
+        null -> "null"
+        is Unit, is JsFunction, is NativeFn -> null
+        is Boolean -> v.toString()
+        is Double -> if (v.isFinite()) toJsString(v) else "null"
+        is String -> esc(v)
+        is JsList -> {
+            if (!seen.add(v)) "null" else {
+                val body = v.elements.joinToString(",") {
+                    write(it, seen) ?: "null"
+                }
+                seen.remove(v)
+                "[$body]"
+            }
+        }
+        is JsObject -> {
+            if (!seen.add(v)) "null" else {
+                val parts = v.props.entries.mapNotNull { (k, prop) ->
+                    write(prop, seen)?.let { esc(k) + ":" + it }
+                }
+                seen.remove(v)
+                "{" + parts.joinToString(",") + "}"
+            }
+        }
+        else -> esc(toJsString(v))
+    }
+    return write(value, mutableSetOf())
 }
 
 // Wrapper so we can store Kotlin lambdas as "callable" values
