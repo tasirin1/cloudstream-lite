@@ -87,16 +87,24 @@ open class Voe : ExtractorApi() {
         val decryptedJson = decryptF7(encodedString)
         val m3u8 = decryptedJson?.source
         val mp4 = decryptedJson?.directAccessUrl
-        if (m3u8 != null) {
-            M3u8Helper.generateM3u8(
-                name,
-                m3u8,
-                "$mainUrl/",
-                headers = mapOf("Origin" to "$mainUrl/"),
-            ).forEach(callback)
+        if (!m3u8.isNullOrBlank()) {
+            // Audit-23 #43: a dead/blank m3u8 threw before the
+            // direct MP4 link was emitted.
+            try {
+                M3u8Helper.generateM3u8(
+                    name,
+                    m3u8,
+                    "$mainUrl/",
+                    headers = mapOf("Origin" to "$mainUrl/"),
+                ).forEach(callback)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // MP4 below still applies
+            }
         }
 
-        if (mp4 != null) {
+        if (!mp4.isNullOrBlank()) {
             callback.invoke(
                 newExtractorLink(
                     source = "$name MP4",

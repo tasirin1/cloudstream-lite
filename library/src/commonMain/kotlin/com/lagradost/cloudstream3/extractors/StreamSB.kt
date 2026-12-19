@@ -168,13 +168,25 @@ open class StreamSB : ExtractorApi() {
             headers = headers,
             referer = url,
         ).parsedSafe<Main>()
-        M3u8Helper.generateM3u8(
-            name,
-            mapped?.streamData?.file ?: return,
-            url,
-            headers = headers,
-        ).forEach(callback)
-        mapped.streamData.subs?.map {sub ->
+        // Audit-23 #43: subtitles were emitted only after a
+        // successful generateM3u8, so one dead stream URL
+        // discarded every valid subtitle.
+        val streamFile = mapped?.streamData?.file
+        if (!streamFile.isNullOrBlank()) {
+            try {
+                M3u8Helper.generateM3u8(
+                    name,
+                    streamFile,
+                    url,
+                    headers = headers,
+                ).forEach(callback)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // subtitles below still apply
+            }
+        }
+        mapped?.streamData?.subs?.map {sub ->
             subtitleCallback.invoke(
                 newSubtitleFile(
                     sub.label.toString(),

@@ -122,11 +122,20 @@ open class Rabbitstream : ExtractorApi() {
         }
 
         decryptedSources?.sources?.map { source ->
-            M3u8Helper.generateM3u8(
-                name,
-                source?.file ?: return@map,
-                "$mainUrl/",
-            ).forEach(callback)
+            // Audit-23 #43: one bad/blank source cancelled the
+            // valid sources and every subtitle after it.
+            val file = source?.file?.takeIf { it.isNotBlank() } ?: return@map
+            try {
+                M3u8Helper.generateM3u8(
+                    name,
+                    file,
+                    "$mainUrl/",
+                ).forEach(callback)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // skip this source, keep the rest
+            }
         }
 
         decryptedSources?.tracks?.map { track ->

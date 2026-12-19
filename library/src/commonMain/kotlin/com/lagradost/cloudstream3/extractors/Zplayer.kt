@@ -34,15 +34,24 @@ open class ZplayerV2 : ExtractorApi() {
 
     override suspend fun getUrl(url: String, referer: String?): List<ExtractorLink> {
         val doc = app.get(url).document
+        // Audit-23 #43: sources was a plain mutableList added
+        // from parallel amap coroutines (ArrayList race), and
+        // one bad URL cancelled every sibling. Collect via
+        // amap results instead, guarding each URL.
         val sources = mutableListOf<ExtractorLink>()
-        doc.select("script").map { script ->
+        doc.select("script").forEach { script ->
             if (script.data().contains("eval(function(p,a,c,k,e,d)")) {
-                val testdata = getAndUnpack(script.data())
-                val m3u8regex = hoistedRegex1
-                m3u8regex.findAll(testdata).map {
+                val testdata = try {
+                    getAndUnpack(script.data())
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    return@forEach
+                }
+                val found = hoistedRegex1.findAll(testdata).map {
                     it.value
-                }.toList().amap { urlm3u8 ->
-                    if (urlm3u8.contains("m3u8")) {
+                }.toList().distinct().amap { urlm3u8 ->
+                    try {
                         val testurl = app.get(urlm3u8, headers = mapOf("Referer" to url)).text
                         if (testurl.contains("EXTM3U")) {
                             M3u8Helper.generateM3u8(
@@ -50,12 +59,17 @@ open class ZplayerV2 : ExtractorApi() {
                                 urlm3u8,
                                 url,
                                 headers = mapOf("Referer" to url)
-                            ).forEach { link ->
-                                sources.add(link)
-                            }
+                            )
+                        } else {
+                            emptyList()
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        emptyList()
                     }
                 }
+                found.forEach { sources.addAll(it) }
             }
         }
         return sources

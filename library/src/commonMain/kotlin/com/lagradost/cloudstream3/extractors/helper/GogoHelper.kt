@@ -146,8 +146,20 @@ object GogoHelper {
             }
         }
 
-        sources.source?.forEach { invokeGogoSource(it, callback) }
-        sources.sourceBk?.forEach { invokeGogoSource(it, callback) }
+        // Audit-23 #43: first bad m3u8 source cancelled valid
+        // sources and the whole sourceBk list.
+        suspend fun invokeSafe(source: GogoSource) {
+            if (source.file.isBlank()) return
+            try {
+                invokeGogoSource(source, callback)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // skip this source
+            }
+        }
+        sources.source?.forEach { invokeSafe(it) }
+        sources.sourceBk?.forEach { invokeSafe(it) }
     }
 
     @Serializable

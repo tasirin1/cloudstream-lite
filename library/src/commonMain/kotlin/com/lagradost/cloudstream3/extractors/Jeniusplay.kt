@@ -32,15 +32,31 @@ open class Jeniusplay : ExtractorApi() {
             headers = mapOf("X-Requested-With" to "XMLHttpRequest"),
         ).parsedSafe<ResponseSource>()?.videoSource ?: return // Audit-7 #44
 
-        M3u8Helper.generateM3u8(
-            this.name,
-            m3uLink,
-            url,
-        ).forEach(callback)
+        // Audit-23 #43: a blank/dead videoSource threw before
+        // the packed-script extraction ever ran.
+        if (m3uLink.isNotBlank()) {
+            try {
+                M3u8Helper.generateM3u8(
+                    this.name,
+                    m3uLink,
+                    url,
+                ).forEach(callback)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // fall through to packed scripts
+            }
+        }
         document.select("script").map { script ->
             if (getPacked(script.data()) != null) {
-                val unpacked = getAndUnpack(script.data())
-                JwPlayerHelper.extractStreamLinks(unpacked, name, mainUrl, callback, subtitleCallback)
+                try {
+                    val unpacked = getAndUnpack(script.data())
+                    JwPlayerHelper.extractStreamLinks(unpacked, name, mainUrl, callback, subtitleCallback)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // one bad script must not kill the rest
+                }
             }
         }
     }

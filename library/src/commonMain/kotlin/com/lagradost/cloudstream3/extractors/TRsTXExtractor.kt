@@ -51,7 +51,17 @@ open class TRsTX : ExtractorApi() {
             // extraction instead of skipping one bad item.
             if (item.file.isNullOrBlank() || item.title == null) continue
             val fileUrl = "$mainUrl/playlist/" + item.file.substring(1) + ".txt"
-            val videoData = app.post(fileUrl, referer = extRef).text
+            // Audit-23 #43: one failing item cancelled the rest
+            // and every link already collected (callback ran
+            // only after the loop).
+            val videoData = try {
+                app.post(fileUrl, referer = extRef).text
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                continue
+            }
+            if (!videoData.startsWith("http")) continue
             if (videoData in vidLinks) continue
             vidLinks.add(videoData)
             vidMap.add(mapOf(

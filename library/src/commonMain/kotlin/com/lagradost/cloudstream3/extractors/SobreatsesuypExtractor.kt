@@ -47,7 +47,15 @@ open class Sobreatsesuyp : ExtractorApi() {
             // made substring(1) below throw and killed the whole
             // extraction instead of skipping one bad item.
             if (item.file.isNullOrBlank() || item.title == null) continue
-            val videoData = app.post("$mainUrl/playlist/${item.file.substring(1)}.txt", referer = extRef).text
+            // Audit-23 #43: one failing item cancelled the rest.
+            val videoData = try {
+                app.post("$mainUrl/playlist/${item.file.substring(1)}.txt", referer = extRef).text
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                continue
+            }
+            if (!videoData.startsWith("http")) continue
             callback.invoke(
                 newExtractorLink(
                     source = this.name,

@@ -94,7 +94,16 @@ class HubCloud : ExtractorApi() {
                 }
 
                 text.contains("BuzzServer", ignoreCase = true) -> {
-                    val buzzResp = app.get("$link/download", referer = link, allowRedirects = false)
+                    // Audit-23 #43: one failing BuzzServer button
+                    // cancelled the whole amap, including valid
+                    // FSL links from sibling buttons.
+                    val buzzResp = try {
+                        app.get("$link/download", referer = link, allowRedirects = false)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        return@amap
+                    }
                     val dlink = buzzResp.headers["hx-redirect"].orEmpty()
                     if (dlink.isNotBlank()) {
                         callback.invoke(
