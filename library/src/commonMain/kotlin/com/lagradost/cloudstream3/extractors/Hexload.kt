@@ -48,27 +48,27 @@ class Hexload: ExtractorApi() {
         val result: StreamResult,
         @JsonProperty("server_time")
         @SerialName("server_time")
-        val serverTime: String,
-        val msg: String,
-        val status: Long,
+        val serverTime: String? = null,
+        val msg: String? = null,
+        val status: Long? = null,
     )
 
     @Serializable
     private data class StreamResult(
-        val size: String,
+        val size: String? = null,
         val url: String,
         @JsonProperty("content_type")
         @SerialName("content_type")
-        val contentType: String,
+        val contentType: String? = null,
         @JsonProperty("thumb_url")
         @SerialName("thumb_url")
-        val thumbUrl: String,
+        val thumbUrl: String? = null,
         @JsonProperty("image_url")
         @SerialName("image_url")
-        val imageUrl: String,
+        val imageUrl: String? = null,
         @JsonProperty("file_name")
         @SerialName("file_name")
-        val fileName: String,
-        val md5: String,
+        val fileName: String? = null,
+        val md5: String? = null,
     )
 }

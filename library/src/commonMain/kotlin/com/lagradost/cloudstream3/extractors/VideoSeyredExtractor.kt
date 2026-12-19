@@ -57,23 +57,23 @@ open class VideoSeyred : ExtractorApi() {
 
     @Serializable
     data class VideoSeyredSource(
-        @JsonProperty("image") @SerialName("image") val image: String,
-        @JsonProperty("title") @SerialName("title") val title: String,
-        @JsonProperty("sources") @SerialName("sources") val sources: List<VSSource>,
-        @JsonProperty("tracks") @SerialName("tracks") val tracks: List<VSTrack>,
+        @JsonProperty("image") @SerialName("image") val image: String? = null,
+        @JsonProperty("title") @SerialName("title") val title: String? = null,
+        @JsonProperty("sources") @SerialName("sources") val sources: List<VSSource> = emptyList(),
+        @JsonProperty("tracks") @SerialName("tracks") val tracks: List<VSTrack> = emptyList(),
     )
 
     @Serializable
     data class VSSource(
         @JsonProperty("file") @SerialName("file") val file: String,
-        @JsonProperty("type") @SerialName("type") val type: String,
-        @JsonProperty("default") @SerialName("default") val default: String,
+        @JsonProperty("type") @SerialName("type") val type: String? = null,
+        @JsonProperty("default") @SerialName("default") val default: String? = null,
     )
 
     @Serializable
     data class VSTrack(
         @JsonProperty("file") @SerialName("file") val file: String,
-        @JsonProperty("kind") @SerialName("kind") val kind: String,
+        @JsonProperty("kind") @SerialName("kind") val kind: String? = null,
         @JsonProperty("language") @SerialName("language") val language: String? = null,
         @JsonProperty("label") @SerialName("label") val label: String? = null,
         @JsonProperty("default") @SerialName("default") val default: String? = null,

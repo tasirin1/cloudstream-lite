@@ -152,13 +152,13 @@ open class ByseSX : ExtractorApi() {
 
 @Serializable
 data class DetailsRoot(
-    @JsonProperty("id") @SerialName("id") val id: Long,
-    @JsonProperty("code") @SerialName("code") val code: String,
-    @JsonProperty("title") @SerialName("title") val title: String,
-    @JsonProperty("poster_url") @SerialName("poster_url") val posterUrl: String,
-    @JsonProperty("description") @SerialName("description") val description: String,
-    @JsonProperty("created_at") @SerialName("created_at") val createdAt: String,
-    @JsonProperty("owner_private") @SerialName("owner_private") val ownerPrivate: Boolean,
+    @JsonProperty("id") @SerialName("id") val id: Long? = null,
+    @JsonProperty("code") @SerialName("code") val code: String? = null,
+    @JsonProperty("title") @SerialName("title") val title: String? = null,
+    @JsonProperty("poster_url") @SerialName("poster_url") val posterUrl: String? = null,
+    @JsonProperty("description") @SerialName("description") val description: String? = null,
+    @JsonProperty("created_at") @SerialName("created_at") val createdAt: String? = null,
+    @JsonProperty("owner_private") @SerialName("owner_private") val ownerPrivate: Boolean? = null,
     @JsonProperty("embed_frame_url") @SerialName("embed_frame_url") val embedFrameUrl: String,
 )
 
@@ -169,14 +169,14 @@ data class PlaybackRoot(
 
 @Serializable
 data class Playback(
-    @JsonProperty("algorithm") @SerialName("algorithm") val algorithm: String,
+    @JsonProperty("algorithm") @SerialName("algorithm") val algorithm: String? = null,
     @JsonProperty("iv") @SerialName("iv") val iv: String,
     @JsonProperty("payload") @SerialName("payload") val payload: String,
     @JsonProperty("key_parts") @SerialName("key_parts") val keyParts: List<String>,
-    @JsonProperty("expires_at") @SerialName("expires_at") val expiresAt: String,
-    @JsonProperty("decrypt_keys") @SerialName("decrypt_keys") val decryptKeys: DecryptKeys,
-    @JsonProperty("iv2") @SerialName("iv2") val iv2: String,
-    @JsonProperty("payload2") @SerialName("payload2") val payload2: String,
+    @JsonProperty("expires_at") @SerialName("expires_at") val expiresAt: String? = null,
+    @JsonProperty("decrypt_keys") @SerialName("decrypt_keys") val decryptKeys: DecryptKeys? = null,
+    @JsonProperty("iv2") @SerialName("iv2") val iv2: String? = null,
+    @JsonProperty("payload2") @SerialName("payload2") val payload2: String? = null,
 )
 
 @Serializable
@@ -193,10 +193,10 @@ data class PlaybackDecrypt(
 
 @Serializable
 data class PlaybackDecryptSource(
-    @JsonProperty("quality") @SerialName("quality") val quality: String,
-    @JsonProperty("label") @SerialName("label") val label: String,
-    @JsonProperty("mime_type") @SerialName("mime_type") val mimeType: String,
+    @JsonProperty("quality") @SerialName("quality") val quality: String? = null,
+    @JsonProperty("label") @SerialName("label") val label: String? = null,
+    @JsonProperty("mime_type") @SerialName("mime_type") val mimeType: String? = null,
     @JsonProperty("url") @SerialName("url") val url: String,
-    @JsonProperty("bitrate_kbps") @SerialName("bitrate_kbps") val bitrateKbps: Long,
-    @JsonProperty("height") @SerialName("height") val height: Int?,
+    @JsonProperty("bitrate_kbps") @SerialName("bitrate_kbps") val bitrateKbps: Long? = null,
+    @JsonProperty("height") @SerialName("height") val height: Int? = null,
 )

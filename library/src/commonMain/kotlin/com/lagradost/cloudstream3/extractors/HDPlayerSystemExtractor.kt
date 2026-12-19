@@ -53,9 +53,9 @@ open class HDPlayerSystem : ExtractorApi() {
 
     @Serializable
     data class SystemResponse(
-        @JsonProperty("hls") @SerialName("hls") val hls: String,
+        @JsonProperty("hls") @SerialName("hls") val hls: String? = null,
         @JsonProperty("videoImage") @SerialName("videoImage") val videoImage: String? = null,
-        @JsonProperty("videoSource") @SerialName("videoSource") val videoSource: String,
+        @JsonProperty("videoSource") @SerialName("videoSource") val videoSource: String? = null,
         @JsonProperty("securedLink") @SerialName("securedLink") val securedLink: String,
     )
 }

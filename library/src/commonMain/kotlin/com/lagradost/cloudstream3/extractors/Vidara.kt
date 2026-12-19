@@ -105,23 +105,25 @@ open class Vidara : ExtractorApi() {
         )
 
         fileInfo.subtitles?.forEach { subtitle ->
+            val language = subtitle.language ?: return@forEach
+            val filePath = subtitle.filePath ?: return@forEach
             subtitleCallback.invoke(
-                newSubtitleFile(subtitle.language, subtitle.filePath)
+                newSubtitleFile(language, filePath)
             )
         }
     }
 
     @Serializable
     private data class StreamUpFileInfo(
-        @JsonProperty("title") @SerialName("title") val title: String,
-        @JsonProperty("thumbnail") @SerialName("thumbnail") val thumbnail: String,
+        @JsonProperty("title") @SerialName("title") val title: String? = null,
+        @JsonProperty("thumbnail") @SerialName("thumbnail") val thumbnail: String? = null,
         @JsonProperty("streaming_url") @SerialName("streaming_url") val streamingUrl: String,
-        @JsonProperty("subtitles") @SerialName("subtitles") val subtitles: List<StreamUpSubtitle>?,
+        @JsonProperty("subtitles") @SerialName("subtitles") val subtitles: List<StreamUpSubtitle>? = null,
     )
 
     @Serializable
     private data class StreamUpSubtitle(
-        @JsonProperty("file_path") @SerialName("file_path") val filePath: String,
-        @JsonProperty("language") @SerialName("language") val language: String,
+        @JsonProperty("file_path") @SerialName("file_path") val filePath: String? = null,
+        @JsonProperty("language") @SerialName("language") val language: String? = null,
     )
 }

@@ -45,6 +45,6 @@ open class Blogger : ExtractorApi() {
     @Serializable
     private data class ResponseSource(
         @JsonProperty("play_url") @SerialName("play_url") val playUrl: String,
-        @JsonProperty("format_id") @SerialName("format_id") val formatId: Int,
+        @JsonProperty("format_id") @SerialName("format_id") val formatId: Int? = null,
     )
 }
