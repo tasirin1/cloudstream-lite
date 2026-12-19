@@ -72,7 +72,21 @@ object DownloadFileManagement {
         context: Context,
         metadata: DownloadObjects.DownloadEpisodeMetadata
     ): String {
-        return getFileName(context, metadata.name, metadata.episode, metadata.season)
+        val base = getFileName(context, metadata.name, metadata.episode, metadata.season)
+        // Audit-23 #31: movies share one folder per type and
+        // the file name was the bare title, so two same-title
+        // movies (remake, another provider) overwrote each
+        // other — including delete/resume hitting the wrong
+        // file. The parent id is stable per title instance,
+        // so every recompute of the name agrees. Existing
+        // downloads keep working through their stored
+        // DownloadedFileInfo path; only a re-download lands
+        // under the new name.
+        return if (metadata.episode == null && metadata.season == null) {
+            "$base [${metadata.parentId}]"
+        } else {
+            base
+        }
     }
 
     internal fun getFileName(
