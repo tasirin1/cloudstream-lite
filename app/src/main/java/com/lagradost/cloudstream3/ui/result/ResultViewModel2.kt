@@ -2143,7 +2143,14 @@ class ResultViewModel2 : ViewModel() {
                     mutableMapOf()
                 loadResponse.episodes.map { ep ->
                     val idIndex = ep.key.id
-                    for ((index, i) in ep.value.withIndex()) {
+                    // Audit-23 #5: sort like the TV branch below.
+                    // Ranges, next-episode and mark-watched-up-to
+                    // all assume ascending episode numbers; a
+                    // provider returning 100..1 produced reversed
+                    // ranges and a "next" that went backwards.
+                    for ((index, i) in ep.value.sortedBy {
+                        (it.season?.times(10_000) ?: 0) + (it.episode ?: 0)
+                    }.withIndex()) {
                         val episode = i.episode ?: (index + 1)
                         val id =
                             mainId + episode + idIndex * 1_000_000 + (i.season?.times(10_000)
