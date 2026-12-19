@@ -2551,6 +2551,14 @@ class UpdatedMatroskaExtractor private constructor(
                     var vorbisInfoLength = 0
                     while ((codecPrivate[offset].toInt() and 0xFF) == 0xFF) {
                         vorbisInfoLength += 0xFF
+                        // Audit-24 #13: bail before the running
+                        // total can overflow Int and wrap negative
+                        // past the bounds check below.
+                        if (vorbisInfoLength > codecPrivate.size) {
+                            throw ParserException.createForMalformedContainer(
+                                "Error parsing vorbis codec private",  /* cause= */null
+                            )
+                        }
                         offset++
                     }
                     vorbisInfoLength += codecPrivate[offset++].toInt() and 0xFF
@@ -2558,6 +2566,11 @@ class UpdatedMatroskaExtractor private constructor(
                     var vorbisSkipLength = 0
                     while ((codecPrivate[offset].toInt() and 0xFF) == 0xFF) {
                         vorbisSkipLength += 0xFF
+                        if (vorbisSkipLength > codecPrivate.size) {
+                            throw ParserException.createForMalformedContainer(
+                                "Error parsing vorbis codec private",  /* cause= */null
+                            )
+                        }
                         offset++
                     }
                     vorbisSkipLength += codecPrivate[offset++].toInt() and 0xFF
