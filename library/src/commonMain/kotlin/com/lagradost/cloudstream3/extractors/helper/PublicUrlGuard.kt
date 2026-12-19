@@ -30,26 +30,47 @@ internal fun isPublicHttpUrl(url: String?): Boolean {
         authority.substringBefore(':')
     }.lowercase().trimEnd('.')
     if (host.isEmpty()) return false
+    // Audit-24 #4: OkHttp strips tab/newline while parsing, so
+    // "192.168.1<TAB>.1" would be fetched as the LAN address
+    // while looking like a hostname here. Reject any control
+    // or whitespace or zone-id marker inside the host.
+    if (host.any { it <= ' ' || it == '%' || it == '\\' }) return false
     if (host == "localhost" || host.endsWith(".localhost")) return false
     if (host.endsWith(".local") || host.endsWith(".lan") ||
         host.endsWith(".home") || host.endsWith(".internal") ||
         host.endsWith(".intranet") || host.endsWith(".corp")
     ) return false
 
-    // IPv6 literal
+    // IPv6 literal. Audit-24 #4: expand the address fully —
+    // the old prefix checks let the long form
+    // [0:0:0:0:0:0:0:1], mapped [0:0:0:0:0:ffff:127.0.0.1]
+    // and NAT64 [64:ff9b::a9fe:a9fe] through as "public".
     if (host.contains(':')) {
-        val h = host.substringBefore('%')
-        if (h == "::1" || h == "::") return false
-        val first = h.substringBefore(':').toIntOrNull(16) ?: return false
+        val groups = expandIpv6(host) ?: return false
+        val first = groups[0]
         // fe80::/10 link-local, fc00::/7 unique-local,
         // ff00::/8 multicast, 2001:db8::/32 documentation
         if (first in 0xfe80..0xfebf) return false
         if (first in 0xfc00..0xfdff) return false
         if (first in 0xff00..0xffff) return false
-        if (h.startsWith("2001:db8:") || h == "2001:db8::") return false
-        // IPv4-mapped ::ffff:a.b.c.d
-        if (h.startsWith("::ffff:")) {
-            return isPublicIpv4(h.substringAfter("::ffff:"))
+        if (first == 0x2001 && groups[1] == 0x0db8) return false
+        // :: (unspecified) and ::1 (loopback), any spelling
+        if (groups.take(7).all { it == 0 } && groups[7] <= 1) return false
+        // IPv4-mapped ::ffff:a.b.c.d, any spelling
+        if (groups.take(5).all { it == 0 } && groups[5] == 0xffff) {
+            return isPublicIpv4(
+                "${groups[6] shr 8}.${groups[6] and 0xff}." +
+                    "${groups[7] shr 8}.${groups[7] and 0xff}"
+            )
+        }
+        // NAT64 well-known prefix 64:ff9b::/96 embeds an IPv4
+        if (first == 0x0064 && groups[1] == 0xff9b &&
+            groups.subList(2, 6).all { it == 0 }
+        ) {
+            return isPublicIpv4(
+                "${groups[6] shr 8}.${groups[6] and 0xff}." +
+                    "${groups[7] shr 8}.${groups[7] and 0xff}"
+            )
         }
         return true
     }
@@ -70,6 +91,41 @@ internal fun isPublicHttpUrl(url: String?): Boolean {
     // Bare hostname without a dot is a LAN name, not public.
     if (!host.contains('.')) return false
     return true
+}
+
+// Expand an IPv6 literal to its 8 hextets, or null when the
+// spelling is not a valid address (embedded dotted IPv4 in
+// the last 32 bits is supported).
+private fun expandIpv6(host: String): List<Int>? {
+    var h = host
+    // Embedded IPv4 tail: rewrite as two hextets.
+    if (h.contains('.')) {
+        val idx = h.lastIndexOf(':')
+        if (idx < 0) return null
+        val octets = h.substring(idx + 1).split('.')
+            .map { it.toIntOrNull() ?: return null }
+        if (octets.size != 4 || octets.any { it !in 0..255 }) return null
+        val hi = (octets[0] shl 8) or octets[1]
+        val lo = (octets[2] shl 8) or octets[3]
+        h = h.substring(0, idx + 1) + hi.toString(16) + ":" + lo.toString(16)
+    }
+    val halves = h.split("::")
+    if (halves.size > 2) return null
+    fun parsePart(part: String): List<Int>? {
+        if (part.isEmpty()) return emptyList()
+        return part.split(':').map {
+            if (it.isEmpty() || it.length > 4) return null
+            it.toIntOrNull(16) ?: return null
+        }
+    }
+    val left = parsePart(halves[0]) ?: return null
+    if (halves.size == 1) {
+        return if (left.size == 8) left else null
+    }
+    val right = parsePart(halves[1]) ?: return null
+    val missing = 8 - left.size - right.size
+    if (missing < 1) return null
+    return left + List(missing) { 0 } + right
 }
 
 private fun isPublicIpv4(host: String): Boolean {
