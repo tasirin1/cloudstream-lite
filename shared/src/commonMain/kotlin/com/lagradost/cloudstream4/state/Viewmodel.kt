@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -140,16 +141,16 @@ data class SingleActiveQuery(
 /** Multiple active jobs with labels, cancelling the old job if a new one is launched with the same label */
 data class MultiActiveQuery<T>(
     val dispatcher: CoroutineDispatcher,
-    private var supervisor: Job = SupervisorJob(),
     private val mutex: Mutex = Mutex(),
     private val queries: MutableMap<T, Job> = mutableMapOf()
 ) {
     suspend fun cancelAll() {
-        mutex.withLock {
-            supervisor.cancelAndJoin()
+        val jobs = mutex.withLock {
+            val current = queries.values.toList()
             queries.clear()
-            supervisor = SupervisorJob()
+            current
         }
+        jobs.forEach { it.cancelAndJoin() }
     }
 
     suspend fun cancelOne(label: T, message: String? = null) {
@@ -166,20 +167,17 @@ data class MultiActiveQuery<T>(
     }
 
     suspend fun launch(label: T, block: suspend CoroutineScope.() -> Unit) {
-        // Audit sesi 15 #13: parent the supervisor to the caller's job.
-        // Adding a standalone SupervisorJob() to the context REPLACES
-        // the caller's job, which detached every query from e.g.
-        // viewModelScope — plugin downloads kept running after the
-        // extensions screen (and its ViewModel) was gone.
+        // Audit-23 #1: each query gets its OWN supervisor parented
+        // to the caller's job, so cancelling e.g. viewModelScope
+        // still stops the query (sesi 15 #13) without one launch
+        // cancelling every other label. The shared-supervisor
+        // version compared parents per launch, and since every
+        // viewModelScope.launch caller has a different Job, each
+        // new query cancelled all the others.
         val callerJob = currentCoroutineContext()[Job]
-        val activeSupervisor = mutex.withLock {
-            if (supervisor.parent !== callerJob) {
-                supervisor.cancel()
-                supervisor = SupervisorJob(callerJob)
-            }
-            supervisor
-        }
-        val currentScope = CoroutineScope(currentCoroutineContext() + activeSupervisor)
+        val currentScope =
+            CoroutineScope(currentCoroutineContext() + SupervisorJob(callerJob))
+        var self: Job? = null
         val obj: suspend CoroutineScope.() -> Unit = {
             try {
                 withContext(dispatcher) {
@@ -187,12 +185,16 @@ data class MultiActiveQuery<T>(
                 }
             } catch (_: Throwable) {
             } finally {
-                // This actually does not need a `withContext(NonCancellable)`, because if this gets
-                // canceled the callee will also clear this key. This means that it is free to skip
-                // in case of cancellation
-                mutex.withLock {
-                    // Clean up the key so we do not leek shit
-                    queries.remove(label)
+                // NonCancellable: a cancelled query must still be
+                // able to take the mutex and drop its own entry,
+                // and only its own — a successor with the same
+                // label must not be removed by the old job.
+                withContext(NonCancellable) {
+                    mutex.withLock {
+                        if (queries[label] === self) {
+                            queries.remove(label)
+                        }
+                    }
                 }
             }
         }
@@ -202,7 +204,8 @@ data class MultiActiveQuery<T>(
                 activeJob.cancel()
                 activeJob.join()
             }
-            queries[label] = currentScope.launch(block = obj)
+            self = currentScope.launch(block = obj)
+            queries[label] = self!!
         }
     }
 }
