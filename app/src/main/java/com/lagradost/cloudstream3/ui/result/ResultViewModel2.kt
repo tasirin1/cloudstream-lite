@@ -71,6 +71,7 @@ import com.lagradost.cloudstream3.syncproviders.providers.Kitsu
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer
+import com.lagradost.cloudstream3.ui.player.NEXT_WATCH_EPISODE_PERCENTAGE
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_ALL
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_CHROMECAST
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP
@@ -1909,6 +1910,30 @@ class ResultViewModel2 : ViewModel() {
         } else {
             _movie.postValue(Resource.Success(text to data))
         }
+    }
+
+    /**
+     * Audit-23 #29: first unwatched episode across ALL
+     * seasons/ranges in episode order (preferred dub first),
+     * for the TV play button. The fragment only sees the
+     * displayed range slice in display sort order, so DESC /
+     * rating sorts and exhausted ranges picked wrong episodes.
+     */
+    fun nextUnwatchedEpisode(): ResultEpisode? {
+        val ordered = currentEpisodes.entries
+            .sortedWith(
+                compareBy(
+                    { it.key.dubStatus != preferDubStatus },
+                    { it.key.season }
+                )
+            )
+            .flatMap { it.value }
+        return ordered.firstOrNull { ep ->
+            ep.videoWatchState != VideoWatchState.Watched &&
+                getVideoWatchState(ep.id) != VideoWatchState.Watched &&
+                ep.getWatchProgress() <
+                NEXT_WATCH_EPISODE_PERCENTAGE.toFloat() / 100.0f
+        } ?: ordered.lastOrNull()
     }
 
     fun reloadEpisodes() {
