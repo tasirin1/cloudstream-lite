@@ -1739,7 +1739,14 @@ private class JsInterpreter(
                         if (node.declared) loopVarScope.define(node.decl, key) else scope.set(node.decl, key)
                     }
                     when (obj) {
-                        is JsObject -> for (key in obj.props.keys) {
+                        // Audit-22 #1: snapshot the keys like
+                        // for-of snapshots elements — iterating
+                        // the live key set threw
+                        // ConcurrentModificationException (only
+                        // BreakSignal is caught) when the body
+                        // added a property to the same object,
+                        // killing the whole eval.
+                        is JsObject -> for (key in obj.props.keys.toList()) {
                             bindKey(key)
                             try { execNode(node.body, inner) } catch (_: ContinueSignal) {}
                         }
