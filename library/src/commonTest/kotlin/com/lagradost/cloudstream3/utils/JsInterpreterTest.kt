@@ -2403,6 +2403,32 @@ class JsInterpreterTest {
     }
 
     @Test
+    fun audit22Semantics() = runTest {
+        val ctx = newJsContext()
+        // function declaration name is not inner-bound
+        assertEquals("number", ctx.str(
+            "function f(){ return typeof f; } var g = f; f = 42; g()"
+        ))
+        // optional chain skips computed key and arguments
+        assertEquals(0.0, ctx.num(
+            "var n = 0; var a = null; a?.b[(n++, 'x')]; a?.c(n++); n"
+        ))
+        // destructuring + member loop targets
+        assertEquals(7.0, ctx.num(
+            "var s = 0; for (const {v} of [{v:3},{v:4}]) s += v; s"
+        ))
+        assertEquals(3.0, ctx.num(
+            "var o = {}; for (o.k of [1,2,3]) {} o.k"
+        ))
+        // logical assignment
+        assertEquals(5.0, ctx.num("var x = null; x ??= 5; x ??= 9; x"))
+        assertEquals(2.0, ctx.num("var y = 1; y &&= 2; y"))
+        assertEquals(3.0, ctx.num("var z = 0; z ||= 3; z"))
+        // negative index in
+        assertEquals(true, ctx.bool("var a = [1]; a[-1] = 9; (-1) in a"))
+    }
+
+    @Test
     fun jsContextSequentialIndependentComputations() = runTest {
         val ctx = newJsContext()
         assertEquals(4.0, ctx.num("2+2"))

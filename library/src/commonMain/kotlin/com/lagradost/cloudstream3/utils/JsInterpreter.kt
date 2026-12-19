@@ -222,7 +222,7 @@ private enum class TT {
     NUMBER, STRING, TEMPLATE, IDENT, PLUS, MINUS, STAR, SLASH, PERCENT, POW, EQ, EQEQ, EQEQEQ,
     NEQ, NEQEQ, LT, LTEQ, GT, GTEQ, AND, OR, NOT, AMP, PIPE, CARET, TILDE,
     LSHIFT, RSHIFT, URSHIFT, PLUSEQ, MINUSEQ, STAREQ, SLASHEQ, PERCENTEQ, POWEQ,
-    ANDEQ, OREQ, CARETEQ, LSHIFTEQ, RSHIFTEQ, URSHIFTEQ,
+    ANDEQ, OREQ, CARETEQ, LSHIFTEQ, RSHIFTEQ, URSHIFTEQ, QQEQ, ANDANDEQ, OROREQ,
     PLUSPLUS, MINUSMINUS, DOT, COMMA, SEMI, COLON, QUESTION, QQ, QDOT, LPAREN, RPAREN,
     LBRACE, RBRACE, LBRACKET, RBRACKET, SPREAD, ARROW, EOF
 }
@@ -447,8 +447,8 @@ private class Lexer(private val src: String) {
             '!' -> when { next == '=' && nn == '=' -> adv(TT.NEQEQ, 2); next == '=' -> adv(TT.NEQ, 1); else -> Token(TT.NOT, "!", start) }
             '<' -> when { next == '<' && nn == '=' -> adv(TT.LSHIFTEQ, 2); next == '<' -> adv(TT.LSHIFT, 1); next == '=' -> adv(TT.LTEQ, 1); else -> Token(TT.LT, "<", start) }
             '>' -> when { next == '>' && nn == '>' && src.getOrNull(pos + 2) == '=' -> adv(TT.URSHIFTEQ, 3); next == '>' && nn == '=' -> adv(TT.RSHIFTEQ, 2); next == '>' && nn == '>' -> adv(TT.URSHIFT, 2); next == '>' -> adv(TT.RSHIFT, 1); next == '=' -> adv(TT.GTEQ, 1); else -> Token(TT.GT, ">", start) }
-            '&' -> when { next == '&' -> adv(TT.AND, 1); next == '=' -> adv(TT.ANDEQ, 1); else -> Token(TT.AMP, "&", start) }
-            '|' -> when { next == '|' -> adv(TT.OR, 1); next == '=' -> adv(TT.OREQ, 1); else -> Token(TT.PIPE, "|", start) }
+            '&' -> when { next == '&' && nn == '=' -> adv(TT.ANDANDEQ, 2); next == '&' -> adv(TT.AND, 1); next == '=' -> adv(TT.ANDEQ, 1); else -> Token(TT.AMP, "&", start) }
+            '|' -> when { next == '|' && nn == '=' -> adv(TT.OROREQ, 2); next == '|' -> adv(TT.OR, 1); next == '=' -> adv(TT.OREQ, 1); else -> Token(TT.PIPE, "|", start) }
             '^' -> if (next == '=') adv(TT.CARETEQ, 1) else Token(TT.CARET, "^", start)
             '~' -> Token(TT.TILDE, "~", start)
             '.' -> if (next == '.' && nn == '.') adv(TT.SPREAD, 2) else Token(TT.DOT, ".", start)
@@ -456,6 +456,7 @@ private class Lexer(private val src: String) {
             ';' -> Token(TT.SEMI, ";", start)
             ':' -> Token(TT.COLON, ":", start)
             '?' -> when {
+                next == '?' && nn == '=' -> adv(TT.QQEQ, 2)
                 next == '?' -> adv(TT.QQ, 1)
                 next == '.' && !nn.isDigit() -> adv(TT.QDOT, 1)
                 else -> Token(TT.QUESTION, "?", start)
@@ -499,7 +500,7 @@ private data class ObjLit(val pairs: List<Pair<Node?, Node>>) : Node()
 private data class SpreadExpr(val expr: Node) : Node()
 private data class GetterExpr(val fn: Node) : Node()
 private data class MemberExpr(val obj: Node, val prop: Node, val computed: Boolean, val optional: Boolean = false) : Node()
-private data class CallExpr(val callee: Node, val args: List<Node>) : Node()
+private data class CallExpr(val callee: Node, val args: List<Node>, val optional: Boolean = false) : Node()
 private data class NewExpr(val callee: Node, val args: List<Node>) : Node()
 private data class UnaryExpr(val op: String, val expr: Node, val prefix: Boolean) : Node()
 private data class BinExpr(val op: String, val left: Node, val right: Node) : Node()
@@ -508,7 +509,7 @@ private data class CondExpr(val test: Node, val cons: Node, val alt: Node) : Nod
 private data class NullishExpr(val left: Node, val right: Node) : Node()
 private data class TypeofExpr(val expr: Node) : Node()
 private data class SeqExpr(val exprs: List<Node>) : Node()
-private data class FuncExpr(val name: String?, val params: List<String>, val body: List<Node>, val restParam: String? = null) : Node()
+private data class FuncExpr(val name: String?, val params: List<String>, val body: List<Node>, val restParam: String? = null, val bindName: Boolean = true) : Node()
 private data class VarDecl(val decls: List<Pair<String, Node?>>) : Node()
 private data class ExprStmt(val expr: Node) : Node()
 private data class BlockStmt(val stmts: List<Node>) : Node()
@@ -516,8 +517,15 @@ private data class ReturnStmt(val expr: Node?) : Node()
 private data class IfStmt(val test: Node, val cons: Node, val alt: Node?) : Node()
 private data class WhileStmt(val test: Node, val body: Node) : Node()
 private data class ForStmt(val init: Node?, val test: Node?, val update: Node?, val body: Node) : Node()
-private data class ForInStmt(val decl: String, val obj: Node, val body: Node, val declared: Boolean = true) : Node()
-private data class ForOfStmt(val decl: String, val obj: Node, val body: Node, val declared: Boolean) : Node()
+// Audit-22 #4/#5: loop target may be an identifier, a
+// member expression (for (obj.k of arr)), or a destructuring
+// pattern (for (const {a, b: c} of arr) / [x, y]).
+private data class DestructPattern(
+    val entries: List<Pair<String, String>>,
+    val isArray: Boolean
+) : Node()
+private data class ForInStmt(val target: Node, val obj: Node, val body: Node, val declared: Boolean = true) : Node()
+private data class ForOfStmt(val target: Node, val obj: Node, val body: Node, val declared: Boolean) : Node()
 private object BreakStmt : Node()
 private object ContinueStmt : Node()
 private data class TryCatch(val body: List<Node>, val catchParam: String?, val catchBody: List<Node>?, val finallyBody: List<Node>?) : Node()
@@ -647,7 +655,7 @@ private class Parser(private val lex: Lexer) {
         val name = if (lex.peek().type == TT.IDENT) lex.consume().raw else null
         val params = parseParams()
         val body = params.prefix + parseBlock().stmts
-        val fn = FuncExpr(name, params.names, body, params.rest)
+        val fn = FuncExpr(name, params.names, body, params.rest, bindName = false)
         return if (name != null) VarDecl(listOf(name to fn)) else fn
     }
 
@@ -713,6 +721,44 @@ private class Parser(private val lex: Lexer) {
         return WhileStmt(test, parseStatement())
     }
 
+    private fun parseDestructPattern(): DestructPattern {
+        return if (lex.matchIf(TT.LBRACE)) {
+            val entries = mutableListOf<Pair<String, String>>()
+            while (lex.peek().type != TT.RBRACE && lex.peek().type != TT.EOF) {
+                val key = when (lex.peek().type) {
+                    TT.STRING -> lex.consume().raw
+                    TT.NUMBER -> lex.consume().raw
+                    else -> lex.expect(TT.IDENT).raw
+                }
+                val name = if (lex.matchIf(TT.COLON)) lex.expect(TT.IDENT).raw else key
+                if (lex.matchIf(TT.EQ)) parseAssign() // default: parsed, not applied
+                entries.add(key to name)
+                if (!lex.matchIf(TT.COMMA)) break
+            }
+            lex.expect(TT.RBRACE)
+            DestructPattern(entries, isArray = false)
+        } else {
+            lex.expect(TT.LBRACKET)
+            val entries = mutableListOf<Pair<String, String>>()
+            var index = 0
+            while (lex.peek().type != TT.RBRACKET && lex.peek().type != TT.EOF) {
+                if (lex.peek().type == TT.COMMA) {
+                    lex.consume(); index++; continue
+                }
+                if (lex.matchIf(TT.SPREAD)) {
+                    entries.add(index.toString() to lex.expect(TT.IDENT).raw)
+                } else {
+                    entries.add(index.toString() to lex.expect(TT.IDENT).raw)
+                    if (lex.matchIf(TT.EQ)) parseAssign()
+                }
+                index++
+                if (!lex.matchIf(TT.COMMA)) break
+            }
+            lex.expect(TT.RBRACKET)
+            DestructPattern(entries, isArray = true)
+        }
+    }
+
     private fun parseFor(): Node {
         lex.consume()
         lex.expect(TT.LPAREN)
@@ -720,12 +766,21 @@ private class Parser(private val lex: Lexer) {
         if (lex.peek().type == TT.IDENT && (lex.peek().raw == "var" || lex.peek().raw == "let" || lex.peek().raw == "const")) {
             val savedIdx = lex.peek()
             lex.consume()
+            if (lex.peek().type == TT.LBRACE || lex.peek().type == TT.LBRACKET) {
+                val pattern = parseDestructPattern()
+                val isOf = lex.peek().type == TT.IDENT && lex.peek().raw == "of"
+                lex.consume() // in / of
+                val obj = parseAssign()
+                lex.expect(TT.RPAREN)
+                return if (isOf) ForOfStmt(pattern, obj, parseStatement(), declared = true)
+                else ForInStmt(pattern, obj, parseStatement())
+            }
             val varName = lex.expect(TT.IDENT).raw
             if (lex.peek().type == TT.IDENT && lex.peek().raw == "in") {
                 lex.consume()
                 val obj = parseAssign()
                 lex.expect(TT.RPAREN)
-                return ForInStmt(varName, obj, parseStatement())
+                return ForInStmt(Ident(varName), obj, parseStatement())
             }
             // Audit-21 #2: `for (var x of ...)` — parseFor
             // used to fall through to the classic-for
@@ -736,7 +791,7 @@ private class Parser(private val lex: Lexer) {
                 lex.consume()
                 val obj = parseAssign()
                 lex.expect(TT.RPAREN)
-                return ForOfStmt(varName, obj, parseStatement(), declared = true)
+                return ForOfStmt(Ident(varName), obj, parseStatement(), declared = true)
             }
             // backtrack is hard so we just reconstruct as normal for
             // Audit-20 #1: ALL declarators — the old form
@@ -768,8 +823,40 @@ private class Parser(private val lex: Lexer) {
             val isOf = lex.consume().raw == "of"
             val obj = parseAssign()
             lex.expect(TT.RPAREN)
-            return if (isOf) ForOfStmt(name, obj, parseStatement(), declared = false)
-            else ForInStmt(name, obj, parseStatement(), declared = false)
+            return if (isOf) ForOfStmt(Ident(name), obj, parseStatement(), declared = false)
+            else ForInStmt(Ident(name), obj, parseStatement(), declared = false)
+        }
+        // Audit-22 #4/#5: undeclared destructuring or member
+        // loop target: for ({a} of arr), for (obj.k of arr).
+        if (lex.peek().type == TT.LBRACE || lex.peek().type == TT.LBRACKET) {
+            val mark = lex.mark()
+            val pattern = try { parseDestructPattern() } catch (_: Exception) { null }
+            if (pattern != null && lex.peek().type == TT.IDENT &&
+                (lex.peek().raw == "in" || lex.peek().raw == "of")
+            ) {
+                val isOf = lex.consume().raw == "of"
+                val obj = parseAssign()
+                lex.expect(TT.RPAREN)
+                return if (isOf) ForOfStmt(pattern, obj, parseStatement(), declared = false)
+                else ForInStmt(pattern, obj, parseStatement(), declared = false)
+            }
+            lex.reset(mark)
+        }
+        if (lex.peek().type == TT.IDENT &&
+            (lex.peek(1).type == TT.DOT || lex.peek(1).type == TT.LBRACKET)
+        ) {
+            val mark = lex.mark()
+            val target = try { parseCall() } catch (_: Exception) { null }
+            if (target is MemberExpr && lex.peek().type == TT.IDENT &&
+                (lex.peek().raw == "in" || lex.peek().raw == "of")
+            ) {
+                val isOf = lex.consume().raw == "of"
+                val obj = parseAssign()
+                lex.expect(TT.RPAREN)
+                return if (isOf) ForOfStmt(target, obj, parseStatement(), declared = false)
+                else ForInStmt(target, obj, parseStatement(), declared = false)
+            }
+            lex.reset(mark)
         }
         // Audit-20 #1: init/update are sequence expressions
         // in JS — parseSeq, not parseAssign, so comma lists
@@ -882,6 +969,7 @@ private class Parser(private val lex: Lexer) {
         val op = when (lex.peek().type) {
             TT.EQ -> "="; TT.PLUSEQ -> "+="; TT.MINUSEQ -> "-="; TT.STAREQ -> "*="; TT.SLASHEQ -> "/="; TT.PERCENTEQ -> "%="; TT.POWEQ -> "**="
             TT.ANDEQ -> "&="; TT.OREQ -> "|="; TT.CARETEQ -> "^="; TT.LSHIFTEQ -> "<<="; TT.RSHIFTEQ -> ">>="; TT.URSHIFTEQ -> ">>>="
+            TT.QQEQ -> "??="; TT.ANDANDEQ -> "&&="; TT.OROREQ -> "||=""
             else -> return left
         }
         lex.consume()
@@ -1035,27 +1123,29 @@ private class Parser(private val lex: Lexer) {
 
     private fun parseCall(): Node {
         var expr = parsePrimary()
+        // Audit-22 #3: once an optional link appears, the
+        // rest of the chain short-circuits with it — later
+        // computed keys and call arguments must not evaluate
+        // on a nullish base. Marking later links optional
+        // gives exactly that in evalMember/evalCall.
+        var chainOptional = false
         while (true) {
             expr = when (lex.peek().type) {
-                TT.LPAREN -> CallExpr(expr, parseArgs())
+                TT.LPAREN -> CallExpr(expr, parseArgs(), optional = chainOptional)
                 TT.DOT -> {
                     lex.consume()
                     val prop = lex.expect(TT.IDENT).raw
-                    MemberExpr(expr, StrLit(prop), false)
+                    MemberExpr(expr, StrLit(prop), false, optional = chainOptional)
                 }
                 TT.LBRACKET -> {
                     lex.consume()
                     val prop = parseAssign()
                     lex.expect(TT.RBRACKET)
-                    MemberExpr(expr, prop, true)
+                    MemberExpr(expr, prop, true, optional = chainOptional)
                 }
-                // Audit-21 #3: optional chaining — `a?.b`,
-                // `a?.[k]`, `a?.()`. The member carries the
-                // optional flag; a bare `?.()` is just a call
-                // (a nullish callee already evaluates to
-                // Unit through callAny).
                 TT.QDOT -> {
                     lex.consume()
+                    chainOptional = true
                     when (lex.peek().type) {
                         TT.LBRACKET -> {
                             lex.consume()
@@ -1063,7 +1153,7 @@ private class Parser(private val lex: Lexer) {
                             lex.expect(TT.RBRACKET)
                             MemberExpr(expr, prop, true, optional = true)
                         }
-                        TT.LPAREN -> CallExpr(expr, parseArgs())
+                        TT.LPAREN -> CallExpr(expr, parseArgs(), optional = true)
                         else -> {
                             val prop = lex.expect(TT.IDENT).raw
                             MemberExpr(expr, StrLit(prop), false, optional = true)
@@ -1563,6 +1653,7 @@ private class JsFunction(
     val body: List<Node>,
     val closure: Scope,
     val restParam: String? = null,
+    val bindName: Boolean = true,
 )
 
 private class Scope(val parent: Scope? = null, val isFunctionRoot: Boolean = false) {
@@ -1931,7 +2022,7 @@ private class JsInterpreter(
                     // existing binding (or a sloppy global)
                     // instead of defining a loop variable.
                     fun bindKey(key: String) {
-                        if (node.declared) loopVarScope.define(node.decl, key) else scope.set(node.decl, key)
+                        bindLoopTarget(node.target, key, node.declared, loopVarScope, scope)
                     }
                     when (obj) {
                         // Audit-22 #1: snapshot the keys like
@@ -1972,7 +2063,7 @@ private class JsInterpreter(
                 val inner = Scope(scope)
                 val loopVarScope = scope.functionScope()
                 fun bindValue(v: Any?) {
-                    if (node.declared) loopVarScope.define(node.decl, v) else scope.set(node.decl, v)
+                    bindLoopTarget(node.target, v, node.declared, loopVarScope, scope)
                 }
                 try {
                     when (obj) {
@@ -2014,6 +2105,33 @@ private class JsInterpreter(
             is BreakStmt -> throw BreakSignal
             is ContinueStmt -> throw ContinueSignal
             else -> evalExpr(node, scope)
+        }
+    }
+
+    private fun bindLoopTarget(
+        target: Node,
+        value: Any?,
+        declared: Boolean,
+        loopVarScope: Scope,
+        scope: Scope
+    ) {
+        when (target) {
+            is Ident ->
+                if (declared) loopVarScope.define(target.name, value)
+                else scope.set(target.name, value)
+            is MemberExpr -> assignTo(target, value, scope)
+            is DestructPattern -> for ((key, name) in target.entries) {
+                val extracted = when (value) {
+                    is JsObject -> value.props[key] ?: Unit
+                    is JsList -> key.toIntOrNull()?.let { value[it] } ?: Unit
+                    is String -> key.toIntOrNull()
+                        ?.let { value.getOrNull(it)?.toString() } ?: Unit
+                    else -> Unit
+                }
+                if (declared) loopVarScope.define(name, extracted)
+                else scope.set(name, extracted)
+            }
+            else -> {}
         }
     }
 
@@ -2071,7 +2189,7 @@ private class JsInterpreter(
             // rewritten to VarDecl by the parser, so they keep
             // their binding from there; the in-body binding is
             // installed at call time in callAny.
-            JsFunction(node.name, node.params, node.body, scope, node.restParam)
+            JsFunction(node.name, node.params, node.body, scope, node.restParam, node.bindName)
         }
         is SeqExpr -> node.exprs.fold(Unit as Any?) { _, e -> evalExpr(e, scope) }
         is TypeofExpr -> {
@@ -2193,7 +2311,9 @@ private class JsInterpreter(
             }
             "in" -> when (r) {
                 is JsObject -> toJsString(l) in r.props
-                is JsList -> toNumber(l).toInt().let { it >= 0 && it < r.elements.size }
+                is JsList -> toNumber(l).toInt().let {
+                    (it >= 0 && it < r.elements.size) || r.negProps.containsKey(it)
+                }
                 else -> false
             }
             else -> Unit
@@ -2201,6 +2321,21 @@ private class JsInterpreter(
     }
 
     private fun evalAssign(node: AssignExpr, scope: Scope): Any? {
+        // Audit-22 #6: logical assignment — right side only
+        // evaluates (and assignment only happens) when the
+        // current value requires it.
+        if (node.op == "??=" || node.op == "&&=" || node.op == "||=") {
+            val left = evalExpr(node.left, scope)
+            val shouldAssign = when (node.op) {
+                "??=" -> left == null || left is Unit
+                "&&=" -> toBoolean(left)
+                else -> !toBoolean(left)
+            }
+            if (!shouldAssign) return left
+            val value = evalExpr(node.right, scope)
+            assignTo(node.left, value, scope)
+            return value
+        }
         val right = evalExpr(node.right, scope)
         val value = if (node.op == "=") right else {
             val left = evalExpr(node.left, scope)
@@ -2553,6 +2688,10 @@ private class JsInterpreter(
 
     private fun evalCall(node: CallExpr, scope: Scope): Any? {
         val (callee, thisVal) = resolveCallee(node.callee, scope)
+        // Audit-22 #3: optional chain short-circuits the
+        // WHOLE chain — arguments must not evaluate when the
+        // callee came from a nullish optional link.
+        if (node.optional && (callee == null || callee is Unit)) return Unit
         val args = evalArgs(node.args, scope)
         return callAny(callee, args, thisVal)
     }
@@ -2560,6 +2699,9 @@ private class JsInterpreter(
     private fun resolveCallee(calleeNode: Node, scope: Scope): Pair<Any?, Any?> {
         return if (calleeNode is MemberExpr) {
             val obj = evalExpr(calleeNode.obj, scope)
+            if (calleeNode.optional && (obj == null || obj is Unit)) {
+                return Unit to obj
+            }
             val key = propKey(calleeNode.prop, calleeNode.computed, scope)
             getMember(obj, key) to obj
         } else {
@@ -2586,7 +2728,7 @@ private class JsInterpreter(
             // visible to the body (recursion) but not outside,
             // and still shadowed by a same-named parameter.
             val nameScope = Scope(callee.closure)
-            if (callee.name != null) nameScope.define(callee.name, callee)
+            if (callee.name != null && callee.bindName) nameScope.define(callee.name, callee)
             val fnScope = Scope(nameScope, isFunctionRoot = true)
             fnScope.define("this", thisVal)
             fnScope.define("arguments", JsList(args.toMutableList()))
