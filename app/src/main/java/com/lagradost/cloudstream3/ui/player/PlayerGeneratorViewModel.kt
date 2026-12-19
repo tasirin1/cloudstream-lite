@@ -331,8 +331,17 @@ class PlayerGeneratorViewModel : ViewModel() {
 
     fun attachGenerator(newGenerator: VideoGenerator<*>, index: Int) {
         Log.i(TAG, "attachGenerator with generator=$newGenerator and index=$index")
+        // Audit-23 #22: the ViewModel survives view recreation
+        // in the back stack, but onBindingCreated re-attaches
+        // with the launch index from arguments (savedInstanceState
+        // is not always populated for back-stack transactions).
+        // Re-attaching the SAME generator must keep the current
+        // episode — otherwise "next" after returning jumped
+        // back to the session's first episode.
+        if (generator !== newGenerator) {
+            episodeIndex = index
+        }
         generator = newGenerator
-        episodeIndex = index
     }
 
     /**
