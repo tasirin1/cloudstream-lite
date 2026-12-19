@@ -10,7 +10,9 @@ import com.mihon.common.preference.AndroidPreferenceStore
 @Composable
 actual fun rememberAppSettings() : AppSettings {
     val context = LocalContext.current
-    val value = remember(context) { AppSettings(context) }
+    val value = remember(context.applicationContext) {
+        AppSettings(context.applicationContext)
+    }
     return value
 }
 

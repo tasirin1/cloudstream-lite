@@ -157,8 +157,10 @@ suspend fun <R> runAllAsync(
     vararg transforms: suspend () -> R,
 ) : List<R?> = coroutineScope {
     ensureActive()
+    // Audit-24 #40: same bound as amap.
+    val (semaphore, depth) = amapSemaphore()
     transforms.map { fn ->
-        async {
+        async(depth) { semaphore.withPermit {
             try {
                 fn.invoke()
             } catch (e: TimeoutCancellationException) {
@@ -170,7 +172,7 @@ suspend fun <R> runAllAsync(
                 logError(e)
                 null
             }
-        }
+        } }
     }.map { it.await() }
 }
 
@@ -180,8 +182,10 @@ suspend fun <R> runAllAsync(
 @Throws
 suspend fun <A, B> Collection<A>.cmap(f: suspend (A) -> B): List<B> =
     with(CoroutineScope(currentCoroutineContext())) {
-        // 1. Spawn all jobs
-        map { async { f(it) } }.map { deferred ->
+        // Audit-24 #40: bounded like amap, chunked spawn.
+        val (semaphore, depth) = amapSemaphore()
+        chunked(64).flatMap { chunk ->
+        chunk.map { async(depth) { semaphore.withPermit { f(it) } } }.map { deferred ->
             // 2. Await all jobs without throwing, and join if canceled
             try {
                 Result.success(deferred.await())
@@ -195,4 +199,5 @@ suspend fun <A, B> Collection<A>.cmap(f: suspend (A) -> B): List<B> =
             }
             // 3. Throw if something goes wrong
         }.map { it.getOrThrow() }
+        }
     }
