@@ -73,7 +73,11 @@ internal fun PreferenceItem(
     // submission order and failures are contained.
     val changeMutex = remember(item) { Mutex() }
     fun launchChange(block: suspend () -> Unit) {
-        launchChange {
+        // Audit-23 #59: this called launchChange itself
+        // (infinite recursion on first toggle) — the batch
+        // replace that introduced the helper also rewrote
+        // its own scope.launch.
+        scope.launch {
             changeMutex.withLock {
                 try {
                     block()
