@@ -319,7 +319,7 @@ class SearchViewModel : ViewModel() {
                     (ignoreSettings || (providersActive.isEmpty() || providersActive.contains(a.name))) && (!isQuickSearch || a.hasQuickSearch)
                 }.amapLimited(6) { a -> // Perf #3: search providers in waves of 6, results still complete and posted as they arrive
                     val search = if (isQuickSearch) a.quickSearch(query) else a.search(query, 1)
-                    if (currentSearchIndex != currentIndex) return@amap
+                    if (currentSearchIndex != currentIndex) return@amapLimited
                     if (search is Resource.Success) {
                         val searchValue = search.value
                         expandableSearches[a.name] =
