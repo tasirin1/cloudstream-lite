@@ -23,7 +23,12 @@ object DownloadFileManagement {
         // supplied name of ".." (or a leading-dot name) could escape or
         // shadow entries in the download folder. Strip edge dots and
         // never return an empty name.
-        return tempName.replace("  ", " ").trim(' ', '.').ifEmpty { "file" }
+        // Audit-23 #56: cap the name well under the 255-byte
+        // filesystem limit — extension, subtitle language and
+        // the movie parent-id suffix are appended later, and
+        // an overlong provider title failed creation outright.
+        return tempName.replace("  ", " ").trim(' ', '.')
+            .take(160).trim(' ', '.').ifEmpty { "file" }
     }
 
     /**

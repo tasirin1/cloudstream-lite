@@ -1002,13 +1002,22 @@ object VideoDownloadManager {
             // write the error page into the file. Fail the chunk
             // instead (IllegalStateException = no retries in
             // resolveSafe, partial file kept for resume).
+            // Audit-23 #56: a 206 whose Content-Range starts
+            // elsewhere (stale CDN node, wrong mirror) wrote
+            // misaligned bytes at this chunk's offset.
+            val rangeStart = request.headers["Content-Range"]
+                ?.trim()?.lowercase()
+                ?.removePrefix("bytes")?.trim()
+                ?.substringBefore('-')?.trim()?.toLongOrNull()
             if (request.code !in 200..299 ||
-                (startByte > 0 && request.code != 206)
+                (startByte > 0 && request.code != 206) ||
+                (request.code == 206 && rangeStart != null && rangeStart != startByte)
             ) {
                 val code = request.code
                 request.body.close()
                 throw IllegalStateException(
-                    "Chunk at byte $startByte answered with HTTP $code"
+                    "Chunk at byte $startByte answered with HTTP $code" +
+                        " (Content-Range start $rangeStart)"
                 )
             }
             val requestStream = request.body.byteStream()
