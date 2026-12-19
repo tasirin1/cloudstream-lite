@@ -64,7 +64,8 @@ class HubCloud : ExtractorApi() {
         }
         val quality = getQualityFromPLabel(header, Qualities.P2160.value)
 
-        document.select("div.card-body h2 a.btn").take(64).amap { element ->
+        document.select("div.card-body h2 a.btn")
+            .filter { isPublicHttpUrl(it.attr("href")) }.take(64).amap { element ->
             val link = element.attr("href")
             // Audit-10 #20: attr() returns "" when a server
             // button has no href (offline/removed slot) — all

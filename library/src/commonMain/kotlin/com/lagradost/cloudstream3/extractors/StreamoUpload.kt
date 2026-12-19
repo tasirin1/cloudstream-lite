@@ -22,7 +22,8 @@ open class StreamoUpload : ExtractorApi() {
         val response = app.get(url, referer = referer)
         // Audit-23 #47: stop at the first script that yields
         // links instead of unpacking every packed script.
-        for (script in response.document.select("script").take(32)) {
+        for (script in response.document.select("script")
+            .filter { getPacked(it.data()) != null }.take(32)) {
             if (getPacked(script.data()) != null) {
                 val data = getAndUnpack(script.data())
                 if (JwPlayerHelper.extractStreamLinks(

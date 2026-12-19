@@ -39,7 +39,8 @@ open class SBPlay : ExtractorApi() {
 
         // Audit-23 #47: cap rows — each costs a GET, a POST,
         // and possibly a multi-second form delay.
-        val tree = document.select("table > tbody > tr > td > a").take(32)
+        val tree = document.select("table > tbody > tr > td > a")
+            .filter { hoistedRegex1.matchEntire(it.attr("onclick")) != null }.take(32)
         for (item in tree) {
             val onDownload = item.attr("onclick")
             val name = "${this.name} - ${item.text()}"

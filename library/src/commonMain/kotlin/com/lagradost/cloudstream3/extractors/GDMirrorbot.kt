@@ -97,11 +97,15 @@ open class GDMirrorbot : ExtractorApi() {
         }
 
         if (mresult == null) return
-        siteUrls.keys.intersect(mresult.keys).take(32).forEach { key ->
-            val base = siteUrls[key]?.trimEnd('/') ?: return@forEach
-            val path = mresult[key]?.trimStart('/') ?: return@forEach
+        // Audit-24 #17: build+validate URLs before the cap so
+        // junk mirrors cannot push valid ones out of quota.
+        val mirrors = siteUrls.keys.intersect(mresult.keys).mapNotNull { key ->
+            val base = siteUrls[key]?.trimEnd('/') ?: return@mapNotNull null
+            val path = mresult[key]?.trimStart('/') ?: return@mapNotNull null
             val fullUrl = "$base/$path"
-            if (!isPublicHttpUrl(fullUrl)) return@forEach
+            if (!isPublicHttpUrl(fullUrl)) null else key to fullUrl
+        }.take(32)
+        mirrors.forEach { (key, fullUrl) ->
             val friendlyName = siteFriendlyNames?.get(key) ?: key
             try {
                 when (friendlyName) {
