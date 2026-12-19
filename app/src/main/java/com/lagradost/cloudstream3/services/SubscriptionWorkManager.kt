@@ -214,8 +214,18 @@ class SubscriptionWorkManager(val context: Context, workerParams: WorkerParamete
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
                         }.putExtra(MainActivity.API_NAME_EXTRA_KEY, api.name)
 
+                        // Audit-23 #57: requestCode 0 + no
+                        // UPDATE_CURRENT made same-URL
+                        // notifications share the first
+                        // PendingIntent, extras included.
                         val pendingIntent =
-                            PendingIntentCompat.getActivity(context, 0, intent, 0, false)
+                            PendingIntentCompat.getActivity(
+                                context,
+                                (savedData.url + api.name).hashCode(),
+                                intent,
+                                android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+                                false
+                            )
 
                         val poster = ioWork {
                             savedData.posterUrl?.let { url ->

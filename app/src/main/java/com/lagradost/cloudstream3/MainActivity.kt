@@ -355,7 +355,19 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         // has a null authority — decoding it
                         // threw an NPE and crashed the app.
                         val authority = uri.authority ?: return false
-                        val url = URLDecoder.decode(authority, "UTF-8")
+                        // Audit-23 #57: Uri.authority is already
+                        // decoded; decoding again corrupted
+                        // %-escapes in the real URL and a stray
+                        // % threw out of the deep-link handler.
+                        val url = if (authority.startsWith("http")) {
+                            authority
+                        } else {
+                            try {
+                                URLDecoder.decode(authority, "UTF-8")
+                            } catch (_: Throwable) {
+                                authority
+                            }
+                        }
 
                         navigate(
                             R.id.global_to_navigation_player,
