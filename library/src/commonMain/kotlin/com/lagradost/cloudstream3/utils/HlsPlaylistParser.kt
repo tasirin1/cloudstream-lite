@@ -1802,8 +1802,16 @@ object HlsPlaylistParser {
             val isIFrameOnlyVariant = line.startsWith(TAG_I_FRAME_STREAM_INF)
 
             if (line.startsWith(TAG_DEFINE)) {
-                variableDefinitions[parseStringAttr(line, REGEX_NAME, variableDefinitions)] =
-                    parseStringAttr(line, REGEX_VALUE, variableDefinitions)
+                // Audit-23 #55: IMPORT form has no VALUE, and
+                // sloppy servers omit NAME/VALUE — neither may
+                // abort the whole master playlist.
+                val defineName =
+                    parseOptionalStringAttr(line, REGEX_NAME, variableDefinitions)
+                val defineValue =
+                    parseOptionalStringAttr(line, REGEX_VALUE, variableDefinitions)
+                if (defineName != null && defineValue != null) {
+                    variableDefinitions[defineName] = defineValue
+                }
             } else if (line == TAG_INDEPENDENT_SEGMENTS) {
                 hasIndependentSegmentsTag = true
             } else if (line.startsWith(TAG_MEDIA)) {
@@ -1829,7 +1837,7 @@ object HlsPlaylistParser {
             } else if (line.startsWith(TAG_STREAM_INF) || isIFrameOnlyVariant) {
                 noClosedCaptions = noClosedCaptions or line.contains(ATTR_CLOSED_CAPTIONS_NONE)
                 val roleFlags = if (isIFrameOnlyVariant) C.ROLE_FLAG_TRICK_PLAY else 0
-                val peakBitrate: Int = parseIntAttr(line, REGEX_BANDWIDTH)
+                val peakBitrate: Int = parseOptionalIntAttr(line, REGEX_BANDWIDTH, 0)
                 val averageBitrate: Int =
                     parseOptionalIntAttr(line, REGEX_AVERAGE_BANDWIDTH, -1)
                 val videoRange: String? =
@@ -1985,8 +1993,11 @@ object HlsPlaylistParser {
 
         for (i in mediaTags.indices) {
             line = mediaTags[i]
-            val groupId: String = parseStringAttr(line, REGEX_GROUP_ID, variableDefinitions)
-            val name: String = parseStringAttr(line, REGEX_NAME, variableDefinitions)
+            val groupId: String =
+                parseOptionalStringAttr(line, REGEX_GROUP_ID, variableDefinitions) ?: ""
+            val name: String =
+                parseOptionalStringAttr(line, REGEX_NAME, variableDefinitions)
+                    ?: groupId.ifEmpty { "rendition-$i" }
             var formatBuilder = Format(
                 id = "$groupId:$name",
                 roleFlags = parseRoleFlags(line, variableDefinitions),
@@ -2006,7 +2017,7 @@ object HlsPlaylistParser {
                 if (referenceUrl == null) null else UrlUtil.resolveToUrl(baseUri, referenceUrl)
             //val metadata =
             //    Metadata(HlsTrackMetadataEntry(groupId, name, emptyList<T>()))
-            when (parseStringAttr(line, REGEX_TYPE, variableDefinitions)) {
+            when (parseOptionalStringAttr(line, REGEX_TYPE, variableDefinitions)) {
                 TYPE_VIDEO -> {
                     val variant: Variant? = getVariantWithVideoGroup(variants, groupId)
                     if (variant != null) {
