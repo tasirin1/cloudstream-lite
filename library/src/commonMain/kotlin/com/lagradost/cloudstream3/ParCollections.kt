@@ -12,6 +12,22 @@ import kotlin.coroutines.cancellation.CancellationException
 // (nested calls get their own semaphore, so no deadlock).
 private const val AMAP_MAX_CONCURRENT = 16
 
+// Audit-24 #27: nested amap multiplied permits (16x16=256
+// concurrent fetches). Depth travels in the coroutine
+// context and each nesting level halves its permits, so
+// total concurrency stays bounded without a global
+// semaphore that nested calls could deadlock on.
+private class AmapDepth(val depth: Int) :
+    kotlin.coroutines.AbstractCoroutineContextElement(AmapDepth) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<AmapDepth>
+}
+
+private suspend fun amapSemaphore(): Pair<Semaphore, AmapDepth> {
+    val depth = currentCoroutineContext()[AmapDepth]?.depth ?: 0
+    val permits = (AMAP_MAX_CONCURRENT shr depth).coerceAtLeast(1)
+    return Semaphore(permits) to AmapDepth(depth + 1)
+}
+
 /**
  * Short for "Asynchronous Map", runs on all values concurrently,
  * this means that if you are not doing networking, you should use a regular map
@@ -20,8 +36,11 @@ private const val AMAP_MAX_CONCURRENT = 16
 suspend fun <K, V, R> Map<out K, V>.amap(f: suspend (Map.Entry<K, V>) -> R): List<R> =
     coroutineScope {
         ensureActive()
-        val semaphore = Semaphore(AMAP_MAX_CONCURRENT)
-        map { async { semaphore.withPermit { f(it) } } }.map { it.await() }
+        val (semaphore, depth) = amapSemaphore()
+        entries.chunked(64).flatMap { chunk ->
+            chunk.map { async(depth) { semaphore.withPermit { f(it) } } }
+                .map { it.await() }
+        }
     }
 
 /**
@@ -45,8 +64,11 @@ fun <K, V, R> Map<out K, V>.apmap(f: suspend (Map.Entry<K, V>) -> R): List<R> = 
 suspend fun <A, B> List<A>.amap(f: suspend (A) -> B): List<B> =
     coroutineScope {
         ensureActive()
-        val semaphore = Semaphore(AMAP_MAX_CONCURRENT)
-        map { async { semaphore.withPermit { f(it) } } }.map { it.await() }
+        val (semaphore, depth) = amapSemaphore()
+        chunked(64).flatMap { chunk ->
+            chunk.map { async(depth) { semaphore.withPermit { f(it) } } }
+                .map { it.await() }
+        }
     }
 
 /**
@@ -83,9 +105,12 @@ fun <A, B> List<A>.apmapIndexed(f: suspend (index: Int, A) -> B): List<B> = runB
 suspend fun <A, B> List<A>.amapIndexed(f: suspend (index: Int, A) -> B): List<B> =
     coroutineScope {
         ensureActive()
-        val semaphore = Semaphore(AMAP_MAX_CONCURRENT)
-        mapIndexed { index, a -> async { semaphore.withPermit { f(index, a) } } }
-            .map { it.await() }
+        val (semaphore, depth) = amapSemaphore()
+        withIndex().chunked(64).flatMap { chunk ->
+            chunk.map { (index, a) ->
+                async(depth) { semaphore.withPermit { f(index, a) } }
+            }.map { it.await() }
+        }
     }
 
 /**
