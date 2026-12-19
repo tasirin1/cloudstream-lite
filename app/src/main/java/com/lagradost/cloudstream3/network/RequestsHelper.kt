@@ -64,11 +64,28 @@ private val defaultClients = mutableMapOf<String, OkHttpClient>()
 fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClient {
     val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
     val dns = settingsManager.getInt(context.getString(R.string.dns_key), 0)
-    val cacheDir = File(context.cacheDir, "http_cache")
+    // Audit-24 #7: each configuration gets its OWN cache
+    // directory. app (secure) and insecureApp are always built
+    // together, so sharing one http_cache journal between two
+    // live DiskLruCaches remained, and insecure responses could
+    // be served to the secure client.
+    val cacheDir = File(context.cacheDir, "http_cache_${ignoreSSL}_$dns")
     val key = "$ignoreSSL|$dns|${cacheDir.absolutePath}"
+    // Build inside the lock: two racing builders each created
+    // a Cache on the same directory before getOrPut.
     synchronized(defaultClients) {
         defaultClients[key]?.let { return it }
+        return buildClientLocked(context, ignoreSSL, dns, cacheDir, key)
     }
+}
+
+private fun buildClientLocked(
+    context: Context,
+    ignoreSSL: Boolean,
+    dns: Int,
+    cacheDir: File,
+    key: String,
+): OkHttpClient {
 
     installConscryptProvider()
 
@@ -101,11 +118,8 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
         }
         // Needs to be build as otherwise the other builders will change this object
         .build()
-    synchronized(defaultClients) {
-        // A racing builder may have won; prefer the stored
-        // instance so only one Cache owns the directory.
-        return defaultClients.getOrPut(key) { baseClient }
-    }
+    defaultClients[key] = baseClient
+    return baseClient
 }
 
 private val DEFAULT_HEADERS = mapOf("user-agent" to USER_AGENT)
