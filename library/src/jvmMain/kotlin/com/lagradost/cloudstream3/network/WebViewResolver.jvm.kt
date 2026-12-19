@@ -34,7 +34,10 @@ actual class WebViewResolver actual constructor(
     }
 
     actual companion object {
-        actual val DEFAULT_TIMEOUT = 60_000L
+        // Perf #4: internal extractors already pass 15s;
+        // the 60s default only let plugin WebViews hang a
+        // weak STB for a full minute. 30s is ample.
+        actual val DEFAULT_TIMEOUT = 30_000L
         actual var webViewUserAgent: String? = null
     }
 
