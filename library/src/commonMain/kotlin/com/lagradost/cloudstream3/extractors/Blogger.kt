@@ -17,15 +17,20 @@ open class Blogger : ExtractorApi() {
         with(app.get(url).document) {
             this.select("script").map { script ->
                 if (script.data().contains("\"streams\":[")) {
-                    val data = extractBalanced(
+                    val parsed = extractBalancedCandidates(
                         script.data().substringAfter("\"streams\":"), '[', ']'
-                    ) ?: return@map
-                    tryParseJson<List<ResponseSource>>(data)?.map {
+                    ).firstNotNullOfOrNull {
+                        tryParseJson<List<ResponseSource>>(it)
+                    } ?: return@map
+                    parsed.mapNotNull { source ->
+                        source.playUrl?.takeIf { it.isNotBlank() }
+                            ?.let { playUrl -> source to playUrl }
+                    }.map { (it, playUrl) ->
                         sources.add(
                             newExtractorLink(
                                 name,
                                 name,
-                                it.playUrl,
+                                playUrl,
                             ) {
                                 this.referer = "https://www.youtube.com/"
                                 this.quality = when (it.formatId) {
@@ -47,33 +52,50 @@ open class Blogger : ExtractorApi() {
     // Audit-23 #46: extract the balanced JSON value starting
     // at the first opener, respecting string literals — the
     // old substringBefore(";")/("]") cut inside titles/URLs.
-    private fun extractBalanced(text: String, open: Char, close: Char): String? {
-        val start = text.indexOf(open)
-        if (start < 0) return null
-        var depth = 0
-        var inString = false
-        var escaped = false
-        for (i in start until text.length) {
-            val c = text[i]
-            if (inString) {
-                if (escaped) escaped = false
-                else if (c == '\\') escaped = true
-                else if (c == '"') inString = false
-            } else when (c) {
-                '"' -> inString = true
-                open -> depth++
-                close -> {
-                    depth--
-                    if (depth == 0) return text.substring(start, i + 1)
+    // Audit-24 #19: every opener position is a candidate —
+    // the first "{" may belong to unrelated text, and
+    // single-quoted strings must not skew the depth count.
+    private fun extractBalancedCandidates(
+        text: String, open: Char, close: Char
+    ): List<String> {
+        val results = mutableListOf<String>()
+        var from = 0
+        while (results.size < 8) {
+            val start = text.indexOf(open, from)
+            if (start < 0) break
+            var depth = 0
+            var quote: Char? = null
+            var escaped = false
+            var end = -1
+            for (i in start until text.length) {
+                val c = text[i]
+                val q = quote
+                if (q != null) {
+                    if (escaped) escaped = false
+                    else if (c == '\\') escaped = true
+                    else if (c == q) quote = null
+                } else when (c) {
+                    '"', '\'' -> quote = c
+                    open -> depth++
+                    close -> {
+                        depth--
+                        if (depth == 0) {
+                            end = i
+                            break
+                        }
+                    }
                 }
             }
+            if (end < 0) break
+            results.add(text.substring(start, end + 1))
+            from = end + 1
         }
-        return null
+        return results
     }
 
     @Serializable
     private data class ResponseSource(
-        @JsonProperty("play_url") @SerialName("play_url") val playUrl: String,
+        @JsonProperty("play_url") @SerialName("play_url") val playUrl: String? = null,
         @JsonProperty("format_id") @SerialName("format_id") val formatId: Int? = null,
     )
 }

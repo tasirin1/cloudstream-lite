@@ -120,16 +120,17 @@ object GogoHelper {
         )
         val dataencrypted = jsonResponse.parsedSafe<GogoJsonData>()?.data ?: return@safeApiCall
         val datadecrypted = cryptoHandler(dataencrypted, foundIv, foundDecryptKey, false)
-        val sources = AppUtils.parseJson<GogoSources>(datadecrypted)
+        val sources = AppUtils.tryParseJson<GogoSources>(datadecrypted) ?: return@safeApiCall
 
         suspend fun invokeGogoSource(
             source: GogoSource,
             sourceCallback: (ExtractorLink) -> Unit,
         ) {
-            if (source.file.contains(".m3u8")) {
+            val file = source.file?.takeIf { it.isNotBlank() } ?: return
+            if (file.contains(".m3u8")) {
                 M3u8Helper.generateM3u8(
                     mainApiName,
-                    source.file,
+                    file,
                     mainUrl,
                     headers = mapOf("Origin" to "https://plyr.link"),
                 ).forEach(sourceCallback)
@@ -138,7 +139,7 @@ object GogoHelper {
                     newExtractorLink(
                         mainApiName,
                         mainApiName,
-                        source.file,
+                        file,
                     ) {
                         this.referer = mainUrl
                         this.quality = getQualityFromName(source.label)
@@ -150,17 +151,20 @@ object GogoHelper {
         // Audit-23 #43: first bad m3u8 source cancelled valid
         // sources and the whole sourceBk list.
         suspend fun invokeSafe(source: GogoSource) {
-            if (source.file.isBlank() || !isPublicHttpUrl(source.file)) return // Audit-24 #5
+            val file = source.file?.takeIf { it.isNotBlank() } ?: return
+            if (!isPublicHttpUrl(file)) return // Audit-24 #5
             try {
-                invokeGogoSource(source, callback)
+                invokeGogoSource(source.copy(file = file), callback)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 // skip this source
             }
         }
-        sources.source?.take(32)?.forEach { invokeSafe(it) }
-        sources.sourceBk?.take(32)?.forEach { invokeSafe(it) }
+        sources.source?.filter { !it.file.isNullOrBlank() }
+            ?.take(32)?.forEach { invokeSafe(it) }
+        sources.sourceBk?.filter { !it.file.isNullOrBlank() }
+            ?.take(32)?.forEach { invokeSafe(it) }
     }
 
     @Serializable
@@ -171,7 +175,7 @@ object GogoHelper {
 
     @Serializable
     data class GogoSource(
-        @JsonProperty("file") @SerialName("file") val file: String,
+        @JsonProperty("file") @SerialName("file") val file: String? = null,
         @JsonProperty("label") @SerialName("label") val label: String?,
         @JsonProperty("type") @SerialName("type") val type: String?,
         @JsonProperty("default") @SerialName("default") val default: String? = null,

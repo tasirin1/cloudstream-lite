@@ -30,23 +30,24 @@ open class VideoSeyred : ExtractorApi() {
         // array — [0] threw a raw IndexOutOfBoundsException
         // instead of this extractor's clean error.
         val response = responseList.firstOrNull() ?: throw ErrorLoadingException("VideoSeyred")
-        for (track in response.tracks) {
-            if (track.label != null && track.kind == "captions") {
+        for (track in response.tracks.orEmpty()) {
+            if (track.label != null && track.kind == "captions" && !track.file.isNullOrBlank()) {
                 subtitleCallback.invoke(
                     newSubtitleFile(
                         lang = track.label,
-                        url = fixUrl(track.file),
+                        url = fixUrl(track.file!!),
                     )
                 )
             }
         }
 
-        for (source in response.sources) {
+        for (source in response.sources.orEmpty()) {
+            val file = source.file?.takeIf { it.isNotBlank() } ?: continue
             callback.invoke(
                 newExtractorLink(
                     source = this.name,
                     name = this.name,
-                    url = source.file,
+                    url = file,
                 ) {
                     this.referer = "$mainUrl/"
                     this.quality = Qualities.Unknown.value
@@ -59,20 +60,20 @@ open class VideoSeyred : ExtractorApi() {
     data class VideoSeyredSource(
         @JsonProperty("image") @SerialName("image") val image: String? = null,
         @JsonProperty("title") @SerialName("title") val title: String? = null,
-        @JsonProperty("sources") @SerialName("sources") val sources: List<VSSource> = emptyList(),
-        @JsonProperty("tracks") @SerialName("tracks") val tracks: List<VSTrack> = emptyList(),
+        @JsonProperty("sources") @SerialName("sources") val sources: List<VSSource>? = null,
+        @JsonProperty("tracks") @SerialName("tracks") val tracks: List<VSTrack>? = null,
     )
 
     @Serializable
     data class VSSource(
-        @JsonProperty("file") @SerialName("file") val file: String,
+        @JsonProperty("file") @SerialName("file") val file: String? = null,
         @JsonProperty("type") @SerialName("type") val type: String? = null,
         @JsonProperty("default") @SerialName("default") val default: String? = null,
     )
 
     @Serializable
     data class VSTrack(
-        @JsonProperty("file") @SerialName("file") val file: String,
+        @JsonProperty("file") @SerialName("file") val file: String? = null,
         @JsonProperty("kind") @SerialName("kind") val kind: String? = null,
         @JsonProperty("language") @SerialName("language") val language: String? = null,
         @JsonProperty("label") @SerialName("label") val label: String? = null,

@@ -41,7 +41,10 @@ open class HDPlayerSystem : ExtractorApi() {
         )
 
         val videoResponse = response.parsedSafe<SystemResponse>() ?: throw ErrorLoadingException("failed to parse response")
-        val m3uLink = videoResponse.securedLink
+        val m3uLink = listOf(
+            videoResponse.securedLink, videoResponse.hls, videoResponse.videoSource
+        ).firstOrNull { !it.isNullOrBlank() }
+            ?: throw ErrorLoadingException("failed to parse response")
         callback.invoke(
             newExtractorLink(
                 source = this.name,
@@ -56,6 +59,6 @@ open class HDPlayerSystem : ExtractorApi() {
         @JsonProperty("hls") @SerialName("hls") val hls: String? = null,
         @JsonProperty("videoImage") @SerialName("videoImage") val videoImage: String? = null,
         @JsonProperty("videoSource") @SerialName("videoSource") val videoSource: String? = null,
-        @JsonProperty("securedLink") @SerialName("securedLink") val securedLink: String,
+        @JsonProperty("securedLink") @SerialName("securedLink") val securedLink: String? = null,
     )
 }
