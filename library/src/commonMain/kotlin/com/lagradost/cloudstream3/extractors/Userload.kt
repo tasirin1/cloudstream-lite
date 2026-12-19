@@ -7,7 +7,7 @@ import com.lagradost.cloudstream3.utils.*
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
 private val hoistedRegex1 = Regex("""\s+|/\*.*?\*/""")
-private val hoistedRegex2 = Regex("ext/javascript\">eval((.|\\n)*?)</script>")
+private val hoistedRegex2 = Regex("ext/javascript\">eval([\\s\\S]*?)</script>")
 private val hoistedRegex3 = Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE)
 
 

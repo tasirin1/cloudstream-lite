@@ -38,6 +38,7 @@ open class SecvideoOnline : ExtractorApi() {
 
             for (file in files) {
                 val labelAndSourceMatch = labelSourceRegex.find(file) ?: continue
+                if (labelAndSourceMatch.groupValues[2].isBlank()) continue
                 callback.invoke(
                     newExtractorLink(
                         source = name,
@@ -58,6 +59,7 @@ open class SecvideoOnline : ExtractorApi() {
 
             for (subtitle in subtitles) {
                 val languageAndSourceMatch = labelSourceRegex.find(subtitle) ?: continue
+                if (languageAndSourceMatch.groupValues[2].isBlank()) continue
                 subtitleCallback.invoke(
                     newSubtitleFile(
                         lang = languageAndSourceMatch.groupValues[1],

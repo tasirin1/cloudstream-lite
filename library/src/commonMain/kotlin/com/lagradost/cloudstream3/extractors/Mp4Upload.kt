@@ -16,7 +16,7 @@ open class Mp4Upload : ExtractorApi() {
     override var name = "Mp4Upload"
     override var mainUrl = "https://www.mp4upload.com"
     private val srcRegex = Regex("""player\.src\("(.*?)"""")
-    private val srcRegex2 = Regex("""player\.src\([\w\W]*src: "(.*?)"""")
+    private val srcRegex2 = Regex("""player\.src\([\w\W]*?src: "(.*?)"""")
 
     override val requiresReferer = true
     private val idMatch = hoistedRegex1
@@ -28,7 +28,7 @@ open class Mp4Upload : ExtractorApi() {
         val unpackedText = getAndUnpack(response.text)
         val quality =
             unpackedText.lowercase().substringAfter(" height=").substringBefore(" ").toIntOrNull()
-        srcRegex.find(unpackedText)?.groupValues?.get(1)?.let { link ->
+        srcRegex.find(unpackedText)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }?.let { link ->
             return listOf(
                 newExtractorLink(
                     name,
@@ -40,7 +40,7 @@ open class Mp4Upload : ExtractorApi() {
                 }
             )
         }
-        srcRegex2.find(unpackedText)?.groupValues?.get(1)?.let { link ->
+        srcRegex2.find(unpackedText)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }?.let { link ->
             return listOf(
                 newExtractorLink(
                     name,

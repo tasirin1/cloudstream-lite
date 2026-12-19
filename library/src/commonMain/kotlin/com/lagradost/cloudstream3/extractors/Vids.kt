@@ -25,9 +25,9 @@ open class Vids : ExtractorApi() {
         callback: (ExtractorLink) -> Unit
     ) {
         val doc = app.get(url).text
-        val streamUrlMatch =
-            streamUrlRegex.find(doc) ?: throw RuntimeException("vids: failed to find stream link")
+        val streamUrlMatch = streamUrlRegex.find(doc) ?: return
         val streamUrl = streamUrlMatch.groupValues[1].replace("\\", "")
+        if (streamUrl.isBlank()) return
 
         callback.invoke(
             newExtractorLink(

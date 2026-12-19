@@ -32,7 +32,7 @@ open class Evoload : ExtractorApi() {
         if (captchaPass.isEmpty()) return listOf()
         val payload = mapOf("code" to id, "csrv_token" to csrv_token, "pass" to captchaPass)
         val r = app.post("https://evoload.io/SecurePlayer", data=(payload)).text
-        val link = hoistedRegex2.find(r)?.destructured?.component1() ?: return listOf()
+        val link = hoistedRegex2.find(r)?.destructured?.component1()?.takeIf { it.isNotBlank() } ?: return listOf()
         return listOf(
             newExtractorLink(
                 name,
