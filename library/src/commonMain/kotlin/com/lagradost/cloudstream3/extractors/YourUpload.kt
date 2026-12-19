@@ -27,8 +27,11 @@ open class YourUpload : ExtractorApi() {
             this.select("script").map { script ->
                 if (script.data().contains("var jwplayerOptions = {")) {
                     val data = script.data().substringAfter("var jwplayerOptions = {").substringBefore(",\n")
+                    // Audit-24 #3: data starts AFTER the opening
+                    // brace, so a leading `file:` has no [{,]
+                    // before it; allow start-of-string too.
                     val link = tryParseJson<ResponseSource>(
-                        "{${data.replace(Regex("([{,]\\s*)file(\\s*:)"), "$1\"file\"$2").replace("'", "\"")}}"
+                        "{${data.replace(Regex("(^|[{,]\\s*)file(\\s*:)"), "$1\"file\"$2").replace("'", "\"")}}"
                     )
 
                     // Audit-5 #44: tryParseJson over a fragile
