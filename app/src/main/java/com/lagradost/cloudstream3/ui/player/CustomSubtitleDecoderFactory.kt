@@ -421,13 +421,19 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
                     showToast(R.string.subtitle_parse_failed)
                 }
                 realDecoder?.let { decoder ->
-                    if (decoder !is SsaParser) {
+                    // Audit-23 #54: TTML is XML — uppercasing the
+                    // raw text broke element/attribute names and
+                    // every cue vanished. SRT alignment tags
+                    // ({\an8}) are case-sensitive too; restore
+                    // them after uppercasing.
+                    if (decoder !is SsaParser && decoder !is TtmlParser) {
                         if (currentStyle.removeBloat)
                             bloatRegex.forEach { rgx ->
                                 str = str.replace(rgx, "\n")
                             }
                         if (currentStyle.upperCase) {
                             str = str.uppercase()
+                                .replace("{\\AN", "{\\an")
                         }
                     }
                 }
