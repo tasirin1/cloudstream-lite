@@ -63,6 +63,21 @@ private fun okio.BufferedSource.readBytesBounded(maxBytes: Long, what: String): 
     return buffer.readByteArray()
 }
 
+// Read at most maxBytes and stop (truncating, not failing):
+// a Range-ignoring server answers a byte-range request with
+// the whole resource, and only the prefix up to the range end
+// is needed for local slicing.
+private fun okio.BufferedSource.readBytesPrefix(maxBytes: Long): ByteArray {
+    val buffer = okio.Buffer()
+    var total = 0L
+    while (total < maxBytes) {
+        val read = read(buffer, minOf(8192L, maxBytes - total))
+        if (read < 0) break
+        total += read
+    }
+    return buffer.readByteArray()
+}
+
 object M3u8Helper2 {
     private val TAG = "M3u8Helper"
 
@@ -472,7 +487,13 @@ object M3u8Helper2 {
                     response.code == 206 -> rangeLength
                     else -> (rangeStart ?: 0L) + rangeLength
                 }.coerceAtMost(MAX_HLS_SEGMENT_BYTES)
-                val data = body.source().readBytesBounded(cap, what)
+                val data = if (rangeStart != null && rangeLength != null &&
+                    response.code != 206
+                ) {
+                    body.source().readBytesPrefix(cap)
+                } else {
+                    body.source().readBytesBounded(cap, what)
+                }
                 if (rangeStart == null || rangeLength == null || response.code == 206) {
                     return data
                 }
