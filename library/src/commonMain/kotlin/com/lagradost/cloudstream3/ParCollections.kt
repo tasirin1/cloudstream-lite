@@ -62,11 +62,23 @@ fun <K, V, R> Map<out K, V>.apmap(f: suspend (Map.Entry<K, V>) -> R): List<R> = 
  */
 @Throws(CancellationException::class)
 suspend fun <A, B> List<A>.amap(f: suspend (A) -> B): List<B> =
+    amapLimited(AMAP_MAX_CONCURRENT, f)
+
+/**
+ * Perf #1/#3: amap with an explicit, smaller concurrency cap
+ * for heavy work (dex loading, provider search) where the
+ * default 16-way fan-out spikes CPU/RAM on weak devices.
+ * Nesting still halves permits via AmapDepth.
+ */
+suspend fun <A, B> List<A>.amapLimited(permits: Int, f: suspend (A) -> B): List<B> =
     coroutineScope {
         ensureActive()
-        val (semaphore, depth) = amapSemaphore()
+        val depth = currentCoroutineContext()[AmapDepth]?.depth ?: 0
+        val capped = (permits.coerceAtLeast(1) shr depth).coerceAtLeast(1)
+        val semaphore = Semaphore(capped)
+        val childDepth = AmapDepth(depth + 1)
         chunked(64).flatMap { chunk ->
-            chunk.map { async(depth) { semaphore.withPermit { f(it) } } }
+            chunk.map { async(childDepth) { semaphore.withPermit { f(it) } } }
                 .map { it.await() }
         }
     }

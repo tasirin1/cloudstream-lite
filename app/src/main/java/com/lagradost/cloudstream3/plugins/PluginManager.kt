@@ -40,6 +40,7 @@ import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.actions.VideoClickAction
 import com.lagradost.cloudstream3.actions.VideoClickActionHolder
 import com.lagradost.cloudstream3.amap
+import com.lagradost.cloudstream3.amapLimited
 import com.lagradost.cloudstream3.mvvm.debugPrint
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
@@ -704,8 +705,11 @@ object PluginManager {
             }
         }
 
-        // Load all plugins as fast as possible!
-        onlinePlugins.amap { pluginData ->
+        // Perf #1: dex loading 16 plugins at once spikes
+        // CPU/RAM on weak STBs at startup; load in waves of 4.
+        // No plugin is skipped, only staged.
+        Log.i(TAG, "Loading ${onlinePlugins.size} online plugin(s), max 4 at a time")
+        onlinePlugins.amapLimited(4) { pluginData ->
             loadPlugin(
                 context,
                 File(pluginData.filePath),
@@ -816,7 +820,7 @@ object PluginManager {
         // Make sure all local plugins are fully refreshed.
         removeKey(PLUGINS_KEY_LOCAL)
 
-        sortedPlugins?.sortedBy { it.name }?.amap { file ->
+        sortedPlugins?.sortedBy { it.name }?.amapLimited(4) { file -> // Perf #1: staged local load
             try {
                 val destinationFile = File(pluginDirectory, file.name)
 
