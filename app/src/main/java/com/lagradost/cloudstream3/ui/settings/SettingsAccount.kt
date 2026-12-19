@@ -265,9 +265,16 @@ class SettingsAccount {
                     // negative), making the timer finish
                     // instantly. Compute in Long and clamp
                     // to a sane PIN lifetime.
+                    // Audit-22 #11: expiresIn <= 1s produced a
+                    // timer that never ticked, so the due poll
+                    // was never evaluated. Floor at 2s so at
+                    // least one tick can attempt login.
                     val expirationMillis =
                         (pinCodeData.expiresIn.toLong() * 1000L)
-                            .coerceIn(0L, 24L * 60 * 60 * 1000)
+                            .coerceIn(2000L, 24L * 60 * 60 * 1000)
+                    // Audit-22 #10: one poll in flight at a time.
+                    val pinPollInFlight =
+                        java.util.concurrent.atomic.AtomicBoolean(false)
 
                     pinTimer = object : CountDownTimer(expirationMillis, 1000) {
                         override fun onTick(millisUntilFinished: Long) {
@@ -306,8 +313,9 @@ class SettingsAccount {
                             val due =
                                 (elapsedSeconds > 0 && elapsedSeconds.rem(interval) == 0) ||
                                     (interval >= pinCodeData.expiresIn && secondsUntilFinished <= 1)
-                            if (due) {
+                            if (due && pinPollInFlight.compareAndSet(false, true)) {
                                 val pollJob = ioSafe {
+                                  try {
                                     if (api.login(pinCodeData)) {
                                         showToast(
                                             txt(
@@ -318,6 +326,9 @@ class SettingsAccount {
                                         dialog.dismissSafe(activity)
                                         cancel()
                                     }
+                                  } finally {
+                                    pinPollInFlight.set(false)
+                                  }
                                 }
                                 pinPollJobs.add(pollJob)
                                 pollJob.invokeOnCompletion { pinPollJobs.remove(pollJob) }

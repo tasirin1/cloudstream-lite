@@ -115,7 +115,10 @@ abstract class AuthRepo(open val api: AuthAPI) {
                 // hashCode-derived ids, logging out the
                 // INACTIVE colliding account still reset the
                 // active one's selection on the id alone.
-                val selectedName = synchronized(AccountManager.cachedAccountNames) {
+                // Audit-22 #9: writers guard both maps with
+                // cachedAccountIds; reading names under their
+                // own monitor raced those writes.
+                val selectedName = synchronized(AccountManager.cachedAccountIds) {
                     AccountManager.cachedAccountNames[idPrefix]
                 }
                 // Audit-16 #18: a missing cached name (legacy
