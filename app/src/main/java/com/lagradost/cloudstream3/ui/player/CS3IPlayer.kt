@@ -1583,14 +1583,19 @@ class CS3IPlayer : IPlayer {
                                 if (cacheSize > Int.MAX_VALUE) Int.MAX_VALUE else cacheSize.toInt()
                             }
                         )
+                        // Perf #5: smaller buffers for weak STBs
+                        // (user-set videoBufferMs still wins).
+                        // Audio compressor already defaults OFF
+                        // (compressor_enabled_key default false),
+                        // so no change needed there.
                         .setBackBuffer(
-                            30000,
+                            10000,
                             true
                         )
                         .setBufferDurationsMs(
-                            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                            15000,
                             if (videoBufferMs <= 0) {
-                                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
+                                30000
                             } else {
                                 videoBufferMs.toInt()
                             },
