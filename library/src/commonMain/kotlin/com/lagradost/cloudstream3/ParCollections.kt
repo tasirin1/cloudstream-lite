@@ -2,7 +2,15 @@ package com.lagradost.cloudstream3
 
 import com.lagradost.cloudstream3.mvvm.logError
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlin.coroutines.cancellation.CancellationException
+
+// Audit-23 #47: amap fanned out without any bound — a page
+// with thousands of buttons/scripts/URLs became thousands of
+// concurrent requests. Concurrency is capped per amap call
+// (nested calls get their own semaphore, so no deadlock).
+private const val AMAP_MAX_CONCURRENT = 16
 
 /**
  * Short for "Asynchronous Map", runs on all values concurrently,
@@ -12,7 +20,8 @@ import kotlin.coroutines.cancellation.CancellationException
 suspend fun <K, V, R> Map<out K, V>.amap(f: suspend (Map.Entry<K, V>) -> R): List<R> =
     coroutineScope {
         ensureActive()
-        map { async { f(it) } }.map { it.await() }
+        val semaphore = Semaphore(AMAP_MAX_CONCURRENT)
+        map { async { semaphore.withPermit { f(it) } } }.map { it.await() }
     }
 
 /**
@@ -36,7 +45,8 @@ fun <K, V, R> Map<out K, V>.apmap(f: suspend (Map.Entry<K, V>) -> R): List<R> = 
 suspend fun <A, B> List<A>.amap(f: suspend (A) -> B): List<B> =
     coroutineScope {
         ensureActive()
-        map { async { f(it) } }.map { it.await() }
+        val semaphore = Semaphore(AMAP_MAX_CONCURRENT)
+        map { async { semaphore.withPermit { f(it) } } }.map { it.await() }
     }
 
 /**
@@ -73,7 +83,9 @@ fun <A, B> List<A>.apmapIndexed(f: suspend (index: Int, A) -> B): List<B> = runB
 suspend fun <A, B> List<A>.amapIndexed(f: suspend (index: Int, A) -> B): List<B> =
     coroutineScope {
         ensureActive()
-        mapIndexed { index, a -> async { f(index, a) } }.map { it.await() }
+        val semaphore = Semaphore(AMAP_MAX_CONCURRENT)
+        mapIndexed { index, a -> async { semaphore.withPermit { f(index, a) } } }
+            .map { it.await() }
     }
 
 /**

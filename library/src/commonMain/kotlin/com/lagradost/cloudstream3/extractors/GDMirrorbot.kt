@@ -96,7 +96,7 @@ open class GDMirrorbot : ExtractorApi() {
         }
 
         if (mresult == null) return
-        siteUrls.keys.intersect(mresult.keys).forEach { key ->
+        siteUrls.keys.intersect(mresult.keys).take(32).forEach { key ->
             val base = siteUrls[key]?.trimEnd('/') ?: return@forEach
             val path = mresult[key]?.trimStart('/') ?: return@forEach
             val fullUrl = "$base/$path"

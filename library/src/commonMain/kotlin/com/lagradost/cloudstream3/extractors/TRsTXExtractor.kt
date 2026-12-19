@@ -45,7 +45,7 @@ open class TRsTX : ExtractorApi() {
 
         val vidLinks = mutableSetOf<String>()
         val vidMap = mutableListOf<Map<String, String>>()
-        for (item in postJson) {
+        for (item in postJson.take(64)) {
             // Audit-4 #56: isNullOrBlank — an empty file string
             // made substring(1) below throw and killed the whole
             // extraction instead of skipping one bad item.

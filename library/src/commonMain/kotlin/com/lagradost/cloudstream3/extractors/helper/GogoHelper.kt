@@ -158,8 +158,8 @@ object GogoHelper {
                 // skip this source
             }
         }
-        sources.source?.forEach { invokeSafe(it) }
-        sources.sourceBk?.forEach { invokeSafe(it) }
+        sources.source?.take(32)?.forEach { invokeSafe(it) }
+        sources.sourceBk?.take(32)?.forEach { invokeSafe(it) }
     }
 
     @Serializable

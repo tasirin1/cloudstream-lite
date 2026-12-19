@@ -112,12 +112,13 @@ object JwPlayerHelper {
         subtitleCallback: (SubtitleFile) -> Unit,
         headers: Map<String, String> = mapOf(),
     ): Boolean {
+        // Audit-23 #47: cap sources/tracks fetched per script.
         val sourceMatches = findKeyArrays(script, "sources").flatMap { array ->
             val match = array.addMarks("file", "label", "type")
             tryParseJson<List<Source>>(match).orEmpty()
         }
 
-        var extractedLinks = sourceMatches.flatMap { link ->
+        var extractedLinks = sourceMatches.take(32).flatMap { link ->
             val cleanUrl = link.file.replace("\\/", "/")
             if (cleanUrl.contains(".m3u8") || cleanUrl.contains(".txt")) {
                 try {
@@ -185,7 +186,7 @@ object JwPlayerHelper {
             }
         }
 
-        val tracksMatches = findKeyArrays(script, "tracks").flatMap { array ->
+        val tracksMatches = findKeyArrays(script, "tracks").take(32).flatMap { array ->
             val match = array.addMarks("file", "kind", "label")
             tryParseJson<List<Track>>(match).orEmpty()
         }

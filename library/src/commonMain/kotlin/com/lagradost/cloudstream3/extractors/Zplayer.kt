@@ -50,7 +50,7 @@ open class ZplayerV2 : ExtractorApi() {
                 }
                 val found = hoistedRegex1.findAll(testdata).map {
                     it.value
-                }.toList().distinct().amap { urlm3u8 ->
+                }.toList().distinct().take(32).amap { urlm3u8 ->
                     try {
                         val testurl = app.get(urlm3u8, headers = mapOf("Referer" to url)).text
                         if (testurl.contains("EXTM3U")) {
