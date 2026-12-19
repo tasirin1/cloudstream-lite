@@ -370,6 +370,38 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
             } else {
                 data.copyOfRange(offset, windowEnd)
             }
+            // Audit-23 #15: binary subtitle formats (PGS/DVB
+            // bitmaps, TX3G, MP4VTT) must not go through the
+            // String round-trip below — charset decoding,
+            // trimming and UTF-8 re-encoding corrupt arbitrary
+            // bytes (invalid sequences become replacement
+            // chars), and a sample starting with byte '1' was
+            // even handed to the SubRip parser. Feed the raw
+            // window to the mime-selected parser instead.
+            val binaryParser = when (fallbackFormat?.sampleMimeType) {
+                MimeTypes.APPLICATION_PGS -> PgsParser()
+                MimeTypes.APPLICATION_DVBSUBS ->
+                    DvbParser(fallbackFormat.initializationData)
+                MimeTypes.APPLICATION_TX3G ->
+                    Tx3gParser(fallbackFormat.initializationData)
+                MimeTypes.APPLICATION_MP4VTT -> Mp4WebvttParser()
+                else -> null
+            }
+            if (binaryParser != null) {
+                if (realDecoder == null) {
+                    realDecoder = binaryParser
+                    Log.i(TAG, "Parser selected: $realDecoder")
+                }
+                realDecoder?.parse(
+                    window,
+                    0,
+                    window.size,
+                    outputOptions,
+                    customOutput
+                )
+                parseFailureReported = false
+                return
+            }
             val inputString = getStr(window).first
             if (inputString.isNotBlank()) {
                 var str: String = trimStr(inputString)
