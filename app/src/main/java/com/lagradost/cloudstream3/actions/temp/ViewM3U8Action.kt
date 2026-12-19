@@ -25,6 +25,7 @@ class ViewM3U8Action: VideoClickAction() {
         if (context == null) return
         val i = Intent(Intent.ACTION_VIEW)
         makeTempM3U8Intent(context, i, result)
+        if (i.data == null) return
         launch(i)
     }
 }

@@ -26,9 +26,15 @@ fun updateDurationAndPosition(position: Long, duration: Long) {
     // overflowed percent calculations downstream.
     if (position <= 0 || duration <= 0) return
     if (duration > 7L * 24 * 60 * 60 * 1000) return
-    if (position > duration) return
+    // Audit-24 #28: slight overshoot (credits/rounding)
+    // clamps to the end instead of discarding the resume.
+    val clampedPosition = when {
+        position <= duration -> position
+        position <= duration + 60_000 -> duration
+        else -> return
+    }
     val episode = getKey<ResultEpisode>("last_opened") ?: return
-    DataStoreHelper.setViewPosAndResume(episode.id, position, duration, episode, null)
+    DataStoreHelper.setViewPosAndResume(episode.id, clampedPosition, duration, episode, null)
     ResultFragment.updateUI()
 }
 
@@ -46,8 +52,9 @@ fun makeTempM3U8Intent(
     // links belong there, and CR/LF in a name or URL must not
     // inject extra playlist entries.
     val links = result.links.filter {
-        it.url.startsWith("http://") || it.url.startsWith("https://")
-    }
+        it.url.startsWith("http://", ignoreCase = true) ||
+            it.url.startsWith("https://", ignoreCase = true)
+    }.take(128)
     if (links.isEmpty()) return
     if (links.size == 1) {
         intent.setDataAndType(links.first().url.toUri(), "video/*")
@@ -125,6 +132,10 @@ abstract class OpenInAppAction(
             intent.component = ComponentName(packageName, intentClass)
         }
         putExtra(context, intent, video, result, index)
+        // Audit-24 #28: playlist filter may have left the
+        // intent dataless — launching it opens the player
+        // on nothing.
+        if (intent.data == null) return
         setKey("last_opened", video)
         launchResult(intent)
     }
