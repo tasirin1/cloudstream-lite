@@ -2396,7 +2396,13 @@ class ResultViewModel2 : ViewModel() {
             it.startEpisode >= (preferStartEpisode ?: 0)
         } ?: ranger?.lastOrNull()
 
-        postEpisodeRange(min, range, DataStoreHelper.resultsSortingMode)
+        if (min == null || range == null) {
+            // Audit-23 #26: no episodes at all — settle the
+            // loading state instead of spinning forever.
+            _episodes.postValue(Resource.Success(emptyList()))
+        } else {
+            postEpisodeRange(min, range, DataStoreHelper.resultsSortingMode)
+        }
         postResume()
     }
 
