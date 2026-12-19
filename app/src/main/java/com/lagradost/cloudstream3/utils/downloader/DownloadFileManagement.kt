@@ -27,8 +27,27 @@ object DownloadFileManagement {
         // filesystem limit — extension, subtitle language and
         // the movie parent-id suffix are appended later, and
         // an overlong provider title failed creation outright.
-        return tempName.replace("  ", " ").trim(' ', '.')
-            .take(160).trim(' ', '.').ifEmpty { "file" }
+        // Audit-24 #25: 160 chars can be 480 UTF-8 bytes (CJK)
+        // — cap by bytes per code point, never splitting a
+        // surrogate pair.
+        val capped = tempName.replace("  ", " ").trim(' ', '.').take(160)
+        val sb = StringBuilder()
+        var bytes = 0
+        var i = 0
+        while (i < capped.length) {
+            val cp = capped.codePointAt(i)
+            val n = when {
+                cp < 0x80 -> 1
+                cp < 0x800 -> 2
+                cp < 0x10000 -> 3
+                else -> 4
+            }
+            if (bytes + n > 200) break
+            sb.appendCodePoint(cp)
+            bytes += n
+            i += Character.charCount(cp)
+        }
+        return sb.toString().trim(' ', '.').ifEmpty { "file" }
     }
 
     /**
