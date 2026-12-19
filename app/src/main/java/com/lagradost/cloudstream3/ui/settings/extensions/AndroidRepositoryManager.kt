@@ -318,7 +318,13 @@ object AndroidRepositoryManager : RepositoryManager {
         )
         try {
         tempFile.outputStream().use { writeStream ->
-            app.get(convertRawGitUrl(source.pluginUrl)).body.use { body ->
+            val downloadResponse = app.get(convertRawGitUrl(source.pluginUrl))
+            if (downloadResponse.code !in 200..299) {
+                throw ErrorLoadingException(
+                    "Plugin download failed: HTTP ${downloadResponse.code}"
+                )
+            }
+            downloadResponse.body.use { body ->
                 val readStream = body.byteStream()
                 ApkUpdater.transfer(
                     writeStream = writeStream,

@@ -138,6 +138,16 @@ object ApkUpdater {
         if (digest == null) {
             return false
         }
+        // Audit-23 #53: MD5/SHA-1 matches are not verification
+        // (transfer() already rejects them); accepting one
+        // here skipped the download AND cleared the load-time
+        // anchor for a forgeable match.
+        if (digest.algorithm.equals("MD5", ignoreCase = true) ||
+            digest.algorithm.equals("SHA-1", ignoreCase = true) ||
+            digest.algorithm.equals("SHA1", ignoreCase = true)
+        ) {
+            return false
+        }
         try {
             // Audit-5 #31: calculateDigest never closes the
             // stream it is given, so the FileInputStream created

@@ -335,7 +335,15 @@ object RepositoryManager {
             // temp file unless the move consumed it.
             var tempMoved = false
             try {
-            val body = app.get(convertRawGitUrl(pluginUrl)).okhttpResponse.body
+            val response = app.get(convertRawGitUrl(pluginUrl))
+            // Audit-23 #53: a 404/500 error page was copied
+            // and installed as the plugin file.
+            if (response.code !in 200..299) {
+                throw IllegalStateException(
+                    "Plugin download failed: HTTP ${response.code}"
+                )
+            }
+            val body = response.okhttpResponse.body
             // Audit-7 #23: the body must close on EVERY path —
             // the Content-Length rejection below used to throw
             // before byteStream().use{} was reached, leaving the
