@@ -9,7 +9,7 @@ import com.lagradost.cloudstream3.utils.*
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("""sources:.*"(.*?)".*""")
+private val hoistedRegex1 = Regex("""sources:[^"]*"([^"]+)"""")
 
 
 // import android.util.Log

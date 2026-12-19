@@ -9,7 +9,7 @@ import com.lagradost.cloudstream3.utils.getAndUnpack
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("((https:|http:)\\/\\/.*\\.m3u8)")
+private val hoistedRegex1 = Regex("((https:|http:)\\/\\/[^"\']*?\\.m3u8)")
 
 
 class Zplayer: ZplayerV2() {

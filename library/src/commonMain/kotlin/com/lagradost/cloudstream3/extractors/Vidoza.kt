@@ -35,7 +35,9 @@ open class Vidoza : ExtractorApi() {
         var sourcesArray = script.substringAfter("sourcesCode:").substringBefore("\n")
         arrayOf("src", "type", "label", "res").forEach {
             // Add missing quotation marks, e.g. src: "https..." -> "src": "https..."
-            sourcesArray = sourcesArray.replace(Regex(""""?$it"?:"""), """"$it":""")
+            sourcesArray = sourcesArray.replace(
+                Regex("""([{,]\s*)"?$it"?(\s*:)"""), """$1"$it"$2"""
+            )
         }
 
         val videoData = tryParseJson<ArrayList<VinovoVideoData>>(sourcesArray) ?: return // Audit-7 #44

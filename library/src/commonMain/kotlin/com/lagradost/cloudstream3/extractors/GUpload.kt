@@ -31,7 +31,9 @@ open class GUpload: ExtractorApi() {
     ) {
         val response = app.get(url, referer = referer).text
 
-        val playerConfigString = response.substringAfter("const config = ").substringBefore(";")
+        val playerConfigString = extractBalanced(
+            response.substringAfter("const config = "), '{', '}'
+        ) ?: return
         // Audit-7 #44: safe parse — a changed page shape is a
         // clean no-link, not a thrown SerializationException.
         val playerConfig = tryParseJson<VideoInfo>(playerConfigString) ?: return
@@ -47,6 +49,34 @@ open class GUpload: ExtractorApi() {
                 }
             }
         )
+    }
+
+
+    // Audit-23 #46: extract the balanced JSON value starting
+    // at the first opener, respecting string literals — the
+    // old substringBefore(";")/("]") cut inside titles/URLs.
+    private fun extractBalanced(text: String, open: Char, close: Char): String? {
+        val start = text.indexOf(open)
+        if (start < 0) return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in start until text.length) {
+            val c = text[i]
+            if (inString) {
+                if (escaped) escaped = false
+                else if (c == '\\') escaped = true
+                else if (c == '"') inString = false
+            } else when (c) {
+                '"' -> inString = true
+                open -> depth++
+                close -> {
+                    depth--
+                    if (depth == 0) return text.substring(start, i + 1)
+                }
+            }
+        }
+        return null
     }
 
     @Serializable

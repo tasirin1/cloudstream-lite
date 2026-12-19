@@ -19,8 +19,8 @@ open class SecvideoOnline : ExtractorApi() {
     override val mainUrl: String = "https://secvideo1.online"
     override val requiresReferer: Boolean = false
 
-    private val fileListRegex = Regex("""file:\s*"(.*)\"""")
-    private val subtitleListRegex = Regex("""subtitle:\s*"(.*)\"""")
+    private val fileListRegex = Regex("""file:\s*"([^"]*)\"""")
+    private val subtitleListRegex = Regex("""subtitle:\s*"([^"]*)\"""")
     private val labelSourceRegex = hoistedRegex1
 
     override suspend fun getUrl(

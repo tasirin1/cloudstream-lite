@@ -8,9 +8,9 @@ import com.lagradost.cloudstream3.utils.*
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("""file": "(.*)",""")
+private val hoistedRegex1 = Regex("""file": "([^"]*)",""")
 private val hoistedRegex2 = Regex("""\};\s*(eval\(function[\s\S]*?)var played = \d+;""")
-private val hoistedRegex3 = Regex("""file":"(.*)","label""")
+private val hoistedRegex3 = Regex("""file":"([^"]*)","label""")
 
 
 open class VidMoxy : ExtractorApi() {

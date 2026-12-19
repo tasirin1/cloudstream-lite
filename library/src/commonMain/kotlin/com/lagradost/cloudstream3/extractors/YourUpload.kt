@@ -28,7 +28,7 @@ open class YourUpload : ExtractorApi() {
                 if (script.data().contains("var jwplayerOptions = {")) {
                     val data = script.data().substringAfter("var jwplayerOptions = {").substringBefore(",\n")
                     val link = tryParseJson<ResponseSource>(
-                        "{${data.replace("file", "\"file\"").replace("'", "\"")}}"
+                        "{${data.replace(Regex("([{,]\\s*)file(\\s*:)"), "$1\"file\"$2").replace("'", "\"")}}"
                     )
 
                     // Audit-5 #44: tryParseJson over a fragile

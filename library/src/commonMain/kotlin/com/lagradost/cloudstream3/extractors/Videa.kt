@@ -14,7 +14,7 @@ private val hoistedRegex2 = Regex("""sl=([^;]+)""")
 private val hoistedRegex3 = Regex("""<iframe.*?src="(/player\?[^\"]+)""")
 private val hoistedRegex4 = Regex("""sl=([^;]+)""")
 private val hoistedRegex5 = Regex("""_xt\s*=\s*"([^"]+)""")
-private val hoistedRegex6 = Regex("""video_source\s*name="([^"]+)".*exp="([^"]+)"[^>]*>([^<]+)""")
+private val hoistedRegex6 = Regex("""video_source\s*name="([^"]+)"[^>]*exp="([^"]+)"[^>]*>([^<]+)""")
 
 
 /**

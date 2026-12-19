@@ -28,7 +28,7 @@ class Hexload: ExtractorApi() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ) {
-        val respData = app.get(url).text.substringAfter("data: {").substringBefore("success")
+        val respData = app.get(url).text.substringAfter("data: {").substringBefore("success:")
         val requestArgs = jsDictEntryRegex.findAll(respData).associate {
             it.groupValues[1] to it.groupValues[2]
         }

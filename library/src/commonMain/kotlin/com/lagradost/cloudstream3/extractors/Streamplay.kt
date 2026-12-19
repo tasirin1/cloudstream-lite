@@ -49,7 +49,8 @@ open class Streamplay : ExtractorApi() {
             script.data().contains("eval(function(p,a,c,k,e,d)")
         }?.let {
             val data = getAndUnpack(it.data()).substringAfter("sources=[").substringBefore(",desc")
-                .replace("file", "\"file\"").replace("label", "\"label\"")
+                .replace(Regex("([{,]\\s*)file(\\s*:)"), "$1\"file\"$2")
+                .replace(Regex("([{,]\\s*)label(\\s*:)"), "$1\"label\"$2")
             tryParseJson<List<Source>>("[$data}]")?.map { res ->
                 callback.invoke(
                     newExtractorLink(

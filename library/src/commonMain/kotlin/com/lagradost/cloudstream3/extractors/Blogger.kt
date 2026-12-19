@@ -17,9 +17,10 @@ open class Blogger : ExtractorApi() {
         with(app.get(url).document) {
             this.select("script").map { script ->
                 if (script.data().contains("\"streams\":[")) {
-                    val data = script.data().substringAfter("\"streams\":[")
-                        .substringBefore("]")
-                    tryParseJson<List<ResponseSource>>("[$data]")?.map {
+                    val data = extractBalanced(
+                        script.data().substringAfter("\"streams\":"), '[', ']'
+                    ) ?: return@map
+                    tryParseJson<List<ResponseSource>>(data)?.map {
                         sources.add(
                             newExtractorLink(
                                 name,
@@ -40,6 +41,34 @@ open class Blogger : ExtractorApi() {
         }
 
         return sources
+    }
+
+
+    // Audit-23 #46: extract the balanced JSON value starting
+    // at the first opener, respecting string literals — the
+    // old substringBefore(";")/("]") cut inside titles/URLs.
+    private fun extractBalanced(text: String, open: Char, close: Char): String? {
+        val start = text.indexOf(open)
+        if (start < 0) return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in start until text.length) {
+            val c = text[i]
+            if (inString) {
+                if (escaped) escaped = false
+                else if (c == '\\') escaped = true
+                else if (c == '"') inString = false
+            } else when (c) {
+                '"' -> inString = true
+                open -> depth++
+                close -> {
+                    depth--
+                    if (depth == 0) return text.substring(start, i + 1)
+                }
+            }
+        }
+        return null
     }
 
     @Serializable
