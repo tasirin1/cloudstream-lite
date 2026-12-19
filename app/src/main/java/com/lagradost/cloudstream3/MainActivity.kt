@@ -1371,7 +1371,16 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     tbBuilder.show()
                 }
 
-                setNegativeButton("Ok") { _, _ -> }
+                // Audit-23 #35: lastError is process-static and
+                // was never cleared, so every activity recreate
+                // re-showed this dialog and plugins stayed
+                // unloaded until force-stop. Ok is the user's
+                // explicit exit from safe mode: clear it and
+                // recreate so the normal plugin load runs.
+                setNegativeButton("Ok") { _, _ ->
+                    lastError = null
+                    recreate()
+                }
             }
             builder.show().setDefaultFocus()
         }
