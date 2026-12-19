@@ -1547,6 +1547,7 @@ class ResultViewModel2 : ViewModel() {
                         .firstOrNull { entry ->
                             entry.value.any { it.id == click.data.id }
                         }?.key?.dubStatus ?: preferDubStatus
+                        ?: DubStatus.None
                     val watchState =
                         if (getVideoWatchState(click.data.id) == VideoWatchState.Watched) VideoWatchState.None else VideoWatchState.Watched
                     val seasons = getEpisodesIdsBySeason(clickSeason, clickDub)
