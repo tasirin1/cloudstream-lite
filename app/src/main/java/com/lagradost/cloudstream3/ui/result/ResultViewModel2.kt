@@ -1290,10 +1290,13 @@ class ResultViewModel2 : ViewModel() {
         }
     }
 
-    private fun getEpisodesIdsBySeason(season: Int): HashMap<Int, Array<String>> {
+    private fun getEpisodesIdsBySeason(
+        season: Int,
+        dubStatus: DubStatus
+    ): HashMap<Int, Array<String>> {
         val result = currentEpisodes.entries
             .asSequence()
-            .filter { it.key.season <= season && it.key.dubStatus == preferDubStatus }
+            .filter { it.key.season <= season && it.key.dubStatus == dubStatus }
             .flatMap { entry ->
                 entry.value.asSequence().map { entry.key.season to it.id.toString() }
             }
@@ -1512,12 +1515,21 @@ class ResultViewModel2 : ViewModel() {
                 val editor = context?.let { it1 -> editor(it1, false) }
 
                 if (editor != null) {
+                    // Audit-23 #24: seasonIndex is the indexer
+                    // key; `season` is only the display number
+                    // (they differ when displaySeason remaps).
+                    // The dub must be the clicked episode's own,
+                    // not the current preference.
                     val (clickSeason, clickEpisode) = click.data.let {
-                        (it.season ?: 0) to it.episode
+                        (it.seasonIndex ?: it.season ?: 0) to it.episode
                     }
+                    val clickDub = currentEpisodes.entries
+                        .firstOrNull { entry ->
+                            entry.value.any { it.id == click.data.id }
+                        }?.key?.dubStatus ?: preferDubStatus
                     val watchState =
                         if (getVideoWatchState(click.data.id) == VideoWatchState.Watched) VideoWatchState.None else VideoWatchState.Watched
-                    val seasons = getEpisodesIdsBySeason(clickSeason)
+                    val seasons = getEpisodesIdsBySeason(clickSeason, clickDub)
 
                     seasons.keys.forEach { currentSeason ->
                         var episodeIds = seasons[currentSeason] ?: emptyArray()
