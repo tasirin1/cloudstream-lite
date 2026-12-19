@@ -1012,6 +1012,14 @@ object VideoDownloadManager {
 
             try {
                 while (requestStream.read(buffer, 0, bufferSize).also { read = it } >= 0) {
+                    // Audit-23 #13: stop must stop the network
+                    // too. The callback returned early once
+                    // cancelled, but this loop never checked, so
+                    // the chunk (or, with no known total, the
+                    // whole file) kept downloading and being
+                    // discarded — quota burned, jobs.join() held,
+                    // the download ID not released.
+                    if (!isActive) throw CancellationException()
                     val start = currentByte
                     currentByte += read.toLong()
 
