@@ -164,7 +164,7 @@ actual class WebViewResolver actual constructor(
                             fixedRequest = request.toRequest()?.also {
                                 requestCallBack(it)
                             }
-                            Log.i(TAG, "Web-view request finished: $webViewUrl")
+                            Log.i(TAG, "Web-view request finished") // Audit-23 #61: URL may carry tokens
                             destroyWebView()
                             return@runBlocking null
                         }
@@ -172,7 +172,13 @@ actual class WebViewResolver actual constructor(
                         if (additionalUrls.any { it.containsMatchIn(webViewUrl) }) {
                             request.toRequest()?.also {
                                 if (requestCallBack(it)) destroyWebView()
-                            }?.let(extraRequestList::add)
+                            }?.let {
+                                // Audit-23 #61: unbounded growth on
+                                // chatty pages.
+                                if (extraRequestList.size < 64) {
+                                    extraRequestList.add(it)
+                                }
+                            }
                         }
 
                         // Suppress image requests as we don't display them anywhere
