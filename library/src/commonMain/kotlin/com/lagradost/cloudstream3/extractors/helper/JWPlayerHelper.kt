@@ -118,8 +118,8 @@ object JwPlayerHelper {
             tryParseJson<List<Source>>(match).orEmpty()
         }
 
-        var extractedLinks = sourceMatches.take(32).flatMap { link ->
-            val cleanUrl = link.file.replace("\\/", "/")
+        var extractedLinks = sourceMatches.filter { !it.file.isNullOrBlank() }.take(32).flatMap { link ->
+            val cleanUrl = link.file!!.replace("\\/", "/")
             if (cleanUrl.contains(".m3u8") || cleanUrl.contains(".txt")) {
                 try {
                     M3u8Helper.generateM3u8(
@@ -171,7 +171,7 @@ object JwPlayerHelper {
          * ```
          */
         if (extractedLinks.isEmpty()) {
-            extractedLinks = m3u8Regex.findAll(script).toList().map { match ->
+            extractedLinks = m3u8Regex.findAll(script).distinctBy { it.groupValues[1] }.take(32).toList().map { match ->
                 val cleanUrl = match.groupValues[1].replace("\\/", "/")
                 val isM3u8 = cleanUrl.contains(".m3u8") || cleanUrl.contains(".txt")
                 newExtractorLink(
@@ -193,7 +193,7 @@ object JwPlayerHelper {
 
         val subtitleFiles = tracksMatches.filter {
             (it.kind.orEmpty().contains("caption") || it.kind.orEmpty()
-                .contains("subtitle")) && it.file != null && it.label != null
+                .contains("subtitle")) && !it.file.isNullOrBlank() && it.label != null
         }.map {
             newSubtitleFile(
                 lang = it.label!!,
@@ -208,7 +208,9 @@ object JwPlayerHelper {
         // WebView fallback on true, so a sources match whose
         // links all failed suppressed the fallback with zero
         // links published.
-        return extractedLinks.isNotEmpty() || subtitleFiles.isNotEmpty()
+        // Audit-24 #16: subtitles alone must not report
+        // success — callers skip their video fallback on true.
+        return extractedLinks.isNotEmpty()
     }
 
     fun canParseJwScript(script: String): Boolean {
@@ -240,7 +242,7 @@ object JwPlayerHelper {
 
     @Serializable
     private data class Source(
-        @JsonProperty("file") @SerialName("file") val file: String,
+        @JsonProperty("file") @SerialName("file") val file: String? = null,
         @JsonProperty("label") @SerialName("label") val label: String?,
         @JsonProperty("type") @SerialName("type") val type: String?,
     )
