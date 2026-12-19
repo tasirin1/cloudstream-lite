@@ -949,6 +949,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
                     var isExpanded = false
                     resultDescription.apply {
+                        // Audit-23 #58: expanded state leaked to the next title
+                        maxLines = 10
                         setTextHtml(d.plotText)
                         setOnClickListener {
                             isExpanded = !isExpanded
