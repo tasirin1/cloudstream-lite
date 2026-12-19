@@ -102,7 +102,7 @@ private fun buildClientLocked(
             // The server response dictates if and when stuff should be cached.
             Cache(
                 directory = cacheDir,
-                maxSize = 50L * 1024L * 1024L // 50 MiB
+                maxSize = 25L * 1024L * 1024L // 25 MiB per config (Perf #6)
             )
         ).apply {
             when (dns) {

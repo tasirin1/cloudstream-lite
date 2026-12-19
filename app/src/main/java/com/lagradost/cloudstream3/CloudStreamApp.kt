@@ -110,6 +110,35 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
         // buildImageLoader(applicationContext)
 
         AppDebug.isDebug = BuildConfig.DEBUG
+        trimCachesOnStartup()
+    }
+
+    // Perf #6: caches only ever grew. On startup (background
+    // thread, before any client is built) drop the legacy
+    // shared http_cache directory from before per-config
+    // caches, and trim the image cache oldest-first back
+    // under its 128 MB budget. DiskLruCache tolerates
+    // missing entry files, so this cannot corrupt it.
+    private fun trimCachesOnStartup() {
+        Thread {
+            try {
+                val legacy = File(cacheDir, "http_cache")
+                if (legacy.isDirectory) legacy.deleteRecursively()
+                val imageCache = File(cacheDir, "cs3_image_cache")
+                val files = imageCache.listFiles()?.filter { it.isFile }
+                    ?: return@Thread
+                var total = files.sumOf { it.length() }
+                val budget = 128L * 1024 * 1024
+                if (total <= budget) return@Thread
+                for (file in files.sortedBy { it.lastModified() }) {
+                    if (total <= budget) break
+                    val size = file.length()
+                    if (file.delete()) total -= size
+                }
+            } catch (_: Exception) {
+                // Cache trimming must never crash startup.
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     override fun attachBaseContext(base: Context?) {
