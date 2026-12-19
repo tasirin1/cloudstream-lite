@@ -31,6 +31,9 @@ class M3u8HelperTest {
                 "/a/b/aes-reordered.m3u8" -> aesPlaylist(keyLine = "#EXT-X-KEY:URI=\"/keys/k.bin\",METHOD=AES-128").encodeToByteArray()
                 "/a/b/rotation.m3u8" -> rotationPlaylist().encodeToByteArray()
                 "/a/b/sample-aes.m3u8" -> aesPlaylist(keyLine = "#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"/keys/k.bin\"").encodeToByteArray()
+                "/a/b/ranged.m3u8" -> rangedPlaylist().encodeToByteArray()
+                "/a/b/movie.mp4" -> rangedMovie
+                "/a/b/init.mp4" -> rangedInit
                 "/aes/seg0.ts" -> aesCipherSegment
                 "/aes/seg1.ts" -> segment
                 "/a/b/seg0.ts", "/root/seg1.ts", "/proto/seg2.ts" -> segment
@@ -172,6 +175,44 @@ class M3u8HelperTest {
         )
         assertContentEquals(aesPlainSegment, data.resolveLink(0))
         assertContentEquals(segment, data.resolveLink(1))
+    }
+
+    // Audit-23 #37: single-file VOD via #EXT-X-BYTERANGE plus
+    // an #EXT-X-MAP init section. The test server ignores the
+    // Range header (answers 200 with the whole file), so this
+    // also covers the local-slicing fallback. The second
+    // segment omits the offset and must continue at 300.
+    private val rangedMovie = ByteArray(1000) { (it % 251).toByte() }
+    private val rangedInit = ByteArray(64) { (it or 0x80).toByte() }
+
+    private fun rangedPlaylist(): String = buildString {
+        appendLine("#EXTM3U")
+        appendLine("#EXT-X-TARGETDURATION:10")
+        appendLine("#EXT-X-MAP:URI=\"init.mp4\"")
+        appendLine("#EXTINF:10.0,")
+        appendLine("#EXT-X-BYTERANGE:200@100")
+        appendLine("movie.mp4")
+        appendLine("#EXTINF:10.0,")
+        appendLine("#EXT-X-BYTERANGE:200")
+        appendLine("movie.mp4")
+        appendLine("#EXT-X-ENDLIST")
+    }
+
+    @Test
+    fun hslLazyHonoursByteRangeAndMapInit() = runBlocking {
+        val data = M3u8Helper2.hslLazy(
+            M3u8Helper.M3u8Stream("http://$host/a/b/ranged.m3u8"),
+            requireAudio = false,
+        )
+        assertEquals(2, data.size)
+        assertContentEquals(
+            rangedInit + rangedMovie.copyOfRange(100, 300),
+            data.resolveLink(0)
+        )
+        assertContentEquals(
+            rangedMovie.copyOfRange(300, 500),
+            data.resolveLink(1)
+        )
     }
 
     @Test

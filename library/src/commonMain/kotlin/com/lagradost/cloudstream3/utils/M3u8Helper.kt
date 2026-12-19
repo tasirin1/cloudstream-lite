@@ -105,6 +105,7 @@ object M3u8Helper2 {
     private val KEY_METHOD_REGEX = Regex("METHOD=([^,]+)")
     private val KEY_URI_REGEX = Regex("URI=\"([^\"]+)\"")
     private val KEY_IV_REGEX = Regex("IV=([^,]+)")
+    private val MAP_BYTERANGE_REGEX = Regex("BYTERANGE=\"(\\d+(?:@\\d+)?)\"")
     // TS_EXTENSION_REGEX was removed in Audit-5 #4: segment
     // extraction is a line scan in hslLazy now (see there).
 
@@ -287,6 +288,17 @@ object M3u8Helper2 {
     data class TsLink(
         val url: String,
         val time: Double?,
+        // Audit-23 #37: #EXT-X-BYTERANGE slice of [url], and
+        // the #EXT-X-MAP initialization section in effect for
+        // this segment. includeInit is true only where the
+        // init section changes, so concatenation emits it
+        // exactly once per change, in segment order.
+        val byteRangeStart: Long? = null,
+        val byteRangeLength: Long? = null,
+        val initUrl: String? = null,
+        val initByteRangeStart: Long? = null,
+        val initByteRangeLength: Long? = null,
+        val includeInit: Boolean = false,
     )
 
     data class LazyHlsDownloadData(
@@ -395,28 +407,68 @@ object M3u8Helper2 {
             return null
         }
 
+        // Audit-23 #37: fetch exactly the declared byte range.
+        // A server that ignores Range answers 200 with the
+        // whole resource; slice locally instead of writing the
+        // entire file once per segment.
+        private suspend fun fetchRange(
+            url: String,
+            rangeStart: Long?,
+            rangeLength: Long?,
+            what: String,
+        ): ByteArray {
+            val requestHeaders = if (rangeStart != null && rangeLength != null) {
+                headers + mapOf(
+                    "Range" to "bytes=$rangeStart-${rangeStart + rangeLength - 1}"
+                )
+            } else {
+                headers
+            }
+            val response = app.get(url, headers = requestHeaders)
+            val body = response.body
+            try {
+                if (response.code !in 200..299) {
+                    throw ErrorLoadingException("$what answered HTTP ${response.code}")
+                }
+                val cap = when {
+                    rangeLength == null -> MAX_HLS_SEGMENT_BYTES
+                    response.code == 206 -> rangeLength
+                    else -> (rangeStart ?: 0L) + rangeLength
+                }.coerceAtMost(MAX_HLS_SEGMENT_BYTES)
+                val data = body.source().readBytesBounded(cap, what)
+                if (rangeStart == null || rangeLength == null || response.code == 206) {
+                    return data
+                }
+                val from = rangeStart.toInt()
+                val to = (rangeStart + rangeLength).toInt()
+                if (from < 0 || to > data.size) {
+                    throw ErrorLoadingException(
+                        "$what range $rangeStart+$rangeLength outside ${data.size} bytes"
+                    )
+                }
+                return data.copyOfRange(from, to)
+            } finally {
+                body.close()
+            }
+        }
+
         @Throws
         suspend fun resolveLink(index: Int): ByteArray {
             if (index < 0 || index >= size) throw IllegalArgumentException("index must be in the bounds of the ts")
             val ts = allTsLinks[index]
 
-            val tsResponse = app.get(ts.url, headers = headers)
-            val body = tsResponse.body
-            // Audit-4 #12: close in a finally — when bytes() threw,
-            // the body was never closed and its connection could
-            // not return to the pool.
-            val tsData = try {
-                body.source().readBytesBounded(MAX_HLS_SEGMENT_BYTES, "Segment")
-            } finally {
-                body.close()
-            }
+            val tsData = fetchRange(ts.url, ts.byteRangeStart, ts.byteRangeLength, "Segment")
             if (tsData.isEmpty()) throw ErrorLoadingException("no data")
 
             // Some sources respond with "error 404" or similar, this checks for small responses that
-            // looks like ASCII
-            if (tsData.size < 128 && tsData.all { it >= 0 }) throw ErrorLoadingException("ASCII found instead of data")
+            // looks like ASCII. A declared byte-range slice may
+            // legitimately be small, so only plain segments are
+            // checked.
+            if (ts.byteRangeLength == null &&
+                tsData.size < 128 && tsData.all { it >= 0 }
+            ) throw ErrorLoadingException("ASCII found instead of data")
 
-            return if (isEncrypted) {
+            val mediaData = if (isEncrypted) {
                 // Audit-4 #11: with key rotation, the key whose
                 // range covers this segment wins. A segment before
                 // the first key tag, or inside a METHOD=NONE range,
@@ -428,25 +480,41 @@ object M3u8Helper2 {
                     encryptionData
                 }
                 if (keyData.isEmpty()) {
-                    return tsData
-                }
-                val explicitIv = if (keyRanges.isNotEmpty()) {
-                    range?.iv ?: byteArrayOf()
+                    tsData
                 } else {
-                    encryptionIv
-                }
+                    val explicitIv = if (keyRanges.isNotEmpty()) {
+                        range?.iv ?: byteArrayOf()
+                    } else {
+                        encryptionIv
+                    }
                 // Fork fix (audit #25): with no explicit IV attribute,
                 // the IV is the segment's media sequence number
                 // (RFC 8216 section 5.2), not index + 1.
-                val iv = if (explicitIv.isEmpty()) {
-                    toBytes16Big(mediaSequence + index)
-                } else {
-                    explicitIv
+                    val iv = if (explicitIv.isEmpty()) {
+                        toBytes16Big(mediaSequence + index)
+                    } else {
+                        explicitIv
+                    }
+                    getDecrypted(keyData, tsData, iv, index)
                 }
-                getDecrypted(keyData, tsData, iv, index)
             } else {
                 tsData
             }
+            // Audit-23 #37: an fMP4/CMAF download without its
+            // #EXT-X-MAP initialization section is unplayable;
+            // emit it ahead of the first segment that uses it
+            // (and again where the playlist changes it).
+            if (ts.includeInit && ts.initUrl != null) {
+                val init = fetchRange(
+                    ts.initUrl,
+                    ts.initByteRangeStart,
+                    ts.initByteRangeLength,
+                    "Init segment"
+                )
+                if (init.isEmpty()) throw ErrorLoadingException("no init data")
+                return init + mediaData
+            }
+            return mediaData
         }
     }
 
@@ -629,6 +697,19 @@ object M3u8Helper2 {
         val allTsList = mutableListOf<TsLink>()
         var pendingDuration: Double? = null
         var awaitingSegment = false
+        // Audit-23 #37: #EXT-X-BYTERANGE applies to the next
+        // segment; a missing offset continues where the
+        // previous byte-range segment of the same resource
+        // ended. #EXT-X-MAP sets the initialization section
+        // for every following segment until replaced.
+        var pendingRangeLength: Long? = null
+        var pendingRangeOffset: Long? = null
+        var lastRangeUrl: String? = null
+        var lastRangeEnd: Long = 0
+        var currentInitUrl: String? = null
+        var currentInitStart: Long? = null
+        var currentInitLength: Long? = null
+        var emittedInitKey: String? = null
         for (rawLine in playlistResponse.lineSequence()) {
             val line = rawLine.trim()
             when {
@@ -638,11 +719,56 @@ object M3u8Helper2 {
                     awaitingSegment = true
                 }
 
+                line.startsWith("#EXT-X-BYTERANGE:") -> {
+                    val value = line.removePrefix("#EXT-X-BYTERANGE:").trim()
+                    pendingRangeLength = value.substringBefore('@').toLongOrNull()
+                    pendingRangeOffset = value.substringAfter('@', "")
+                        .toLongOrNull()
+                }
+
+                line.startsWith("#EXT-X-MAP:") -> {
+                    val attributes = line.removePrefix("#EXT-X-MAP:")
+                    val uri = KEY_URI_REGEX.find(attributes)?.groupValues?.getOrNull(1)
+                    if (!uri.isNullOrEmpty()) {
+                        currentInitUrl = resolveUrl(playlistStream.streamUrl, uri)
+                        val range = MAP_BYTERANGE_REGEX.find(attributes)
+                            ?.groupValues?.getOrNull(1)
+                        currentInitLength = range?.substringBefore('@')?.toLongOrNull()
+                        currentInitStart = range?.substringAfter('@', "")
+                            ?.toLongOrNull()
+                            ?: if (currentInitLength != null) 0L else null
+                    }
+                }
+
                 awaitingSegment && line.isNotEmpty() && !line.startsWith("#") -> {
+                    val url = resolveUrl(playlistStream.streamUrl, line)
+                    val rangeLength = pendingRangeLength
+                    val rangeStart = if (rangeLength != null) {
+                        pendingRangeOffset
+                            ?: if (url == lastRangeUrl) lastRangeEnd else 0L
+                    } else {
+                        null
+                    }
+                    if (rangeLength != null && rangeStart != null) {
+                        lastRangeUrl = url
+                        lastRangeEnd = rangeStart + rangeLength
+                    }
+                    val initKey = currentInitUrl?.let {
+                        "$it|${currentInitStart}|${currentInitLength}"
+                    }
                     allTsList += TsLink(
-                        url = resolveUrl(playlistStream.streamUrl, line),
-                        time = pendingDuration
+                        url = url,
+                        time = pendingDuration,
+                        byteRangeStart = rangeStart,
+                        byteRangeLength = rangeLength,
+                        initUrl = currentInitUrl,
+                        initByteRangeStart = currentInitStart,
+                        initByteRangeLength = currentInitLength,
+                        includeInit = initKey != null && initKey != emittedInitKey
                     )
+                    if (initKey != null) emittedInitKey = initKey
+                    pendingRangeLength = null
+                    pendingRangeOffset = null
                     awaitingSegment = false
                 }
             }
