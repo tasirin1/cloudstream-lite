@@ -299,9 +299,18 @@ object ResultFragment {
         }
 
         val start = startAction?.let { action ->
-            val startValue = arguments?.getInt(START_VALUE_BUNDLE)
-            val resumeEpisode = arguments?.getInt(EPISODE_BUNDLE)
-            val resumeSeason = arguments?.getInt(SEASON_BUNDLE)
+            // Audit-23 #28: getInt returns 0 for absent keys,
+            // so id/episode/season were never null and the
+            // null-season path (Audit-11 #2) never ran.
+            val startValue = arguments?.takeIf {
+                it.containsKey(START_VALUE_BUNDLE)
+            }?.getInt(START_VALUE_BUNDLE)
+            val resumeEpisode = arguments?.takeIf {
+                it.containsKey(EPISODE_BUNDLE)
+            }?.getInt(EPISODE_BUNDLE)
+            val resumeSeason = arguments?.takeIf {
+                it.containsKey(SEASON_BUNDLE)
+            }?.getInt(SEASON_BUNDLE)
 
             arguments?.remove(START_VALUE_BUNDLE)
             arguments?.remove(START_ACTION_BUNDLE)

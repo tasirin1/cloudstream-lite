@@ -2530,17 +2530,40 @@ class ResultViewModel2 : ViewModel() {
 
             when (autostart.startAction) {
                 START_ACTION_RESUME_LATEST -> {
-                    currentEpisodes[currentIndex]?.let { currentRange ->
-                        for (ep in currentRange) {
-                            if (ep.getWatchProgress() > 0.9) continue
-                            handleAction(
-                                EpisodeClickEvent(
-                                    getPlayerAction(activity),
-                                    ep
-                                )
+                    // Audit-23 #28: scan every season (preferred
+                    // dub first), honour the card's episode as
+                    // the starting point, and treat Watched as
+                    // finished — the old form only looked at the
+                    // preferred indexer's list and only at
+                    // progress, so a finished S1 replayed E1
+                    // while S2 sat unwatched.
+                    val ordered = currentEpisodes.entries
+                        .sortedWith(
+                            compareBy(
+                                { it.key.dubStatus != preferDubStatus },
+                                { it.key.season }
                             )
-                            break
-                        }
+                        )
+                        .flatMap { it.value }
+                    val startAt = autostart.id?.let { id ->
+                        ordered.indexOfFirst { it.id == id }
+                    }?.takeIf { it >= 0 } ?: 0
+                    val next = ordered.drop(startAt).firstOrNull { ep ->
+                        ep.videoWatchState != VideoWatchState.Watched &&
+                            getVideoWatchState(ep.id) != VideoWatchState.Watched &&
+                            ep.getWatchProgress() <= 0.9
+                    } ?: ordered.firstOrNull { ep ->
+                        ep.videoWatchState != VideoWatchState.Watched &&
+                            getVideoWatchState(ep.id) != VideoWatchState.Watched &&
+                            ep.getWatchProgress() <= 0.9
+                    }
+                    if (next != null) {
+                        handleAction(
+                            EpisodeClickEvent(
+                                getPlayerAction(activity),
+                                next
+                            )
+                        )
                     }
                 }
 
