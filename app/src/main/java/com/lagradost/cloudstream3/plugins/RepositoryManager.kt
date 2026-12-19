@@ -253,7 +253,13 @@ object RepositoryManager {
             // Take manifestVersion and such into account later
             // Audit-5 #12: bounded body, then parse the text.
             val text = readTextBounded(
-                app.get(convertRawGitUrl(url), cacheTime = 15, cacheUnit = TimeUnit.MINUTES)
+                // Audit-23 #63: legacy manifest fetch skipped
+                // the HTTPS upgrade every other repo path has.
+                app.get(
+                    convertRawGitUrl(upgradeToHttps(url)),
+                    cacheTime = 15,
+                    cacheUnit = TimeUnit.MINUTES
+                )
             )
             text?.let { com.lagradost.cloudstream3.utils.AppUtils.tryParseJson<Repository>(it) }
         }
