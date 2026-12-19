@@ -28,7 +28,7 @@ class NextPlayerPackage : OpenInAppAction(
         result: LinkLoadingResult,
         index: Int?
     ) {
-        intent.data = result.links[index!!].url.toUri()
+        intent.data = result.links.getOrNull(index ?: return)?.url?.toUri() ?: return
     }
 
     override fun onResult(activity: Activity, intent: Intent?) = Unit

@@ -49,7 +49,9 @@ open class VlcPackage: OpenInAppAction(
         index: Int?
     ) {
         if (index != null) {
-            intent.setDataAndType(result.links[index].url.toUri(), "video/*")
+            result.links.getOrNull(index)?.let {
+                intent.setDataAndType(it.url.toUri(), "video/*")
+            }
         } else {
             makeTempM3U8Intent(context, intent, result)
         }

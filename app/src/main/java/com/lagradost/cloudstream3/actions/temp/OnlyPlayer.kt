@@ -27,7 +27,7 @@ class OnlyPlayer : OpenInAppAction(
     ) {
         /** https://github.com/Kindness-Kismet/only_player/blob/d3f55049a2913fa762d31b311146073cc2da46cb/app/src/main/java/one/only/player/navigation/CloudNavGraph.kt#L39 */
         intent.apply {
-            val link = result.links[index!!]
+            val link = result.links.getOrNull(index ?: return) ?: return
             setData(link.url.toUri())
 
             putExtra("headers", Bundle().apply {

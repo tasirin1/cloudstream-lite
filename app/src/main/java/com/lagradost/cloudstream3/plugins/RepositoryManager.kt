@@ -229,7 +229,11 @@ object RepositoryManager {
             safeAsync {
                 if (fixedUrl.startsWith("!")) {
                     val response = app.get("https://py.md/${fixedUrl.removePrefix("!")}", allowRedirects = false)
-                    val url = response.headers["Location"] ?: return@safeAsync null
+                    val url = try {
+                        response.headers["Location"]
+                    } finally {
+                        response.body.close()
+                    } ?: return@safeAsync null
                     if (url.startsWith("https://py.md/404")) return@safeAsync null
                     if (url.removeSuffix("/") == "https://py.md") return@safeAsync null
                     // Audit-4 #7: the redirect target becomes the
@@ -238,7 +242,11 @@ object RepositoryManager {
                     return@safeAsync upgradeToHttps(url)
                 } else {
                     val response = app.get("https://cutt.ly/${fixedUrl}", allowRedirects = false)
-                    val url = response.headers["Location"] ?: return@safeAsync null
+                    val url = try {
+                        response.headers["Location"]
+                    } finally {
+                        response.body.close()
+                    } ?: return@safeAsync null
                     if (url.startsWith("https://cutt.ly/404")) return@safeAsync null
                     if (url.removeSuffix("/") == "https://cutt.ly") return@safeAsync null
                     // Audit-4 #7: same upgrade as the py.md branch.
@@ -342,14 +350,16 @@ object RepositoryManager {
             var tempMoved = false
             try {
             val response = app.get(convertRawGitUrl(pluginUrl))
+            val body = response.okhttpResponse.body
             // Audit-23 #53: a 404/500 error page was copied
             // and installed as the plugin file.
+            // Audit-24 #39: close the body on the error path.
             if (response.code !in 200..299) {
+                body.close()
                 throw IllegalStateException(
                     "Plugin download failed: HTTP ${response.code}"
                 )
             }
-            val body = response.okhttpResponse.body
             // Audit-7 #23: the body must close on EVERY path —
             // the Content-Length rejection below used to throw
             // before byteStream().use{} was reached, leaving the

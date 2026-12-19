@@ -2434,6 +2434,11 @@ class ResultViewModel2 : ViewModel() {
         if (min == null || range == null) {
             // Audit-23 #26: no episodes at all — settle the
             // loading state instead of spinning forever.
+            // Audit-24 #39: clear the previous title's
+            // indexer/generator so sort/play cannot reuse it.
+            currentIndex = null
+            currentRange = null
+            generator = null
             _episodes.postValue(Resource.Success(emptyList()))
         } else {
             postEpisodeRange(min, range, DataStoreHelper.resultsSortingMode)
@@ -2712,6 +2717,7 @@ class ResultViewModel2 : ViewModel() {
         val job = ioSafe {
             _page.postValue(Resource.Loading(url))
             _episodes.postValue(Resource.Loading())
+            _trailers.postValue(emptyList())
 
             preferDubStatus = dubStatus
             currentShowFillers = showFillers
@@ -2780,7 +2786,7 @@ class ResultViewModel2 : ViewModel() {
                         )
                     )
                     if (loadTrailers)
-                        loadTrailers(data.value)
+                        loadTrailers(loadResponse)
                     postSuccessful(
                         data.value,
                         mainId,

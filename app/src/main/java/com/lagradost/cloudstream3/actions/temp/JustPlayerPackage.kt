@@ -30,7 +30,7 @@ class JustPlayerPackage : OpenInAppAction(
     ) {
         // While JustPlayer has support for subs, it cant add both subs and links at the same time
         // See https://github.com/moneytoo/Player/blob/49d80eb8de7a7bfc662393fdf114788fed1ebb2e/app/src/main/java/com/brouken/player/PlayerActivity.java#L794
-        intent.data = result.links[index!!].url.toUri()
+        intent.data = result.links.getOrNull(index ?: return)?.url?.toUri() ?: return
     }
 
     override fun onResult(activity: Activity, intent: Intent?) = Unit

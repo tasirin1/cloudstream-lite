@@ -205,9 +205,14 @@ object DataStoreHelper {
 
     fun setAccount(account: Account, showToast : Boolean = true) {
         val homepage = currentHomePage
-        selectedKeyIndex = account.keyIndex
-        AccountManager.updateAccountIds()
-        AccountManager.updateCachedAccounts() // Fork fix (audit #38)
+        // Audit-24 #39: profile switch under the token
+        // write lock — a refresh holding it could write
+        // profile A's token into profile B's namespace.
+        synchronized(AccountManager.accountsWriteLock) {
+            selectedKeyIndex = account.keyIndex
+            AccountManager.updateAccountIds()
+            AccountManager.updateCachedAccounts() // Fork fix (audit #38)
+        }
         if(showToast) {
             showToast(context?.getString(R.string.logged_account, account.name) ?: account.name)
         }

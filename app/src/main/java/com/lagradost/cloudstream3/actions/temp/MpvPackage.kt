@@ -53,7 +53,7 @@ open class MpvPackage(appName: String = "MPV", packageName: String = "is.xyz.mpv
 
             val position = getViewPos(video.id)?.position
             if (position != null)
-                putExtra("position", position.toInt())
+                putExtra("position", position.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
 
             putExtra("secure_uri", true)
         }

@@ -33,7 +33,7 @@ class MpvRxPackage : OpenInAppAction(
     ) {
         intent.apply {
             putExtra("title", video.name)
-            val link = result.links[index!!]
+            val link = result.links.getOrNull(index ?: return) ?: return
             val headers = link.headers
 
             setData(link.url.toUri())
@@ -62,7 +62,7 @@ class MpvRxPackage : OpenInAppAction(
 
             val position = getViewPos(video.id)?.position
             if (position != null)
-                putExtra("position", position.toInt())
+                putExtra("position", position.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
         }
     }
 

@@ -27,7 +27,7 @@ object KodiPackage : OpenInAppAction(
         result: LinkLoadingResult,
         index: Int?
     ) {
-        val link = result.links[index!!]
+        val link = result.links.getOrNull(index ?: return) ?: return
         val headers = link.getAllHeaders()
         /** See https://kodi.wiki/view/HTTP */
         if (headers.isNotEmpty()) {

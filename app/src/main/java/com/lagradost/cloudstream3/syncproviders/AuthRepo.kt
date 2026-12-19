@@ -107,9 +107,12 @@ abstract class AuthRepo(open val api: AuthAPI) {
                 // INACTIVE account silently deselected the active
                 // one (id 0 matches no user, so the provider
                 // looked fully logged out).
-                val selectedId = synchronized(AccountManager.cachedAccountIds) {
-                    AccountManager.cachedAccountIds[idPrefix]
-                }
+                // Audit-24 #39: id+name as one snapshot.
+                val (selectedId, selectedName) =
+                    synchronized(AccountManager.cachedAccountIds) {
+                        AccountManager.cachedAccountIds[idPrefix] to
+                            AccountManager.cachedAccountNames[idPrefix]
+                    }
                 // Audit-15 #13: match the selection by
                 // (id, name) like the removal above — with
                 // hashCode-derived ids, logging out the
@@ -118,9 +121,6 @@ abstract class AuthRepo(open val api: AuthAPI) {
                 // Audit-22 #9: writers guard both maps with
                 // cachedAccountIds; reading names under their
                 // own monitor raced those writes.
-                val selectedName = synchronized(AccountManager.cachedAccountIds) {
-                    AccountManager.cachedAccountNames[idPrefix]
-                }
                 // Audit-16 #18: a missing cached name (legacy
                 // entries) falls back to id-only matching —
                 // otherwise logging out the SELECTED account

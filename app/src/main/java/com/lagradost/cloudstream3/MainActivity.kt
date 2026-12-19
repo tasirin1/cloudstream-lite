@@ -363,11 +363,18 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         // decoded; decoding again corrupted
                         // %-escapes in the real URL and a stray
                         // % threw out of the deep-link handler.
-                        val url = if (authority.startsWith("http")) {
+                        // Audit-24 #39: "httpevil" is not http;
+                        // URLDecoder also turns + into space,
+                        // so only decode %-escapes.
+                        val url = if (authority.startsWith("http://", true) ||
+                            authority.startsWith("https://", true)
+                        ) {
                             authority
                         } else {
                             try {
-                                URLDecoder.decode(authority, "UTF-8")
+                                URLDecoder.decode(
+                                    authority.replace("+", "%2B"), "UTF-8"
+                                )
                             } catch (_: Throwable) {
                                 authority
                             }
@@ -820,6 +827,20 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             if (clone != null) allProviders.remove(clone)
                         }
                         customSiteCloneKeys.retainAll(wantedKeys)
+                        // Audit-24 #39: prune keys whose clone
+                        // vanished (plugin unload) so it can be
+                        // recreated; one bad parent must not
+                        // abort the remaining clones.
+                        customSiteCloneKeys.retainAll(
+                            allProviders.map { provider ->
+                                cloneKey(
+                                    provider::class.simpleName,
+                                    provider.name,
+                                    provider.lang,
+                                    provider.mainUrl
+                                )
+                            }.toSet()
+                        )
                         customSites.forEach { custom ->
                             val key = cloneKey(
                                 custom.parentClassName,
@@ -830,16 +851,21 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             if (key in customSiteCloneKeys) return@forEach
                             allProviders.firstOrNull {
                                 it::class.simpleName == custom.parentClassName
-                            }?.let {
-                                allProviders.add(
-                                    it::class.createInstance().apply {
-                                        name = custom.name
-                                        lang = custom.lang
-                                        mainUrl = custom.url.trimEnd('/')
-                                        canBeOverridden = false
-                                    }
-                                )
-                                customSiteCloneKeys.add(key)
+                            }?.let { parent ->
+                                try {
+                                    allProviders.add(
+                                        parent::class.createInstance().apply {
+                                            name = custom.name
+                                            lang = custom.lang
+                                            mainUrl = custom.url.trimEnd('/')
+                                            canBeOverridden = false
+                                            sourcePlugin = parent.sourcePlugin
+                                        }
+                                    )
+                                    customSiteCloneKeys.add(key)
+                                } catch (e: Exception) {
+                                    logError(e)
+                                }
                             }
                         }
                         // it.hashCode() is not enough to make sure they are distinct
