@@ -11,7 +11,6 @@ import com.lagradost.cloudstream3.utils.newExtractorLink
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("eval((.|\\n)*?)</script>")
 private val hoistedRegex2 = Regex("sources:\\[\\{src:\"(.*?)\"")
 
 
@@ -26,7 +25,13 @@ open class Streamhub : ExtractorApi() {
 
     override suspend fun getUrl(url: String, referer: String?): List<ExtractorLink>? {
         val response = app.get(url).text
-        hoistedRegex1.find(response)?.groupValues?.get(1)?.let { jsEval ->
+        // Audit-23 #10: indexOf scan instead of
+        // eval((.|\n)*?)</script> — quadratic on a body full of
+        // "eval" with no closing script tag.
+        val evalAt = response.indexOf("eval")
+        val endAt = if (evalAt >= 0) response.indexOf("</script>", evalAt) else -1
+        if (evalAt >= 0 && endAt > evalAt) {
+            val jsEval = response.substring(evalAt + 4, endAt)
             JsUnpacker("eval$jsEval").unpack()?.let { unPacked ->
                 hoistedRegex2.find(unPacked)?.groupValues?.get(1)?.let { link ->
                     return listOf(

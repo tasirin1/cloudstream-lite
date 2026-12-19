@@ -12,7 +12,10 @@ import com.lagradost.cloudstream3.utils.newExtractorLink
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("download_video\\('(.*?)','(.*?)','(.*?)'\\)")
+// Audit-23 #10: bounded negated classes — the lazy-group
+// version backtracked cubically on a crafted onclick value.
+private val hoistedRegex1 =
+    Regex("download_video\\('([^']{0,512})','([^']{0,512})','([^']{0,512})'\\)")
 
 
 //class SBPlay1 : SBPlay() {
