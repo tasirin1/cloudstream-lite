@@ -1616,13 +1616,13 @@ class ResultViewModel2 : ViewModel() {
                     return
                 }
 
-                activity?.setKey("last_click_action", action.uniqueId())
                 if (action.oneSource) {
                     acquireSingleLink(
                         click.data,
                         action.sourceTypes,
                         action.name
                     ) { (result, index) ->
+                        activity?.setKey("last_click_action", action.uniqueId())
                         action.runActionSafe(
                             activity,
                             click.data,
@@ -1632,6 +1632,7 @@ class ResultViewModel2 : ViewModel() {
                     }
                 } else {
                     loadLinks(click.data, isVisible = true, action.sourceTypes) { links ->
+                        activity?.setKey("last_click_action", action.uniqueId())
                         action.runActionSafe(
                             activity,
                             click.data,

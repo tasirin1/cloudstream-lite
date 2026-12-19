@@ -245,6 +245,11 @@ object CommonActivity {
         AccountManager.initMainAPI()
         NewPipe.init(DownloaderTestImpl.getInstance())
 
+        // Audit-24 #32: only MainActivity owns the result
+        // launcher; other activities calling init() overwrote
+        // it with a launcher bound to themselves, losing
+        // external-player position results.
+        if (act is MainActivity) {
         MainActivity.activityResultLauncher =
             componentActivity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
                 // Audit-23 #41: consume the pending action keys
@@ -261,6 +266,7 @@ object CommonActivity {
                 }
                 removeKey("last_opened")
             }
+        }
 
         // Ask for notification permissions on Android 13
         // Not while biometric locked, the dialog cancels the biometric prompt

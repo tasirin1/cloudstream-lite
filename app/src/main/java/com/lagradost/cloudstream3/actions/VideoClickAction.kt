@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.core.app.ActivityOptionsCompat
 import com.lagradost.api.Log
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.removeKey
 import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.MainActivity
@@ -244,6 +246,18 @@ abstract class VideoClickAction {
     fun runActionSafe(context: Context?, video: ResultEpisode, result: LinkLoadingResult, index: Int?) = ioSafe {
         try {
             runAction(context, video, result, index)
+            // Audit-24 #32: actions that never launched a
+            // result intent leave last_click_action stale for
+            // the next unrelated result. OpenInAppAction is
+            // the only consumer; others clear it here. (Its
+            // own dataless-intent bail also clears below via
+            // the failure paths in OpenInAppAction callers.)
+            if (this !is OpenInAppAction &&
+                getKey<String>("last_click_action") == uniqueId()
+            ) {
+                removeKey("last_click_action")
+                removeKey("last_opened")
+            }
         }  catch (_ : NotImplementedError) {
             CommonActivity.showToast("runAction has not been implemented for ${name.asStringNull(context)}, please contact the extension developer of $sourcePlugin", Toast.LENGTH_LONG)
         } catch (error : ErrorLoadingException) {

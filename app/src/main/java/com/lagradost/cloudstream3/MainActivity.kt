@@ -803,14 +803,21 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             cloneKey(it.parentClassName, it.name, it.lang, it.url)
                         }.toSet()
                         // Remove clones of deleted custom sites.
-                        allProviders.removeAll { provider ->
-                            val key = cloneKey(
-                                provider::class.simpleName,
-                                provider.name,
-                                provider.lang,
-                                provider.mainUrl
-                            )
-                            key in customSiteCloneKeys && key !in wantedKeys
+                        // Audit-24 #32: remove ONE instance per
+                        // stale key — an original provider that
+                        // coincidentally matches the clone key
+                        // must survive.
+                        val staleKeys = customSiteCloneKeys - wantedKeys
+                        for (staleKey in staleKeys) {
+                            val clone = allProviders.firstOrNull { provider ->
+                                cloneKey(
+                                    provider::class.simpleName,
+                                    provider.name,
+                                    provider.lang,
+                                    provider.mainUrl
+                                ) == staleKey
+                            }
+                            if (clone != null) allProviders.remove(clone)
                         }
                         customSiteCloneKeys.retainAll(wantedKeys)
                         customSites.forEach { custom ->
@@ -1406,6 +1413,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
         } else {
             val builder: AlertDialog.Builder = AlertDialog.Builder(this)
+            // Audit-24 #32: Back/outside-touch dismissed this
+            // with no way back — plugins stayed unloaded and
+            // the dialog never returned. Ok is the only exit.
+            builder.setCancelable(false)
             builder.setTitle(R.string.safe_mode_title)
             builder.setMessage(R.string.safe_mode_description)
             builder.apply {
@@ -1427,7 +1438,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     recreate()
                 }
             }
-            builder.show().setDefaultFocus()
+            val dialog = builder.show()
+            dialog.setDefaultFocus()
+            // Crash info must not dismiss the safe-mode dialog.
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                val tbBuilder: AlertDialog.Builder = AlertDialog.Builder(context)
+                tbBuilder.setTitle(R.string.safe_mode_title)
+                tbBuilder.setMessage(lastError)
+                tbBuilder.show()
+            }
         }
 
 
