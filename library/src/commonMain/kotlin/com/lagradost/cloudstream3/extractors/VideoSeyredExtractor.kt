@@ -30,7 +30,7 @@ open class VideoSeyred : ExtractorApi() {
         // array — [0] threw a raw IndexOutOfBoundsException
         // instead of this extractor's clean error.
         val response = responseList.firstOrNull() ?: throw ErrorLoadingException("VideoSeyred")
-        for (track in response.tracks.orEmpty()) {
+        for (track in response.tracks.orEmpty().take(32)) {
             if (track.label != null && track.kind == "captions" && !track.file.isNullOrBlank()) {
                 subtitleCallback.invoke(
                     newSubtitleFile(
@@ -41,8 +41,11 @@ open class VideoSeyred : ExtractorApi() {
             }
         }
 
-        for (source in response.sources.orEmpty()) {
-            val file = source.file?.takeIf { it.isNotBlank() } ?: continue
+        for (source in response.sources.orEmpty().take(32)) {
+            val file = source.file?.takeIf {
+                it.isNotBlank() &&
+                    com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl(it)
+            } ?: continue
             callback.invoke(
                 newExtractorLink(
                     source = this.name,

@@ -32,11 +32,17 @@ open class Maxstream : ExtractorApi() {
             extractedUrl = unpacked?.let { hoistedRegex2.find(it) }?.groups?.get(1)?.value
             searchFrom = endAt + 1
         }
-        if (extractedUrl.isNullOrBlank()) return null
+        // Audit-24 #38: raw-page fallback + public guard.
+        if (extractedUrl.isNullOrBlank()) {
+            extractedUrl = hoistedRegex2.find(response)?.groups?.get(1)?.value
+        }
+        val streamUrl = extractedUrl?.takeIf {
+            com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl(it)
+        } ?: return null
 
         M3u8Helper.generateM3u8(
             name,
-            extractedUrl,
+            streamUrl,
             url,
             headers = mapOf("referer" to url)
         ).forEach { link ->

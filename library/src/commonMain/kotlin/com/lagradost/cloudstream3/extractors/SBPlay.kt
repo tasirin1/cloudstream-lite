@@ -8,6 +8,7 @@ import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.getPostForm
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.cloudstream3.utils.newExtractorLink
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
@@ -64,7 +65,7 @@ open class SBPlay : ExtractorApi() {
                                 postDocument.selectFirst("a.downloadbtn")?.attr("href")
                             if (downloadBtn.isNullOrEmpty()) {
                                 val hrefSpan2 = postDocument.selectFirst("span > a")?.attr("href")
-                                if (hrefSpan2?.startsWith("https://") == true) {
+                                if (hrefSpan2 != null && isPublicHttpUrl(hrefSpan2)) {
                                     links.add(
                                         newExtractorLink(
                                             this.name,
@@ -75,7 +76,7 @@ open class SBPlay : ExtractorApi() {
                                 } else {
                                     // no link found!!!
                                 }
-                            } else {
+                            } else if (isPublicHttpUrl(downloadBtn)) {
                                 links.add(
                                     newExtractorLink(
                                         this.name,
@@ -87,7 +88,7 @@ open class SBPlay : ExtractorApi() {
                         }
                     } else {
                         val link = hrefSpan.attr("href")
-                        links.add(
+                        if (isPublicHttpUrl(link)) links.add(
                             newExtractorLink(
                                 this.name,
                                 name,

@@ -36,6 +36,14 @@ private fun findKeyArrays(script: String, key: String): List<String> {
     while (results.size < 64) {
         val keyAt = script.indexOf(key, from)
         if (keyAt < 0) break
+        // Audit-24 #38: decoy key inside a longer identifier
+        // (mysources:) is not the key.
+        if (keyAt > 0 && (script[keyAt - 1].isLetterOrDigit() ||
+                script[keyAt - 1] == '_' || script[keyAt - 1] == '$')
+        ) {
+            from = keyAt + key.length
+            continue
+        }
         var i = keyAt + key.length
         // optional closing quote, whitespace, colon, whitespace
         if (i < script.length && script[i] == '"') i++
@@ -60,6 +68,9 @@ private fun findKeyArrays(script: String, key: String): List<String> {
             if (q != null) {
                 if (c == '\\') i++
                 else if (c == q) quote = null
+                // Audit-24 #38: a stray apostrophe must not
+                // swallow the rest of the script as a string.
+                else if (c == '\n') quote = null
             } else when (c) {
                 '"', '\'' -> quote = c
                 '[' -> depth++
@@ -115,11 +126,16 @@ object JwPlayerHelper {
         // Audit-23 #47: cap sources/tracks fetched per script.
         val sourceMatches = findKeyArrays(script, "sources").flatMap { array ->
             val match = array.addMarks("file", "label", "type")
-            tryParseJson<List<Source>>(match).orEmpty()
+            tryParseJson<List<Source>>(match).orEmpty().take(32)
         }
 
         var extractedLinks = sourceMatches.filter { !it.file.isNullOrBlank() }.take(32).flatMap { link ->
-            val cleanUrl = link.file!!.replace("\\/", "/")
+            // Audit-24 #38: resolve + public guard — blank,
+            // javascript:, data: and private-IP files were
+            // published (and fetched for m3u8) as-is.
+            val cleanUrl = resolvePublicHttpUrl(
+                link.file!!.replace("\\/", "/"), mainUrl
+            ) ?: return@flatMap emptyList()
             if (cleanUrl.contains(".m3u8") || cleanUrl.contains(".txt")) {
                 try {
                     M3u8Helper.generateM3u8(
@@ -143,7 +159,7 @@ object JwPlayerHelper {
                     newExtractorLink(
                         source = sourceName,
                         name = sourceName,
-                        url = fixUrl(cleanUrl, mainUrl),
+                        url = cleanUrl,
                     ) {
                         this.referer = url
                         this.headers = headers
@@ -171,13 +187,15 @@ object JwPlayerHelper {
          * ```
          */
         if (extractedLinks.isEmpty()) {
-            extractedLinks = m3u8Regex.findAll(script).distinctBy { it.groupValues[1] }.take(32).toList().map { match ->
-                val cleanUrl = match.groupValues[1].replace("\\/", "/")
+            extractedLinks = m3u8Regex.findAll(script).distinctBy { it.groupValues[1] }.take(32).toList().mapNotNull { match ->
+                val cleanUrl = resolvePublicHttpUrl(
+                    match.groupValues[1].replace("\\/", "/"), mainUrl
+                ) ?: return@mapNotNull null
                 val isM3u8 = cleanUrl.contains(".m3u8") || cleanUrl.contains(".txt")
                 newExtractorLink(
                     source = sourceName,
                     name = sourceName,
-                    url = fixUrl(cleanUrl, mainUrl),
+                    url = cleanUrl,
                     type = if (isM3u8) ExtractorLinkType.M3U8 else INFER_TYPE,
                 ) {
                     this.referer = url
@@ -188,16 +206,18 @@ object JwPlayerHelper {
 
         val tracksMatches = findKeyArrays(script, "tracks").take(32).flatMap { array ->
             val match = array.addMarks("file", "kind", "label")
-            tryParseJson<List<Track>>(match).orEmpty()
+            tryParseJson<List<Track>>(match).orEmpty().take(32)
         }
 
         val subtitleFiles = tracksMatches.filter {
             (it.kind.orEmpty().contains("caption") || it.kind.orEmpty()
                 .contains("subtitle")) && !it.file.isNullOrBlank() && it.label != null
-        }.map {
+        }.take(32).mapNotNull {
+            val subUrl = resolvePublicHttpUrl(it.file, mainUrl)
+                ?: return@mapNotNull null
             newSubtitleFile(
                 lang = it.label!!,
-                url = fixUrl(it.file!!, mainUrl),
+                url = subUrl,
             )
         }
 
@@ -219,9 +239,11 @@ object JwPlayerHelper {
 
     private fun fixUrl(url: String, mainUrl: String): String {
         return when {
-            url.startsWith("/") -> mainUrl + url
-            url.startsWith("http") -> url
-            else -> "$mainUrl/$url"
+            url.startsWith("//") -> "https:$url"
+            url.startsWith("/") -> mainUrl.trimEnd('/') + url
+            url.startsWith("http://", true) ||
+                url.startsWith("https://", true) -> url
+            else -> "${mainUrl.trimEnd('/')}/$url"
         }
     }
 

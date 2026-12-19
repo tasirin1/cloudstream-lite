@@ -144,12 +144,18 @@ open class Rabbitstream : ExtractorApi() {
         }
 
         decryptedSources?.tracks?.take(32)?.map { track ->
-            subtitleCallback.invoke(
-                newSubtitleFile(
-                    track?.label ?: return@map,
-                    track.file ?: return@map,
-                )
-            )
+            // Audit-24 #38: blank/private track files were
+            // published; one throwing callback killed the rest.
+            val label = track?.label?.takeIf { it.isNotBlank() } ?: return@map
+            val file = track.file?.takeIf {
+                it.isNotBlank() && isPublicHttpUrl(it)
+            } ?: return@map
+            try {
+                subtitleCallback.invoke(newSubtitleFile(label, file))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
         }
     }
 

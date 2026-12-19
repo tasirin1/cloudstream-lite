@@ -15,7 +15,9 @@ open class Blogger : ExtractorApi() {
     override suspend fun getUrl(url: String, referer: String?): List<ExtractorLink> {
         val sources = mutableListOf<ExtractorLink>()
         with(app.get(url).document) {
-            this.select("script").map { script ->
+            this.select("script").filter {
+                it.data().contains("\"streams\":[")
+            }.take(32).map { script ->
                 if (script.data().contains("\"streams\":[")) {
                     val parsed = extractBalancedCandidates(
                         script.data().substringAfter("\"streams\":"), '[', ']'
@@ -23,9 +25,12 @@ open class Blogger : ExtractorApi() {
                         tryParseJson<List<ResponseSource>>(it)
                     } ?: return@map
                     parsed.mapNotNull { source ->
-                        source.playUrl?.takeIf { it.isNotBlank() }
-                            ?.let { playUrl -> source to playUrl }
-                    }.map { (it, playUrl) ->
+                        source.playUrl?.takeIf {
+                            it.isNotBlank() &&
+                                com.lagradost.cloudstream3.extractors.helper
+                                    .isPublicHttpUrl(it)
+                        }?.let { playUrl -> source to playUrl }
+                    }.take(32).map { (it, playUrl) ->
                         sources.add(
                             newExtractorLink(
                                 name,
