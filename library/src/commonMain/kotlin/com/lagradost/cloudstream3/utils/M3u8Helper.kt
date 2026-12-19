@@ -499,9 +499,7 @@ object M3u8Helper2 {
                 // exact body length either way.
                 var expectedSize = rangeLength
                 if (response.code == 206 && rangeStart != null && rangeLength != null) {
-                    val cr = response.headers.entries
-                        .firstOrNull { it.key.equals("Content-Range", true) }
-                        ?.value?.trim()
+                    val cr = response.headers["Content-Range"]?.trim()
                     val m = cr?.let { CONTENT_RANGE_REGEX.matchEntire(it) }
                     if (cr != null && m == null)
                         throw ErrorLoadingException("$what bad Content-Range: $cr")
