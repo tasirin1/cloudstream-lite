@@ -547,6 +547,11 @@ object PluginManager {
         mode: AutoDownloadMode
     ) {
         assertNonRecursiveCallstack()
+        if (isSafeMode()) {
+            Log.w(TAG, "Skipping plugin download: safe mode")
+            loadedOnlinePlugins = true
+            return
+        }
 
         // Audit-14 #33: see above.
         val newDownloadPlugins =
@@ -874,6 +879,11 @@ object PluginManager {
      * @return True if successful, false if not
      * */
     internal suspend fun loadPlugin(context: Context, file: File, data: PluginData): Boolean {
+        // Audit-24 #41: last gate — every caller path.
+        if (isSafeMode()) {
+            Log.w(TAG, "Skipping plugin load: safe mode")
+            return false
+        }
         val fileName = file.nameWithoutExtension
         val filePath = file.absolutePath
         currentlyLoading = fileName

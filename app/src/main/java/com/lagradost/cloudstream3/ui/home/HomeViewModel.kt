@@ -601,12 +601,18 @@ class HomeViewModel : ViewModel() {
     }
 
     // only save the key if it is from UI, as we don't want internal functions changing the setting
+    @Volatile private var homeRequestIndex = 0
+
     fun loadAndCancel(
         preferredApiName: String?,
         forceReload: Boolean = true,
         fromUI: Boolean = false
-    ) =
-        ioSafe {
+    ): kotlinx.coroutines.Job {
+        // Audit-24 #41: capture order on the caller thread —
+        // a slow older request must not overwrite a newer pick.
+        val requestIndex = ++homeRequestIndex
+        return ioSafe {
+            if (requestIndex != homeRequestIndex) return@ioSafe
             //println("trying to load $preferredApiName")
             // Since plugins are loaded in stages this function can get called multiple times.
             // The issue with this is that the homepage may be fetched multiple times while the first request is loading
@@ -650,6 +656,7 @@ class HomeViewModel : ViewModel() {
                 if (fromUI) DataStoreHelper.currentHomePage = api.name
                 loadAndCancel(api)
             }
-            reloadAccount()
+            if (requestIndex == homeRequestIndex) reloadAccount()
         }
+    }
 }

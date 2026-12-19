@@ -90,6 +90,10 @@ class SearchViewModel : ViewModel() {
 
     fun reloadRepos() {
         repos = apis.withLock { apis.map { APIRepository(it) } }
+        // Audit-24 #41: results from unloaded providers must
+        // not post after the provider set changed.
+        currentSearchIndex++
+        onGoingSearch?.cancel()
     }
 
     fun searchAndCancel(

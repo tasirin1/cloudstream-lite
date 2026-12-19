@@ -140,8 +140,9 @@ class LibraryViewModel : ViewModel() {
         ) return
 
         val loadIndex = ++libraryLoadIndex
+        val repo = currentSyncApi
         ioSafe {
-            currentSyncApi?.let { repo ->
+            repo?.let { repo ->
                 if (loadIndex != libraryLoadIndex) return@let
                 _currentApiName.postValue(repo.name)
                 _pages.postValue(Resource.Loading())
@@ -174,10 +175,16 @@ class LibraryViewModel : ViewModel() {
                         desiredSortingMethod
                     )
                 ) {
-                    sort(desiredSortingMethod, null, pages)
+                    sort(
+                        desiredSortingMethod, null, pages,
+                        ++librarySortIndex, loadIndex
+                    )
                 } else {
                     // null query = no sorting
-                    sort(ListSorting.Query, null, pages)
+                    sort(
+                        ListSorting.Query, null, pages,
+                        ++librarySortIndex, loadIndex
+                    )
                 }
             }
         }

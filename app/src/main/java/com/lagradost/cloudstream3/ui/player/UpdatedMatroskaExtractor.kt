@@ -2581,8 +2581,12 @@ class UpdatedMatroskaExtractor private constructor(
                     // check — OutOfMemoryError is not caught by
                     // the ArrayIndexOutOfBounds handler. Neither
                     // section can legitimately exceed the input.
-                    if (vorbisInfoLength > codecPrivate.size ||
-                        vorbisSkipLength > codecPrivate.size
+                    // Audit-24 #41: sum against the REMAINING
+                    // bytes — each alone fitting still let
+                    // arraycopy run past the end.
+                    if (vorbisInfoLength > codecPrivate.size - offset ||
+                        vorbisSkipLength >
+                        codecPrivate.size - offset - vorbisInfoLength
                     ) {
                         throw ParserException.createForMalformedContainer(
                             "Error parsing vorbis codec private",  /* cause= */null
