@@ -85,7 +85,7 @@ class SearchViewModel : ViewModel() {
     private fun expandableSearchesSnapshot(): Map<String, ExpandableSearchList> =
         synchronized(expandableSearches) { LinkedHashMap(expandableSearches) }
 
-    private var currentSearchIndex = 0
+    @Volatile private var currentSearchIndex = 0
     private var onGoingSearch: Job? = null
 
     fun reloadRepos() {
@@ -103,11 +103,16 @@ class SearchViewModel : ViewModel() {
         onGoingSearch = search(query, providersActive, ignoreSettings, isQuickSearch)
     }
 
-    fun updateHistory() = ioSafe {
-        val items = getKeys("$currentAccount/$SEARCH_HISTORY_KEY")?.mapNotNull {
-            getKey<SearchHistoryItem>(it)
-        }?.sortedByDescending { it.searchedAt } ?: emptyList()
-        _currentHistory.postValue(items)
+    @Volatile private var historyIndex = 0
+
+    fun updateHistory(): kotlinx.coroutines.Job {
+        val index = ++historyIndex
+        return ioSafe {
+            val items = getKeys("$currentAccount/$SEARCH_HISTORY_KEY")?.mapNotNull {
+                getKey<SearchHistoryItem>(it)
+            }?.sortedByDescending { it.searchedAt } ?: emptyList()
+            if (index == historyIndex) _currentHistory.postValue(items)
+        }
     }
 
     // Audit-6 #32: see the write site in search().

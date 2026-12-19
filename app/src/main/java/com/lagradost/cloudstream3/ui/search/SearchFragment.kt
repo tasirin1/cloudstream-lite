@@ -459,10 +459,15 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         // means "search ALL providers" — the
                         // exact opposite of the user's action.
                         // Keep the previous selection instead.
+                        // Audit-24 #34: stale provider names in
+                        // the previous selection are invisible in
+                        // the dialog; persisting them back made
+                        // uncheck-all search everything.
+                        val previousValid = previousSelectedApis intersect allNames
                         val effectiveSelected =
                             if (currentSelectedApis.isEmpty()) {
-                                if (previousSelectedApis.isEmpty()) allNames
-                                else previousSelectedApis
+                                if (previousValid.isEmpty()) allNames
+                                else previousValid
                             } else currentSelectedApis
                         val persisted =
                             if (effectiveSelected == allNames) mutableSetOf()
@@ -472,7 +477,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
                         // run search when dialog is close
                         val previousExpanded =
-                            if (previousSelectedApis.isEmpty()) allNames else previousSelectedApis
+                            if (previousValid.isEmpty()) allNames else previousValid
                         if (effectiveSelected != previousExpanded || previousSelectedSearchTypes != selectedSearchTypes.toSet()) {
                             search(binding.mainSearch.query.toString())
                         }

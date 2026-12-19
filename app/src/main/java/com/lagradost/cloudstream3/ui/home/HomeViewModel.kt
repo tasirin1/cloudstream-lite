@@ -266,7 +266,7 @@ class HomeViewModel : ViewModel() {
     // page counter. expandAndReturn captures this and drops
     // stale results (same pattern as SearchViewModel, Audit-8
     // #6).
-    private var homeLoadIndex = 0
+    @Volatile private var homeLoadIndex = 0
 
     // Audit-6 #12: synchronized so the claim in expandAndReturn
     // (Set.add returning false when already present) is atomic.
@@ -331,7 +331,9 @@ class HomeViewModel : ViewModel() {
                     current.hasNext = false
                 }
             }
-            _page.postValue(Resource.Success(expandableSnapshot()))
+            if (loadIndex == homeLoadIndex) {
+                _page.postValue(Resource.Success(expandableSnapshot()))
+            }
         }
 
         return expandable[name]
@@ -391,9 +393,12 @@ class HomeViewModel : ViewModel() {
         // being cancelled, so rapid "load more" calls ran several
         // expanders concurrently over the shared preview lists.
         addJob?.cancel()
+        val loadIndex = homeLoadIndex
         addJob = ioSafe {
             updatePreviewResponses(previewResponses, previewResponsesAdded, currentShuffledList, 1)
-            _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
+            if (loadIndex == homeLoadIndex) {
+                _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
+            }
         }
     }
 

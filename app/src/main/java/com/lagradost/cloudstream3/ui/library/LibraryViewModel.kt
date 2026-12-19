@@ -103,7 +103,7 @@ class LibraryViewModel : ViewModel() {
     // rapid sorts could finish out of order, and the stale
     // one persisted its method and mutated page order before
     // the reload-generation check ever ran.
-    private var librarySortIndex = 0
+    @Volatile private var librarySortIndex = 0
 
     private fun sort(
         method: ListSorting,
@@ -114,16 +114,16 @@ class LibraryViewModel : ViewModel() {
     ) {
         if (generation != null && generation != librarySortIndex) return
         if (reloadGeneration != null && reloadGeneration != libraryLoadIndex) return
-        currentSortingMethod = method
-        DataStoreHelper.librarySortingMode = method.ordinal
-
         items.forEach { page ->
             page.sort(method, query)
         }
         // Audit-11 #8: a newer reload started while sorting —
         // these pages are stale, do not post them.
+        // Audit-24 #34: recheck BEFORE persisting the method.
         if (reloadGeneration != null && reloadGeneration != libraryLoadIndex) return
         if (generation != null && generation != librarySortIndex) return
+        currentSortingMethod = method
+        DataStoreHelper.librarySortingMode = method.ordinal
         _pages.postValue(Resource.Success(items))
     }
 
@@ -131,7 +131,7 @@ class LibraryViewModel : ViewModel() {
     // tracking or staleness guard at all, so switching sync API
     // mid-fetch let the slower, older fetch finish last and
     // overwrite the new API's library (and sorting methods).
-    private var libraryLoadIndex = 0
+    @Volatile private var libraryLoadIndex = 0
 
     fun reloadPages(forceReload: Boolean) {
         // Only skip loading if its not forced and pages is not empty
@@ -142,6 +142,7 @@ class LibraryViewModel : ViewModel() {
         val loadIndex = ++libraryLoadIndex
         ioSafe {
             currentSyncApi?.let { repo ->
+                if (loadIndex != libraryLoadIndex) return@let
                 _currentApiName.postValue(repo.name)
                 _pages.postValue(Resource.Loading())
                 val libraryResource = repo.library()
