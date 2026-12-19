@@ -229,15 +229,39 @@ actual class WebViewResolver actual constructor(
                                     request
                                 )
 
-                                useOkhttp && request.method == "GET" -> app.get(
-                                    webViewUrl,
-                                    headers = request.requestHeaders
-                                ).okhttpResponse.toWebResourceResponse()
-
-                                useOkhttp && request.method == "POST" -> app.post(
-                                    webViewUrl,
-                                    headers = request.requestHeaders
-                                ).okhttpResponse.toWebResourceResponse()
+                                // Audit-23 #39: only GET goes
+                                // through OkHttp. WebResourceRequest
+                                // does not expose the POST body, so
+                                // replaying a POST sent an EMPTY
+                                // body — login/captcha/token posts
+                                // failed mysteriously. POST falls
+                                // through to the WebView itself.
+                                // Cookies are synced both ways:
+                                // WebView's jar into the request,
+                                // Set-Cookie back into the jar
+                                // (intercepted responses do not
+                                // update it by themselves).
+                                useOkhttp && request.method == "GET" -> {
+                                    val cookieManager = CookieManager.getInstance()
+                                    val requestHeaders = request.requestHeaders.toMutableMap()
+                                    if (requestHeaders.keys.none {
+                                            it.equals("Cookie", ignoreCase = true)
+                                        }
+                                    ) {
+                                        cookieManager.getCookie(webViewUrl)?.let {
+                                            requestHeaders["Cookie"] = it
+                                        }
+                                    }
+                                    val response = app.get(
+                                        webViewUrl,
+                                        headers = requestHeaders
+                                    ).okhttpResponse
+                                    response.headers("Set-Cookie").forEach {
+                                        cookieManager.setCookie(webViewUrl, it)
+                                    }
+                                    cookieManager.flush()
+                                    response.toWebResourceResponse()
+                                }
 
                                 else -> super.shouldInterceptRequest(
                                     view,
@@ -334,12 +358,26 @@ fun Response.toWebResourceResponse(): WebResourceResponse {
     val contentTypeValue = this.header("Content-Type")
     // 1. contentType. 2. charset
     val typeRegex = Regex("""(.*);(?:.*charset=(.*)(?:|;)|)""")
-    return if (contentTypeValue != null) {
-        val found = typeRegex.find(contentTypeValue)
-        val contentType = found?.groupValues?.getOrNull(1)?.ifBlank { null } ?: contentTypeValue
-        val charset = found?.groupValues?.getOrNull(2)?.ifBlank { null }
-        WebResourceResponse(contentType, charset, this.body.byteStream())
-    } else {
-        WebResourceResponse("application/octet-stream", null, this.body.byteStream())
+    val found = contentTypeValue?.let { typeRegex.find(it) }
+    val contentType = found?.groupValues?.getOrNull(1)?.ifBlank { null }
+        ?: contentTypeValue ?: "application/octet-stream"
+    val charset = found?.groupValues?.getOrNull(2)?.ifBlank { null }
+    // Audit-23 #39: preserve status and headers. Every
+    // intercepted response used to look like a bare 200 with
+    // no headers, so pages could not see 403/404/redirect
+    // semantics or cache/CORS headers. Content-Encoding and
+    // Content-Length are dropped: OkHttp may have already
+    // decompressed the body, so both can lie.
+    val headers = this.headers.toMap().filterKeys {
+        !it.equals("Content-Encoding", ignoreCase = true) &&
+            !it.equals("Content-Length", ignoreCase = true)
     }
+    return WebResourceResponse(
+        contentType,
+        charset,
+        this.code,
+        this.message.ifBlank { if (this.code in 200..299) "OK" else "Error" },
+        headers,
+        this.body.byteStream()
+    )
 }
