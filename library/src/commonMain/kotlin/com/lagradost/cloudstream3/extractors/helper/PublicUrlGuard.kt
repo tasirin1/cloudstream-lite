@@ -157,3 +157,36 @@ private fun isPublicIpv4(host: String): Boolean {
         else -> true
     }
 }
+
+// Audit-24 #6: the guard above only vetted the FIRST url;
+// app.get then followed redirects anywhere, including into
+// the LAN. getPublic follows redirects manually (max 5),
+// re-checking every hop, and returns null when a hop leaves
+// the public internet.
+internal suspend fun getPublic(
+    url: String,
+    headers: Map<String, String> = emptyMap(),
+    referer: String? = null,
+): com.lagradost.nicehttp.NiceResponse? {
+    var current = url
+    repeat(6) {
+        if (!isPublicHttpUrl(current)) return null
+        val response = com.lagradost.cloudstream3.app.get(
+            current,
+            headers = headers,
+            referer = referer,
+            allowRedirects = false,
+        )
+        if (response.code !in 300..399) return response
+        val location = response.headers["Location"] ?: return response
+        current = when {
+            location.startsWith("http://") || location.startsWith("https://") -> location
+            location.startsWith("//") -> "https:$location"
+            location.startsWith("/") ->
+                current.substringBefore("/", current) + "//" +
+                    current.substringAfter("//").substringBefore("/") + location
+            else -> current.substringBeforeLast("/") + "/" + location
+        }
+    }
+    return null
+}

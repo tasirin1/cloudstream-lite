@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
+import com.lagradost.cloudstream3.extractors.helper.getPublic
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.SubtitleFile
@@ -90,7 +91,7 @@ open class FilemoonV2 : ExtractorApi() {
         }
         if (!isPublicHttpUrl(resolvedIframeUrl)) return
         val iframeHeaders = defaultHeaders + ("Accept-Language" to "en-US,en;q=0.5")
-        val iframeResponse = app.get(resolvedIframeUrl, headers = iframeHeaders)
+        val iframeResponse = getPublic(resolvedIframeUrl, headers = iframeHeaders) ?: return
 
         val iframeScriptData = iframeResponse.document
             .selectFirst("script:containsData(function(p,a,c,k,e,d))")

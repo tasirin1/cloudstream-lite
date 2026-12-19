@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
+import com.lagradost.cloudstream3.extractors.helper.getPublic
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.SubtitleFile
@@ -33,7 +34,7 @@ open class Acefile : ExtractorApi() {
             ?.replace("\"+service+\"", service ?: return)
 
         if (!isPublicHttpUrl(serverUrl)) return
-        val video = app.get(serverUrl ?: return, referer = "$mainUrl/").parsedSafe<Source>()?.data
+        val video = getPublic(serverUrl ?: return, referer = "$mainUrl/")?.parsedSafe<Source>()?.data
 
         callback.invoke(
             newExtractorLink(

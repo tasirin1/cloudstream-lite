@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
+import com.lagradost.cloudstream3.extractors.helper.getPublic
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.app
@@ -84,14 +85,14 @@ open class Filesim : ExtractorApi() {
                 else -> base.substringBeforeLast("/") + "/" + iframeSrc
             }
             pageResponse = if (!isPublicHttpUrl(iframeUrl)) pageResponse else try {
-                app.get(
+                getPublic(
                     iframeUrl,
                     headers = mapOf(
                         "Accept-Language" to "en-US,en;q=0.5",
                         "Sec-Fetch-Dest" to "iframe"
                     ),
                     referer = pageResponse.url
-                )
+                ) ?: pageResponse
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Throwable) {
