@@ -248,25 +248,63 @@ actual class WebViewResolver actual constructor(
                                 // (intercepted responses do not
                                 // update it by themselves).
                                 useOkhttp && request.method == "GET" -> {
+                                    // Audit-24 #9: follow redirects
+                                    // manually. The manual Cookie
+                                    // header rode OkHttp redirects
+                                    // to other hosts (leak A->B),
+                                    // and Set-Cookie was stored
+                                    // under the START url instead
+                                    // of the final one, while
+                                    // intermediate Set-Cookie
+                                    // headers were lost entirely.
                                     val cookieManager = CookieManager.getInstance()
-                                    val requestHeaders = request.requestHeaders.toMutableMap()
-                                    if (requestHeaders.keys.none {
+                                    var currentUrl = webViewUrl
+                                    var response: okhttp3.Response? = null
+                                    var hops = 0
+                                    while (true) {
+                                        val requestHeaders =
+                                            request.requestHeaders.toMutableMap()
+                                        requestHeaders.keys.removeAll {
                                             it.equals("Cookie", ignoreCase = true)
                                         }
-                                    ) {
-                                        cookieManager.getCookie(webViewUrl)?.let {
+                                        cookieManager.getCookie(currentUrl)?.let {
                                             requestHeaders["Cookie"] = it
                                         }
-                                    }
-                                    val response = app.get(
-                                        webViewUrl,
-                                        headers = requestHeaders
-                                    ).okhttpResponse
-                                    response.headers("Set-Cookie").forEach {
-                                        cookieManager.setCookie(webViewUrl, it)
+                                        val hop = app.get(
+                                            currentUrl,
+                                            headers = requestHeaders,
+                                            allowRedirects = false,
+                                        ).okhttpResponse
+                                        hop.headers("Set-Cookie").forEach {
+                                            cookieManager.setCookie(currentUrl, it)
+                                        }
+                                        val location = hop.header("Location")
+                                        if (hop.code in 300..399 &&
+                                            location != null && hops < 5
+                                        ) {
+                                            hop.close()
+                                            currentUrl = when {
+                                                location.startsWith("http://") ||
+                                                    location.startsWith("https://") ->
+                                                    location
+                                                location.startsWith("//") ->
+                                                    "https:$location"
+                                                location.startsWith("/") ->
+                                                    currentUrl.substringBefore("/", currentUrl) +
+                                                        "//" + currentUrl.substringAfter("//")
+                                                            .substringBefore("/") + location
+                                                else ->
+                                                    currentUrl.substringBeforeLast("/") +
+                                                        "/" + location
+                                            }
+                                            hops++
+                                        } else {
+                                            response = hop
+                                            break
+                                        }
                                     }
                                     cookieManager.flush()
-                                    response.toWebResourceResponse()
+                                    response!!.toWebResourceResponse()
                                 }
 
                                 else -> super.shouldInterceptRequest(
