@@ -1468,7 +1468,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             dialog.setDefaultFocus()
             // Crash info must not dismiss the safe-mode dialog.
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
-                val tbBuilder: AlertDialog.Builder = AlertDialog.Builder(context)
+                val tbBuilder: AlertDialog.Builder = AlertDialog.Builder(this@MainActivity)
                 tbBuilder.setTitle(R.string.safe_mode_title)
                 tbBuilder.setMessage(lastError)
                 tbBuilder.show()
