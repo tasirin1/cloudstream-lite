@@ -935,6 +935,12 @@ object VideoDownloadManager {
     }
 
 
+    // Audit-23 #14: mid-chunk network failure with progress.
+    private class ChunkReadException(
+        val reachedByte: Long,
+        cause: Throwable
+    ) : Exception(cause)
+
     data class LazyStreamDownloadData(
         private val url: String,
         private val headers: Map<String, String>,
@@ -1060,6 +1066,10 @@ object VideoDownloadManager {
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
+                // Audit-23 #14: a read failure is not EOF.
+                if (currentByte < stopAt) {
+                    throw ChunkReadException(currentByte, t)
+                }
                 logError(t)
             } finally {
                 requestStream.closeQuietly()
@@ -1094,6 +1104,13 @@ object VideoDownloadManager {
                     return false
                 } catch (_: CancellationException) {
                     return false
+                } catch (e: ChunkReadException) {
+                    // Audit-23 #14: resume the retry from where
+                    // the connection dropped, not the chunk
+                    // start (re-delivered bytes would double
+                    // count and strand in pendingData).
+                    if (e.reachedByte > start) start = e.reachedByte
+                    continue
                 } catch (_: Throwable) {
                     continue
                 }
