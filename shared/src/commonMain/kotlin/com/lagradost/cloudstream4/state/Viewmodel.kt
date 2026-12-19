@@ -177,8 +177,9 @@ data class MultiActiveQuery<T>(
         // viewModelScope.launch caller has a different Job, each
         // new query cancelled all the others.
         val callerJob = currentCoroutineContext()[Job]
+        val supervisor = SupervisorJob(callerJob)
         val currentScope =
-            CoroutineScope(currentCoroutineContext() + SupervisorJob(callerJob))
+            CoroutineScope(currentCoroutineContext() + supervisor)
         var self: Job? = null
         val obj: suspend CoroutineScope.() -> Unit = {
             try {
@@ -198,6 +199,9 @@ data class MultiActiveQuery<T>(
                         }
                     }
                 }
+                // Audit-24 #29: an uncompleted supervisor stays
+                // a child of the caller's job forever.
+                supervisor.complete()
             }
         }
 
