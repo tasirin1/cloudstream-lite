@@ -38,21 +38,25 @@ object ImageLoader {
     private const val TAG = "CoilImgLoader"
     internal fun buildImageLoader(context: PlatformContext): ImageLoader {
         val isBrokenHardware = hasPotentialBrokenHardware()
+        // Perf #2: poster cache/decode budget sized for weak
+        // STBs. Coil already decodes to the target view size;
+        // the heavy parts were the 512 MB disk cache, 10% heap
+        // memory cache and the crossfade animation per poster.
         return ImageLoader.Builder(context)
-            .crossfade(200)
+            .crossfade(100)
             .allowHardware(SDK_INT >= 28 && !isBrokenHardware)
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
             .memoryCache {
-                MemoryCache.Builder().maxSizePercent(context, 0.1)//10 % of heap for mem-cache
+                MemoryCache.Builder().maxSizePercent(context, 0.08) // 8% of heap (Perf #2)
                     .strongReferencesEnabled(false)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("cs3_image_cache").toOkioPath())
-                    .maxSizeBytes(512L * 1024 * 1024) // 512 MB
-                    .maxSizePercent(0.04) // max 4% of storage for disk caching
+                    .maxSizeBytes(128L * 1024 * 1024) // 128 MB (Perf #2)
+                    .maxSizePercent(0.02) // max 2% of storage for disk caching
                     .build()
             }
             /** Pass interceptors with care, unnecessary passing tokens to servers
