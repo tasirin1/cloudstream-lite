@@ -1737,6 +1737,15 @@ class UpdatedMatroskaExtractor private constructor(
             // cues position was not a Cues element, parsing it
             // must not arm this seek again.
             if (attemptedCuesSeek) {
+                // Audit-23 #3: refusing the retry is not enough —
+                // no SeekMap was ever sent, so prepare hung until
+                // the real Cues or EOF while every Cluster
+                // re-armed this path. Give up on seeking the
+                // same way the no-cues branch does.
+                if (!sentSeekMap) {
+                    extractorOutput!!.seekMap(SeekMap.Unseekable(durationUs))
+                    sentSeekMap = true
+                }
                 return false
             }
             attemptedCuesSeek = true
