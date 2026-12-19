@@ -630,6 +630,12 @@ class ResultViewModel2 : ViewModel() {
                 val episodes =
                     allEpisodes[index] ?: return@mapNotNull null // this should never happened
 
+                // Audit-24 #10: empty list must return before
+                // minOf/maxOf in the fast case (crash).
+                if (episodes.isEmpty()) {
+                    return@mapNotNull null
+                }
+
                 // fast case
                 val EPISODE_RANGE_OVERLOAD = EPISODE_RANGE_SIZE + 10
                 if (episodes.size <= EPISODE_RANGE_OVERLOAD) {
@@ -640,10 +646,6 @@ class ResultViewModel2 : ViewModel() {
                             episodes.minOf { it.episode },
                             episodes.maxOf { it.episode })
                     )
-                }
-
-                if (episodes.isEmpty()) {
-                    return@mapNotNull null
                 }
 
                 val list = mutableListOf<EpisodeRange>()
