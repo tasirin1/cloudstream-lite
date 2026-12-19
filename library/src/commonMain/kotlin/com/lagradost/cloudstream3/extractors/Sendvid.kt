@@ -1,6 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
-import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
+import com.lagradost.cloudstream3.extractors.helper.resolvePublicHttpUrl
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.*
 import com.lagradost.cloudstream3.app
@@ -17,8 +17,10 @@ open class Sendvid : ExtractorApi() {
         callback: (ExtractorLink) -> Unit
     ) {
         val doc = app.get(url).document
-        val urlString = doc.select("head meta[property=og:video:secure_url]").attr("content")
-        if (urlString.contains("m3u8") && isPublicHttpUrl(urlString))  {
+        val urlString = resolvePublicHttpUrl(
+            doc.select("head meta[property=og:video:secure_url]").attr("content"), url
+        )
+        if (urlString != null && urlString.contains("m3u8"))  {
             generateM3u8(
                 name,
                 urlString,

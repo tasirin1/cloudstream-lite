@@ -1,6 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
-import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
+import com.lagradost.cloudstream3.extractors.helper.resolvePublicHttpUrl
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.app
@@ -38,8 +38,9 @@ open class StreamSilk : ExtractorApi() {
             } catch (_: Throwable) {
                 null
             } ?: continue
-            val link = srcRegex.find(script)?.groupValues?.get(1)?.trim()
-                ?.takeIf { it.isNotBlank() && isPublicHttpUrl(it) } ?: continue
+            val link = resolvePublicHttpUrl(
+                srcRegex.find(script)?.groupValues?.get(1), mainUrl
+            ) ?: continue
             val headers = mapOf(
                 "Origin" to mainUrl,
                 "Referer" to "$mainUrl/",

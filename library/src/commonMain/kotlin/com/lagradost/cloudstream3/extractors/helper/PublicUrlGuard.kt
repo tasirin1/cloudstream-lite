@@ -158,6 +158,24 @@ private fun isPublicIpv4(host: String): Boolean {
     }
 }
 
+// Audit-24 #22: relative/protocol-relative second-order
+// URLs were dropped by the guard instead of resolved
+// against the page they came from. Resolve, then vet.
+internal fun resolvePublicHttpUrl(candidate: String?, base: String): String? {
+    val raw = candidate?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    val resolved = when {
+        raw.startsWith("http://", ignoreCase = true) ||
+            raw.startsWith("https://", ignoreCase = true) -> raw
+        raw.startsWith("//") -> "https:$raw"
+        raw.startsWith("/") ->
+            base.substringBefore("/", base) + "//" +
+                base.substringAfter("//").substringBefore("/") + raw
+        raw.contains("://") -> return null
+        else -> base.substringBeforeLast("/") + "/" + raw
+    }
+    return resolved.takeIf { isPublicHttpUrl(it) }
+}
+
 // Audit-24 #6: the guard above only vetted the FIRST url;
 // app.get then followed redirects anywhere, including into
 // the LAN. getPublic follows redirects manually (max 5),

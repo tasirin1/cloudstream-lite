@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.extractors
 
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
+import com.lagradost.cloudstream3.extractors.helper.resolvePublicHttpUrl
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.amap
@@ -65,8 +66,9 @@ class HubCloud : ExtractorApi() {
         val quality = getQualityFromPLabel(header, Qualities.P2160.value)
 
         document.select("div.card-body h2 a.btn")
-            .filter { isPublicHttpUrl(it.attr("href")) }.take(64).amap { element ->
-            val link = element.attr("href")
+            .filter { resolvePublicHttpUrl(it.attr("href"), href) != null }
+            .take(64).amap { element ->
+            val link = resolvePublicHttpUrl(element.attr("href"), href) ?: return@amap
             // Audit-10 #20: attr() returns "" when a server
             // button has no href (offline/removed slot) — all
             // branches below published it unchecked, producing
@@ -110,8 +112,10 @@ class HubCloud : ExtractorApi() {
                     } catch (_: Throwable) {
                         return@amap
                     }
-                    val dlink = buzzResp.headers["hx-redirect"].orEmpty()
-                    if (dlink.isNotBlank() && isPublicHttpUrl(dlink)) {
+                    val dlink = resolvePublicHttpUrl(
+                        buzzResp.headers["hx-redirect"], link
+                    )
+                    if (dlink != null) {
                         callback.invoke(
                             newExtractorLink(
                                 "$referer [BuzzServer]",
