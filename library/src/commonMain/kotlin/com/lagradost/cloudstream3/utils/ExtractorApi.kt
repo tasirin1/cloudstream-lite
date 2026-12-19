@@ -902,9 +902,19 @@ fun getQualityFromPLabel(str: String?, default: Int = Qualities.Unknown.value): 
         ?: default
 }
 
-private val packedRegex = Regex("""eval\(function\(p,a,c,k,e,.{0,500000}\)\)""")
+private val packedStartRegex = Regex("""eval\(function\(p,a,c,k,e,""")
 fun getPacked(string: String): String? {
-    return packedRegex.find(string)?.value
+    // Audit-24 #14: the old bounded regex rejected packed
+    // scripts over 500 KB outright and greedily ran to the
+    // last "))" on the page. Slice from the marker to the
+    // symtab split terminator instead — linear scan, no cap.
+    val start = packedStartRegex.find(string)?.range?.first ?: return null
+    val splitMarker = ".split('|')"
+    val splitAt = string.indexOf(splitMarker, start)
+    if (splitAt < 0) return string.substring(start)
+    var end = splitAt + splitMarker.length
+    if (string.startsWith("))", end)) end += 2
+    return string.substring(start, end)
 }
 
 fun getAndUnpack(string: String): String {
