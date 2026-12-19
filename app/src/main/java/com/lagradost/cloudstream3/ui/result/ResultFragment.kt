@@ -131,6 +131,10 @@ fun buildResultEpisode(
 
 /** 0f-1f */
 fun ResultEpisode.getWatchProgress(): Float {
+    // Audit-24 #2: duration 0 (never watched) made 0/0 = NaN,
+    // and every NaN comparison is false, so next-unwatched and
+    // autostart skipped fresh episodes entirely.
+    if (duration <= 0) return 0f
     return (getDisplayPosition() / 1000).toFloat() / (duration / 1000).toFloat()
 }
 
