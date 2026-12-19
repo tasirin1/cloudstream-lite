@@ -34,6 +34,8 @@ data class ExtractorUri(
 data class BasicLink(
     val url: String,
     val name: String? = null,
+    // Audit-23 #64: forced HLS from the stream dialog switch.
+    val isM3u8: Boolean = false,
 )
 
 class LinkGenerator(
@@ -51,7 +53,7 @@ class LinkGenerator(
         isCasting: Boolean
     ): Boolean {
         links.amap { link ->
-            if (!extract || !loadExtractor(link.url, refererUrl, {
+            if (!extract || link.isM3u8 || !loadExtractor(link.url, refererUrl, {
                     subtitleCallback(PlayerSubtitleHelper.getSubtitleData(it))
                 }) {
                     callback(it to null)
@@ -63,7 +65,11 @@ class LinkGenerator(
                         "",
                         link.name ?: link.url,
                         unshortenLinkSafe(link.url), // unshorten because it might be a raw link
-                        type = INFER_TYPE,
+                        type = if (link.isM3u8) {
+                            ExtractorLinkType.M3U8
+                        } else {
+                            INFER_TYPE
+                        },
                     ) {
                         this.referer = refererUrl ?: ""
                         this.quality = Qualities.Unknown.value

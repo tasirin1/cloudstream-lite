@@ -325,7 +325,9 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
         var preventAutoSwitching = false
         binding.hlsSwitch.setOnClickListener { preventAutoSwitching = true }
 
-        binding.streamReferer.doOnTextChanged { text, _, _, _ ->
+        // Audit-23 #64: auto-detect watched the REFERER field
+        // and the switch value was never read at all.
+        binding.streamUrl.doOnTextChanged { text, _, _, _ ->
             if (!preventAutoSwitching) activateSwitchOnHls(text?.toString(), binding)
         }
 
@@ -347,7 +349,12 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                     R.id.global_to_navigation_player,
                     GeneratorPlayer.newInstance(
                         LinkGenerator(
-                            listOf(BasicLink(url)),
+                            listOf(
+                                BasicLink(
+                                    url,
+                                    isM3u8 = binding.hlsSwitch.isChecked
+                                )
+                            ),
                             extract = true,
                             refererUrl = referer,
                             id = url.hashCode()
