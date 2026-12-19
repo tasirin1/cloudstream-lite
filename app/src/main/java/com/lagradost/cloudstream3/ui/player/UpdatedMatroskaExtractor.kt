@@ -2553,6 +2553,19 @@ class UpdatedMatroskaExtractor private constructor(
                     }
                     vorbisSkipLength += codecPrivate[offset++].toInt() and 0xFF
 
+                    // Audit-23 #2: the declared lengths are 255 per
+                    // 0xFF byte, so a few MB of 0xFF declared a
+                    // ~1 GB ByteArray below before any bounds
+                    // check — OutOfMemoryError is not caught by
+                    // the ArrayIndexOutOfBounds handler. Neither
+                    // section can legitimately exceed the input.
+                    if (vorbisInfoLength > codecPrivate.size ||
+                        vorbisSkipLength > codecPrivate.size
+                    ) {
+                        throw ParserException.createForMalformedContainer(
+                            "Error parsing vorbis codec private",  /* cause= */null
+                        )
+                    }
                     if (codecPrivate[offset].toInt() != 0x01) {
                         throw ParserException.createForMalformedContainer(
                             "Error parsing vorbis codec private",  /* cause= */null
