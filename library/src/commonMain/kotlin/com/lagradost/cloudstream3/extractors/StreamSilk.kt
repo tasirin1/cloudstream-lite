@@ -23,23 +23,41 @@ open class StreamSilk : ExtractorApi() {
         callback: (ExtractorLink) -> Unit
     ) {
         val response = app.get(url, headers = mapOf("Accept" to "*/*"))
-        response.document.select("script").firstOrNull {
-            it.html().contains("h,u,n,t,e,r")
-        }?.html()?.let { hunted ->
-            JsHunter(hunted).dehunt()?.let { script ->
-                srcRegex.find(script)?.groupValues?.get(1)?.trim()?.let { link ->
-                    val headers = mapOf(
-                        "Origin" to mainUrl,
-                        "Referer" to "$mainUrl/",
-                        "User-Agent" to USER_AGENT,
-                    )
-                    M3u8Helper.generateM3u8(
-                        name,
-                        link,
-                        "$mainUrl/",
-                        headers = headers
-                    ).forEach(callback)
-                }
+        // Audit-23 #45: the first script containing the marker
+        // may be a decoy/analytics block; try each candidate
+        // until one yields a link.
+        for (scriptElement in response.document.select("script")) {
+            val hunted = scriptElement.html()
+            if (!hunted.contains("h,u,n,t,e,r")) continue
+            val script = try {
+                JsHunter(hunted).dehunt()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            val link = srcRegex.find(script)?.groupValues?.get(1)?.trim()
+                ?.takeIf { it.isNotBlank() } ?: continue
+            val headers = mapOf(
+                "Origin" to mainUrl,
+                "Referer" to "$mainUrl/",
+                "User-Agent" to USER_AGENT,
+            )
+            val links = try {
+                M3u8Helper.generateM3u8(
+                    name,
+                    link,
+                    "$mainUrl/",
+                    headers = headers
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            if (links.isNotEmpty()) {
+                links.forEach(callback)
+                return
             }
         }
     }

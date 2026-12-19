@@ -76,9 +76,19 @@ open class FilemoonV2 : ExtractorApi() {
             return
         }
 
-        // If iframe was found, continue processing
+        // If iframe was found, continue processing.
+        // Audit-23 #45: a relative iframe src threw and killed
+        // the script/WebView fallbacks; resolve it first.
+        val resolvedIframeUrl = when {
+            iframeSrcUrl.startsWith("http") -> iframeSrcUrl
+            iframeSrcUrl.startsWith("//") -> "https:$iframeSrcUrl"
+            iframeSrcUrl.startsWith("/") ->
+                url.substringBefore("/", url) + "//" +
+                    url.substringAfter("//").substringBefore("/") + iframeSrcUrl
+            else -> url.substringBeforeLast("/") + "/" + iframeSrcUrl
+        }
         val iframeHeaders = defaultHeaders + ("Accept-Language" to "en-US,en;q=0.5")
-        val iframeResponse = app.get(iframeSrcUrl, headers = iframeHeaders)
+        val iframeResponse = app.get(resolvedIframeUrl, headers = iframeHeaders)
 
         val iframeScriptData = iframeResponse.document
             .selectFirst("script:containsData(function(p,a,c,k,e,d))")
@@ -104,7 +114,7 @@ open class FilemoonV2 : ExtractorApi() {
             )
 
             val interceptedUrl = app.get(
-                iframeSrcUrl,
+                resolvedIframeUrl,
                 referer = referer,
                 interceptor = resolver
             ).url

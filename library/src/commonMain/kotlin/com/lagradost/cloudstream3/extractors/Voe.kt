@@ -70,8 +70,18 @@ open class Voe : ExtractorApi() {
     ) {
         var res = app.get(url, referer = referer)
         val redirectUrl = redirectRegex.find(res.document.data())?.groupValues?.get(1)
-        if (redirectUrl != null) {
-            res = app.get(redirectUrl, referer = referer)
+        if (!redirectUrl.isNullOrBlank()) {
+            // Audit-23 #45: relative JS redirects ("/e/abc")
+            // were fetched as-is and threw.
+            val resolved = when {
+                redirectUrl.startsWith("http") -> redirectUrl
+                redirectUrl.startsWith("//") -> "https:$redirectUrl"
+                redirectUrl.startsWith("/") ->
+                    url.substringBefore("/", url) + "//" +
+                        url.substringAfter("//").substringBefore("/") + redirectUrl
+                else -> url.substringBeforeLast("/") + "/" + redirectUrl
+            }
+            res = app.get(resolved, referer = referer)
         }
 
         val encodedString = res.document.selectFirst("script[type=application/json]")

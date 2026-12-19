@@ -76,9 +76,15 @@ open class GDMirrorbot : ExtractorApi() {
                 .trimStart()
             when {
                 raw.startsWith("\"") -> {
-                    // base64-encoded string
+                    // Audit-23 #45: base64-encoded string. The
+                    // old trim('"') only stripped quotes at the
+                    // very ends, but raw continues with "},..."
+                    // after the closing quote, so the decode
+                    // always failed and the whole extraction
+                    // returned despite valid siteUrls.
+                    val encoded = raw.substring(1).substringBefore("\"")
                     tryParseJson<Map<String, String>>(
-                        try { base64Decode(raw.trim('"')) } catch (_: Exception) { return }
+                        try { base64Decode(encoded) } catch (_: Exception) { null }
                     )
                 }
                 raw.startsWith("{") -> tryParseJson<Map<String, String>>(

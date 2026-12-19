@@ -49,7 +49,20 @@ open class VidStack : ExtractorApi() {
         val key = "kiemtienmua911ca"
         val ivList = listOf("1234567890oiuytr", "0123456789abcdef")
 
+        // Audit-23 #45: AES-CBC with a wrong IV still passes
+        // padding (padding lives in the last block); only the
+        // first block is garbled, so firstNotNullOfOrNull
+        // stopped at the wrong IV and the source regex found
+        // nothing. Pick the decrypt that actually contains a
+        // source URL.
         val decryptedText = ivList.firstNotNullOfOrNull { iv ->
+            try {
+                AesHelper.decryptAES(encoded, key, iv)
+                    ?.takeIf { hoistedRegex1.containsMatchIn(it) }
+            } catch (e: Exception) {
+                null
+            }
+        } ?: ivList.firstNotNullOfOrNull { iv ->
             try {
                 AesHelper.decryptAES(encoded, key, iv)
             } catch (e: Exception) {

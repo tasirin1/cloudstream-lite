@@ -66,17 +66,36 @@ open class Filesim : ExtractorApi() {
         val embedUrl = url.replace("/download/", "/e/")
         var pageResponse = app.get(embedUrl, referer = referer)
 
-        val iframeElement = pageResponse.document.selectFirst("iframe")
-        if (iframeElement != null) {
-            val iframeUrl = iframeElement.attr("src")
-            pageResponse = app.get(
-                iframeUrl,
-                headers = mapOf(
-                    "Accept-Language" to "en-US,en;q=0.5",
-                    "Sec-Fetch-Dest" to "iframe"
-                ),
-                referer = pageResponse.url
-            )
+        // Audit-23 #45: first iframe may be an ad, blank, or
+        // relative — app.get("")/app.get("/embed/...") threw
+        // and the script/WebView fallbacks never ran. Take the
+        // first iframe with a usable src and resolve it.
+        val iframeSrc = pageResponse.document.select("iframe")
+            .firstNotNullOfOrNull { it.attr("src").takeIf { src -> src.isNotBlank() } }
+        if (iframeSrc != null) {
+            val base = pageResponse.url
+            val iframeUrl = when {
+                iframeSrc.startsWith("http") -> iframeSrc
+                iframeSrc.startsWith("//") -> "https:$iframeSrc"
+                iframeSrc.startsWith("/") ->
+                    base.substringBefore("/", base) + "//" +
+                        base.substringAfter("//").substringBefore("/") + iframeSrc
+                else -> base.substringBeforeLast("/") + "/" + iframeSrc
+            }
+            pageResponse = try {
+                app.get(
+                    iframeUrl,
+                    headers = mapOf(
+                        "Accept-Language" to "en-US,en;q=0.5",
+                        "Sec-Fetch-Dest" to "iframe"
+                    ),
+                    referer = pageResponse.url
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                pageResponse
+            }
         }
 
         val scriptData = if (!getPacked(pageResponse.text).isNullOrEmpty()) {

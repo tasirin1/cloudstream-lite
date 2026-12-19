@@ -22,12 +22,25 @@ open class Supervideo : ExtractorApi() {
         // Audit-23 #10: indexOf scan instead of
         // eval((.|\n)*?)</script> — quadratic on a body full of
         // "eval" with no closing script tag.
-        val evalAt = response.indexOf("eval")
-        val endAt = if (evalAt >= 0) response.indexOf("</script>", evalAt) else -1
-        val jstounpack =
-            if (evalAt >= 0 && endAt > evalAt) response.substring(evalAt + 4, endAt) else null
-        val unpacked = JsUnpacker(jstounpack).unpack()
-
-        JwPlayerHelper.extractStreamLinks(unpacked.orEmpty(), name, mainUrl, callback, subtitleCallback)
+        // Audit-23 #45: try every eval block until one yields
+        // links; the first may be a decoy.
+        var searchFrom = 0
+        while (true) {
+            val evalAt = response.indexOf("eval", searchFrom)
+            if (evalAt < 0) break
+            val endAt = response.indexOf("</script>", evalAt)
+            if (endAt <= evalAt) break
+            searchFrom = endAt + 9
+            val jstounpack = response.substring(evalAt + 4, endAt)
+            val unpacked = try {
+                JsUnpacker(jstounpack).unpack()
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            if (JwPlayerHelper.extractStreamLinks(
+                    unpacked, name, mainUrl, callback, subtitleCallback
+                )
+            ) return
+        }
     }
 }

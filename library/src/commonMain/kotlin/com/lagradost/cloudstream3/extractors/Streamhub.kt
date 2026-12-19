@@ -28,21 +28,31 @@ open class Streamhub : ExtractorApi() {
         // Audit-23 #10: indexOf scan instead of
         // eval((.|\n)*?)</script> — quadratic on a body full of
         // "eval" with no closing script tag.
-        val evalAt = response.indexOf("eval")
-        val endAt = if (evalAt >= 0) response.indexOf("</script>", evalAt) else -1
-        if (evalAt >= 0 && endAt > evalAt) {
+        // Audit-23 #45: try every eval block, not only the
+        // first — a decoy/analytics eval used to end the
+        // extraction before the real packed script.
+        var searchFrom = 0
+        while (true) {
+            val evalAt = response.indexOf("eval", searchFrom)
+            if (evalAt < 0) break
+            val endAt = response.indexOf("</script>", evalAt)
+            if (endAt <= evalAt) break
+            searchFrom = endAt + 9
             val jsEval = response.substring(evalAt + 4, endAt)
-            JsUnpacker("eval$jsEval").unpack()?.let { unPacked ->
-                hoistedRegex2.find(unPacked)?.groupValues?.get(1)?.let { link ->
-                    return listOf(
-                        newExtractorLink(
-                            source = this.name,
-                            this.name,
-                            link,
-                        )
-                    )
-                }
-            }
+            val unPacked = try {
+                JsUnpacker("eval$jsEval").unpack()
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            val link = hoistedRegex2.find(unPacked)?.groupValues?.get(1)
+                ?.takeIf { it.isNotBlank() } ?: continue
+            return listOf(
+                newExtractorLink(
+                    source = this.name,
+                    this.name,
+                    link,
+                )
+            )
         }
         return null
     }

@@ -202,7 +202,12 @@ object JwPlayerHelper {
 
         extractedLinks.forEach { callback.invoke(it) }
         subtitleFiles.forEach { subtitleCallback.invoke(it) }
-        return sourceMatches.isNotEmpty() || subtitleFiles.isNotEmpty()
+        // Audit-23 #45: report what was actually emitted, not
+        // whether a sources array existed — callers skip their
+        // WebView fallback on true, so a sources match whose
+        // links all failed suppressed the fallback with zero
+        // links published.
+        return extractedLinks.isNotEmpty() || subtitleFiles.isNotEmpty()
     }
 
     fun canParseJwScript(script: String): Boolean {
