@@ -518,6 +518,11 @@ private object BreakStmt : Node()
 private object ContinueStmt : Node()
 private data class TryCatch(val body: List<Node>, val catchParam: String?, val catchBody: List<Node>?, val finallyBody: List<Node>?) : Node()
 private data class ThrowStmt(val expr: Node) : Node()
+// Audit-23 #18: cases in source order; null test = default.
+private data class SwitchStmt(
+    val discriminant: Node,
+    val cases: List<Pair<Node?, List<Node>>>
+) : Node()
 
 private class Parser(private val lex: Lexer) {
 
@@ -604,6 +609,7 @@ private class Parser(private val lex: Lexer) {
                 "break" -> { lex.consume(); lex.matchIf(TT.SEMI); BreakStmt }
                 "continue" -> { lex.consume(); lex.matchIf(TT.SEMI); ContinueStmt }
                 "try" -> parseTryCatch()
+                "switch" -> parseSwitch()
                 "throw" -> parseThrow()
                 "typeof" -> parseExprStmt()
                 else -> parseExprStmt()
@@ -790,6 +796,35 @@ private class Parser(private val lex: Lexer) {
             lex.consume(); parseBlock().stmts
         } else null
         return TryCatch(body, catchParam, catchBody, finallyBody)
+    }
+
+    private fun parseSwitch(): SwitchStmt {
+        lex.consume() // "switch"
+        lex.expect(TT.LPAREN)
+        val discriminant = parseAssign()
+        lex.expect(TT.RPAREN)
+        lex.expect(TT.LBRACE)
+        val cases = mutableListOf<Pair<Node?, MutableList<Node>>>()
+        while (lex.peek().type != TT.RBRACE && lex.peek().type != TT.EOF) {
+            if (lex.peek().type == TT.IDENT && lex.peek().raw == "case") {
+                lex.consume()
+                val test = parseAssign()
+                lex.expect(TT.COLON)
+                cases.add(test to mutableListOf())
+            } else if (lex.peek().type == TT.IDENT && lex.peek().raw == "default") {
+                lex.consume()
+                lex.expect(TT.COLON)
+                cases.add(null to mutableListOf())
+            } else if (cases.isNotEmpty()) {
+                cases.last().second.add(parseStatement())
+            } else {
+                // Statement before the first case: never runs
+                // in JS; parse and drop to stay in sync.
+                parseStatement()
+            }
+        }
+        lex.expect(TT.RBRACE)
+        return SwitchStmt(discriminant, cases.map { it.first to it.second.toList() })
     }
 
     private fun parseThrow(): ThrowStmt {
@@ -1768,6 +1803,29 @@ private class JsInterpreter(
             is IfStmt -> {
                 if (toBoolean(evalExpr(node.test, scope))) execNode(node.cons, scope)
                 else node.alt?.let { execNode(it, scope) }
+            }
+            is SwitchStmt -> {
+                // Audit-23 #18: strict-equality match, then
+                // fall through until break/return/throw.
+                val value = evalExpr(node.discriminant, scope)
+                var start = node.cases.indexOfFirst { (test, _) ->
+                    test != null && strictEq(value, evalExpr(test, scope))
+                }
+                if (start < 0) {
+                    start = node.cases.indexOfFirst { it.first == null }
+                }
+                if (start >= 0) {
+                    val inner = Scope(scope)
+                    try {
+                        for (i in start until node.cases.size) {
+                            for (s in node.cases[i].second) {
+                                execNode(s, inner)
+                            }
+                        }
+                    } catch (_: BreakSignal) {
+                    }
+                }
+                Unit
             }
             is WhileStmt -> {
                 try {
