@@ -154,15 +154,17 @@ data class MultiActiveQuery<T>(
     }
 
     suspend fun cancelOne(label: T, message: String? = null) {
-        mutex.withLock {
-            queries.remove(label)?.let { job ->
-                if(message != null) {
-                    job.cancel(message)
-                } else {
-                    job.cancel()
-                }
-                job.join()
+        // Audit-24 #1: join OUTSIDE the mutex. The old job's
+        // finally needs the same mutex (NonCancellable cleanup);
+        // joining while holding it deadlocked permanently.
+        val job = mutex.withLock { queries.remove(label) }
+        if (job != null) {
+            if (message != null) {
+                job.cancel(message)
+            } else {
+                job.cancel()
             }
+            job.join()
         }
     }
 
@@ -199,11 +201,18 @@ data class MultiActiveQuery<T>(
             }
         }
 
+        // Audit-24 #1: cancel+join the previous job OUTSIDE the
+        // mutex (its finally needs the mutex to clean up), then
+        // register the new job under the mutex. A concurrent
+        // launch for the same label may interleave; the last
+        // registration wins and the loser's finally only removes
+        // its own entry (identity check above).
+        val previous = mutex.withLock { queries.remove(label) }
+        if (previous != null) {
+            previous.cancel()
+            previous.join()
+        }
         mutex.withLock {
-            queries[label]?.let { activeJob ->
-                activeJob.cancel()
-                activeJob.join()
-            }
             self = currentScope.launch(block = obj)
             queries[label] = self!!
         }
