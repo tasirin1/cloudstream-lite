@@ -17,14 +17,71 @@ import kotlin.collections.orEmpty
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex(""""?sources"?:\s*(\[.*?\])""")
-private val hoistedRegex2 = Regex(""""?tracks"?:\s*(\[.*?\])""")
 private val hoistedRegex3 = Regex("""[:=]\s*\"([^\"\s]+(\.m3u8|master\.txt)[^\"\s]*)""")
+
+/**
+ * Audit-23 #8: linear replacement for the old
+ * `"?sources"?:\s*(\[.*?\])` regex. On a one-line script with
+ * many `sources:[` and no closing `]`, every match attempt
+ * rescanned to end-of-line — quadratic CPU in a regex engine
+ * that neither timeouts nor cancellation can interrupt, in a
+ * helper shared by many extractors. This scans for the key,
+ * the colon and the opening bracket, then walks to the
+ * matching close bracket counting nesting and skipping
+ * quoted strings. Bounded matches and array size.
+ */
+private fun findKeyArrays(script: String, key: String): List<String> {
+    val results = mutableListOf<String>()
+    var from = 0
+    while (results.size < 64) {
+        val keyAt = script.indexOf(key, from)
+        if (keyAt < 0) break
+        var i = keyAt + key.length
+        // optional closing quote, whitespace, colon, whitespace
+        if (i < script.length && script[i] == '"') i++
+        while (i < script.length && script[i].isWhitespace()) i++
+        if (i >= script.length || script[i] != ':') {
+            from = keyAt + key.length
+            continue
+        }
+        i++
+        while (i < script.length && script[i].isWhitespace()) i++
+        if (i >= script.length || script[i] != '[') {
+            from = keyAt + key.length
+            continue
+        }
+        val start = i
+        var depth = 0
+        var quote: Char? = null
+        var end = -1
+        while (i < script.length && i - start <= 1_000_000) {
+            val c = script[i]
+            val q = quote
+            if (q != null) {
+                if (c == '\\') i++
+                else if (c == q) quote = null
+            } else when (c) {
+                '"', '\'' -> quote = c
+                '[' -> depth++
+                ']' -> {
+                    depth--
+                    if (depth == 0) {
+                        end = i
+                        break
+                    }
+                }
+            }
+            i++
+        }
+        if (end < 0) break
+        results.add(script.substring(start, end + 1))
+        from = end + 1
+    }
+    return results
+}
 
 
 object JwPlayerHelper {
-    private val sourceRegex = hoistedRegex1
-    private val tracksRegex = hoistedRegex2
     private val m3u8Regex = hoistedRegex3
 
     /**
@@ -55,10 +112,10 @@ object JwPlayerHelper {
         subtitleCallback: (SubtitleFile) -> Unit,
         headers: Map<String, String> = mapOf(),
     ): Boolean {
-        val sourceMatches = sourceRegex.findAll(script).flatMap { sourceMatch ->
-            val match = sourceMatch.groupValues[1].addMarks("file", "label", "type")
+        val sourceMatches = findKeyArrays(script, "sources").flatMap { array ->
+            val match = array.addMarks("file", "label", "type")
             tryParseJson<List<Source>>(match).orEmpty()
-        }.toList()
+        }
 
         var extractedLinks = sourceMatches.flatMap { link ->
             val cleanUrl = link.file.replace("\\/", "/")
@@ -128,10 +185,10 @@ object JwPlayerHelper {
             }
         }
 
-        val tracksMatches = tracksRegex.findAll(script).flatMap { trackMatch ->
-            val match = trackMatch.groupValues[1].addMarks("file", "kind", "label")
+        val tracksMatches = findKeyArrays(script, "tracks").flatMap { array ->
+            val match = array.addMarks("file", "kind", "label")
             tryParseJson<List<Track>>(match).orEmpty()
-        }.toList()
+        }
 
         val subtitleFiles = tracksMatches.filter {
             (it.kind.orEmpty().contains("caption") || it.kind.orEmpty()
@@ -149,7 +206,7 @@ object JwPlayerHelper {
     }
 
     fun canParseJwScript(script: String): Boolean {
-        return sourceRegex.containsMatchIn(script)
+        return findKeyArrays(script, "sources").isNotEmpty()
     }
 
     private fun fixUrl(url: String, mainUrl: String): String {
