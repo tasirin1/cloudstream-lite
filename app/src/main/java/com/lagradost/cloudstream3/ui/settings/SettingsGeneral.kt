@@ -249,6 +249,10 @@ class SettingsGeneral {
                 // two duplicate custom sites removed both.
                 indexes.sortedDescending().forEach { current.removeAt(it) }
                 setKey(USER_PROVIDER_API, current.toTypedArray())
+                // Audit-23 #60: deletion never reloaded the
+                // provider list, so the site stayed usable
+                // until restart (add already reloaded).
+                MainActivity.afterPluginsLoadedEvent.invoke(false)
             }
         }
 

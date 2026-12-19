@@ -193,6 +193,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         var activityResultLauncher: ActivityResultLauncher<Intent>? = null
 
         const val TAG = "MAINACT"
+        // Audit-23 #60: keys of custom-site clones added this
+        // process, so reloads can remove deleted ones and
+        // never stack duplicates.
+        val customSiteCloneKeys = mutableSetOf<String>()
         const val ANIMATED_OUTLINE: Boolean = false
         var lastError: String? = null
 
@@ -786,20 +790,49 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 allProviders.withLock {
                     // Load cloned sites after plugins have been loaded since clones depend on plugins.
                     try {
-                        getKey<Array<SettingsGeneral.CustomSite>>(USER_PROVIDER_API)?.let { list ->
-                            list.forEach { custom ->
-                                allProviders.firstOrNull {
-                                    it::class.simpleName == custom.parentClassName
-                                }?.let {
-                                    allProviders.add(
-                                        it::class.createInstance().apply {
-                                            name = custom.name
-                                            lang = custom.lang
-                                            mainUrl = custom.url.trimEnd('/')
-                                            canBeOverridden = false
-                                        }
-                                    )
-                                }
+                        val customSites =
+                            getKey<Array<SettingsGeneral.CustomSite>>(USER_PROVIDER_API)
+                                ?.toList() ?: emptyList()
+                        fun cloneKey(
+                            parentClass: String?,
+                            name: String,
+                            lang: String,
+                            url: String
+                        ) = "$parentClass|$name|$lang|${url.trimEnd('/')}"
+                        val wantedKeys = customSites.map {
+                            cloneKey(it.parentClassName, it.name, it.lang, it.url)
+                        }.toSet()
+                        // Remove clones of deleted custom sites.
+                        allProviders.removeAll { provider ->
+                            val key = cloneKey(
+                                provider::class.simpleName,
+                                provider.name,
+                                provider.lang,
+                                provider.mainUrl
+                            )
+                            key in customSiteCloneKeys && key !in wantedKeys
+                        }
+                        customSiteCloneKeys.retainAll(wantedKeys)
+                        customSites.forEach { custom ->
+                            val key = cloneKey(
+                                custom.parentClassName,
+                                custom.name,
+                                custom.lang,
+                                custom.url
+                            )
+                            if (key in customSiteCloneKeys) return@forEach
+                            allProviders.firstOrNull {
+                                it::class.simpleName == custom.parentClassName
+                            }?.let {
+                                allProviders.add(
+                                    it::class.createInstance().apply {
+                                        name = custom.name
+                                        lang = custom.lang
+                                        mainUrl = custom.url.trimEnd('/')
+                                        canBeOverridden = false
+                                    }
+                                )
+                                customSiteCloneKeys.add(key)
                             }
                         }
                         // it.hashCode() is not enough to make sure they are distinct
