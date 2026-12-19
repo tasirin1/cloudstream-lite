@@ -1011,6 +1011,7 @@ object VideoDownloadManager {
                 ?.substringBefore('-')?.trim()?.toLongOrNull()
             if (request.code !in 200..299 ||
                 (startByte > 0 && request.code != 206) ||
+                (startByte > 0 && rangeStart != startByte) ||
                 (request.code == 206 && rangeStart != null && rangeStart != startByte)
             ) {
                 val code = request.code
@@ -1480,6 +1481,12 @@ object VideoDownloadManager {
                                     return@callback
                                 }
 
+                                // Audit-24 #24: a redelivered range
+                                // must not double-count or overwrite
+                                // pending bytes.
+                                if (response.startByte < metadata.bytesWritten ||
+                                    pendingData.containsKey(response.startByte)
+                                ) return@callback
                                 val responseSize = response.size
                                 metadata.addBytes(response.size)
 
@@ -1592,7 +1599,7 @@ object VideoDownloadManager {
 
             // in case the head request lies about content-size,
             // then we don't want shit output
-            if (metadata.bytesDownloaded < minimumSize) {
+            if (metadata.bytesWritten < minimumSize) {
                 // we need to close before delete
                 fileStream.closeQuietly()
                 metadata.onDelete()
@@ -1606,7 +1613,9 @@ object VideoDownloadManager {
             // (the partial file is kept for resume, like other
             // failures) instead of reporting success
             val knownTotal = metadata.totalBytes
-            if (knownTotal != null && metadata.bytesDownloaded < knownTotal) {
+            if (knownTotal != null &&
+                (metadata.bytesWritten < knownTotal || pendingData.isNotEmpty())
+            ) {
                 metadata.type = DownloadType.IsFailed
                 return@withContext metadata.failedStatus()
             }
@@ -1834,6 +1843,16 @@ object VideoDownloadManager {
                         }
 
                         // mutex just in case, we never want this to fail due to multithreading
+                        // Audit-24 #24: wait out pause BEFORE
+                        // claiming/downloading another segment.
+                        while (metadata.type == DownloadType.IsPaused) {
+                            if (!isActive) return@launch
+                            delay(100)
+                        }
+                        if (metadata.type == DownloadType.IsStopped ||
+                            metadata.type == DownloadType.IsFailed
+                        ) return@launch
+
                         val index = currentMutex.withLock {
                             if (!current.hasNext()) return@launch
                             current.nextInt()
@@ -1858,6 +1877,9 @@ object VideoDownloadManager {
                                 // if stopped then break to delete
                                 if (metadata.type == DownloadType.IsStopped || metadata.type == DownloadType.IsFailed || !isActive) return@launch
 
+                                if (index < metadata.hlsWrittenProgress ||
+                                    pendingData.containsKey(index)
+                                ) return@withLock
                                 val segmentLength = bytes.size.toLong()
                                 // send notification, no matter the actual write order
                                 metadata.addSegment(segmentLength)
