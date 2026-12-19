@@ -1915,16 +1915,18 @@ class ResultViewModel2 : ViewModel() {
         if (currentResponse?.isMovie() == true) {
             postMovie()
         } else {
-            _episodes.postValue(
-                Resource.Success(
-                    getSortedEpisodes(
-                        getEpisodes(
-                            currentIndex ?: return,
-                            currentRange ?: return,
-                        ), currentSorting ?: return
+            val index = currentIndex
+            val range = currentRange
+            if (index != null && range != null) {
+                _episodes.postValue(
+                    Resource.Success(
+                        getSortedEpisodes(
+                            getEpisodes(index, range),
+                            currentSorting ?: DataStoreHelper.resultsSortingMode
+                        )
                     )
                 )
-            )
+            }
             _movie.postValue(null)
         }
         postResume()
@@ -2087,6 +2089,10 @@ class ResultViewModel2 : ViewModel() {
 
             if (ret.size <= 1) {
                 // we cant sort on an empty list or a list with only 1 episode
+                // Audit-23 #27: still record the sorting, or
+                // reloadEpisodes bails out for one-episode
+                // series and watched/resume never refresh.
+                currentSorting = sorting
                 _sortSelections.postValue(emptyList())
                 _selectedSortingIndex.postValue(-1)
                 _selectedSorting.postValue(null)
