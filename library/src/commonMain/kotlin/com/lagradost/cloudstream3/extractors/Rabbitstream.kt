@@ -21,7 +21,7 @@ import kotlinx.serialization.Serializable
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("case\\s*0x[0-9a-f]+:(?![^;]*=partKey)\\s*\\w+\\s*=\\s*(\\w+)\\s*,\\s*\\w+\\s*=\\s*(\\w+);")
+private val hoistedRegex1 = Regex("case\\s*0x[0-9a-f]+:(?![^;]{0,256}=partKey)\\s*\\w+\\s*=\\s*(\\w+)\\s*,\\s*\\w+\\s*=\\s*(\\w+);")
 
 
 class Megacloud : Rabbitstream() {
@@ -34,7 +34,7 @@ class Megacloud : Rabbitstream() {
         val rawKeys = getKeys()
         val sourcesArray = sources.toCharArray()
 
-        var extractedKey = ""
+        val extractedKey = StringBuilder()
         var currentIndex = 0
         for (index in rawKeys) {
             // Audit-3 #47: these offsets come from the server's key
@@ -45,14 +45,14 @@ class Megacloud : Rabbitstream() {
             val end = start + length
             for (i in start until end) {
                 if (i !in sourcesArray.indices) break
-                extractedKey += sourcesArray[i].toString()
+                extractedKey.append(sourcesArray[i])
                 sourcesArray[i] = ' '
             }
 
             currentIndex += length
         }
 
-        return extractedKey to sourcesArray.joinToString("").replace(" ", "")
+        return extractedKey.toString() to sourcesArray.joinToString("").replace(" ", "")
     }
 
     private suspend fun getKeys(): List<List<Int>> {
@@ -63,7 +63,7 @@ class Megacloud : Rabbitstream() {
         }
 
         val regex = hoistedRegex1
-        val indexPairs = regex.findAll(script).toList().map { match ->
+        val indexPairs = regex.findAll(script).take(256).toList().map { match ->
             val matchKey1 = matchingKey(match.groupValues[1])
             val matchKey2 = matchingKey(match.groupValues[2])
             try {

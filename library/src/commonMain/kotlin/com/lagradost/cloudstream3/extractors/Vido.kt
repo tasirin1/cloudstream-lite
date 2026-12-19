@@ -9,7 +9,7 @@ import com.lagradost.cloudstream3.utils.newExtractorLink
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("""sources:\s*\["(.*?)"\]""")
+private val hoistedRegex1 = Regex("""sources:\s*\["([^"]{0,4096})"\]""")
 
 
 class Vido : ExtractorApi() {

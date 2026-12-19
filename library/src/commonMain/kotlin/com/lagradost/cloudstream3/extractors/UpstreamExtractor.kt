@@ -8,8 +8,8 @@ import com.lagradost.cloudstream3.utils.M3u8Helper
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("(?<=master)(.*)(?=hls)")
-private val hoistedRegex2 = Regex("(?<=\\|file\\|)(.*)(?=\\|remove\\|)")
+private val hoistedRegex1 = Regex("(?<=master)(.{0,4096})(?=hls)")
+private val hoistedRegex2 = Regex("(?<=\\|file\\|)(.{0,4096})(?=\\|remove\\|)")
 
 
 open class UpstreamExtractor : ExtractorApi() {
@@ -40,11 +40,9 @@ open class UpstreamExtractor : ExtractorApi() {
             var domain = when (!domainList.isNullOrEmpty()) {
                 true -> {
                     if (domainList.isNotEmpty()) {
-                        var domName = ""
-                        for (part in domainList) {
-                            domName = "${part}.${domName}"
-                        }
-                        domName.trimEnd('.')
+                        // Audit-23 #49: reversed join instead of
+                        // quadratic string concatenation.
+                        domainList.take(32).reversed().joinToString(".")
                     } else {
                         ""
                     }

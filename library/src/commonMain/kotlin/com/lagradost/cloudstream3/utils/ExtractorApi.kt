@@ -902,7 +902,7 @@ fun getQualityFromPLabel(str: String?, default: Int = Qualities.Unknown.value): 
         ?: default
 }
 
-private val packedRegex = Regex("""eval\(function\(p,a,c,k,e,.*\)\)""")
+private val packedRegex = Regex("""eval\(function\(p,a,c,k,e,.{0,500000}\)\)""")
 fun getPacked(string: String): String? {
     return packedRegex.find(string)?.value
 }

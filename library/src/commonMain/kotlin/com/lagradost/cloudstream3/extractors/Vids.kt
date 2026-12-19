@@ -8,7 +8,7 @@ import com.lagradost.cloudstream3.utils.newExtractorLink
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("""const url = "(.*?)";""")
+private val hoistedRegex1 = Regex("""const url = "([^"]{0,4096})";""")
 
 
 open class Vids : ExtractorApi() {

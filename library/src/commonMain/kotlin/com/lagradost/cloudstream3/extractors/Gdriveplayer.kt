@@ -15,7 +15,7 @@ private val hoistedRegex1 = Regex("data='(\\S+?)'")
 private val hoistedRegex2 = Regex("null,['|\"](\\w+)['|\"]")
 private val hoistedRegex3 = Regex("\\D+")
 private val hoistedRegex4 = Regex("var pass = \"(\\S+?)\"")
-private val hoistedRegex5 = Regex("\"file\":\"(\\S+?)\".*?res=(\\d+)")
+private val hoistedRegex5 = Regex("\"file\":\"(\\S{1,2048}?)\".{0,512}?res=(\\d{1,5})")
 
 
 class DatabaseGdrive2 : Gdriveplayer() {

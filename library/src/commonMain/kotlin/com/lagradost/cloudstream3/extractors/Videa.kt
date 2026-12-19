@@ -10,7 +10,7 @@ import com.lagradost.cloudstream3.base64DecodeArray
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("""<error.*?"noembed".*>(.*)</error>""")
+private val hoistedRegex1 = Regex("""<error[^>]{0,512}"noembed"[^>]{0,512}>([^<]{0,4096})</error>""")
 private val hoistedRegex2 = Regex("""sl=([^;]+)""")
 private val hoistedRegex3 = Regex("""<iframe.*?src="(/player\?[^\"]+)""")
 private val hoistedRegex4 = Regex("""sl=([^;]+)""")

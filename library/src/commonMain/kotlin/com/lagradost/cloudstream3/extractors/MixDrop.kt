@@ -5,7 +5,7 @@ import com.lagradost.cloudstream3.utils.*
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("""wurl.*?=.*?"(.*?)";""")
+private val hoistedRegex1 = Regex("""wurl[^=]{0,64}=[^"]{0,64}"([^"]{0,4096})";""")
 
 
 class MixDropPs : MixDrop() {

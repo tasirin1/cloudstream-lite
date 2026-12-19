@@ -9,7 +9,7 @@ import com.lagradost.cloudstream3.utils.newExtractorLink
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("""\{var\s*[^\s]+\s*=\s*(\[[^]]+])""")
+private val hoistedRegex1 = Regex("""\{var\s*[^\s]+\s*=\s*(\[[^\]]{1,100000}])""")
 private val hoistedRegex2 = Regex("source\\s*src=\"([^\"]+)")
 
 

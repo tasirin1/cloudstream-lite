@@ -19,7 +19,7 @@ import kotlinx.serialization.Serializable
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
 private val hoistedRegex1 = Regex("\\\\u([0-9A-Fa-f]{4})")
-private val hoistedRegex2 = Regex(""""videos":(\[[^]]*])""")
+private val hoistedRegex2 = Regex(""""videos":(\[[^\]]{0,100000}])""")
 
 
 open class Odnoklassniki : ExtractorApi() {

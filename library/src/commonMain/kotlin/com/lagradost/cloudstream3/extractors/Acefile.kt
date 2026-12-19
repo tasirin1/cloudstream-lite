@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
 // they were recompiled on every call.
 private val hoistedRegex1 = Regex("/(?:d|download|player|f|file)/(\\w+)")
 private val hoistedRegex2 = Regex("""service\s*=\s*['"]([^'"]+)""")
-private val hoistedRegex3 = Regex("""['"](\S+check&id\S+?)['"]""")
+private val hoistedRegex3 = Regex("""['"](\S{0,512}check&id\S{0,512})['"]""")
 
 
 open class Acefile : ExtractorApi() {
