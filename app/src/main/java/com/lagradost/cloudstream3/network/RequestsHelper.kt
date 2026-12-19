@@ -49,12 +49,29 @@ fun buildDefaultClient(context: Context): OkHttpClient {
     return buildDefaultClient(context, false)
 }
 
+// Audit-23 #36: one process-wide client per (ignoreSSL, DNS
+// choice, cache dir). Every buildDefaultClient call used to
+// create a fresh OkHttpClient with a fresh DiskLruCache on
+// the SAME http_cache directory — app, insecureApp, Coil,
+// and the offline player all ran live caches over one
+// journal (corruption risk), and every activity recreate /
+// DNS change stacked another dispatcher and connection pool
+// that was never shut down. Callers that need a variant use
+// newBuilder(), which shares dispatcher/pool/cache safely.
+private val defaultClients = mutableMapOf<String, OkHttpClient>()
+
 /** Only use ignoreSSL if you know what you are doing*/
 fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClient {
-    installConscryptProvider()
-    
     val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
     val dns = settingsManager.getInt(context.getString(R.string.dns_key), 0)
+    val cacheDir = File(context.cacheDir, "http_cache")
+    val key = "$ignoreSSL|$dns|${cacheDir.absolutePath}"
+    synchronized(defaultClients) {
+        defaultClients[key]?.let { return it }
+    }
+
+    installConscryptProvider()
+
     val baseClient = OkHttpClient.Builder()
         .followRedirects(true)
         .followSslRedirects(true)
@@ -67,7 +84,7 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
             // Note that you need to add a ResponseInterceptor to make this 100% active.
             // The server response dictates if and when stuff should be cached.
             Cache(
-                directory = File(context.cacheDir, "http_cache"),
+                directory = cacheDir,
                 maxSize = 50L * 1024L * 1024L // 50 MiB
             )
         ).apply {
@@ -84,7 +101,11 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
         }
         // Needs to be build as otherwise the other builders will change this object
         .build()
-    return baseClient
+    synchronized(defaultClients) {
+        // A racing builder may have won; prefer the stored
+        // instance so only one Cache owns the directory.
+        return defaultClients.getOrPut(key) { baseClient }
+    }
 }
 
 private val DEFAULT_HEADERS = mapOf("user-agent" to USER_AGENT)
