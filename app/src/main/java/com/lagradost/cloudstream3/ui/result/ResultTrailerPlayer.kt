@@ -73,7 +73,10 @@ class ResultTrailerPlayer : ResultFragmentPhone() {
     override fun nextEpisode() {}
     override fun prevEpisode() {}
     override fun playerPositionChanged(position: Long, duration: Long) {}
-    override fun nextMirror() {}
+    // Audit-23 #30: nextMirror must NOT be overridden here —
+    // the phone implementation advances to the next trailer
+    // on error; the no-op left a broken first trailer stuck
+    // while hasNextMirror() still reported true.
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)

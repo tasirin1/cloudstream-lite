@@ -324,6 +324,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         context?.updateHasTrailers()
         if (!LoadResponse.isTrailersEnabled) return
         currentTrailers = trailers?.sortedBy { -it.first.quality } ?: emptyList()
+        // Audit-23 #30: a reload with fewer trailers must not
+        // keep an index past the end of the new list.
+        currentTrailerIndex = 0
         loadTrailer()
     }
 
