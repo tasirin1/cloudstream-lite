@@ -15,6 +15,7 @@ import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.ui.result.ExtractorSubtitleLink
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.UiText
+import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.getBasePath
 import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.getFileName
 import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.getFolder
 import com.lagradost.cloudstream3.utils.txt
@@ -116,28 +117,62 @@ object DownloadUtils {
         fileName: String,
         folder: String
     ) {
-            VideoDownloadManager.downloadThing(
-                context ?: return,
-                link,
-                // Fork fix (audit #21): link.name comes from the
-                // provider; sanitize it before it becomes a file name.
-                "$fileName ${DownloadFileManagement.sanitizeFilename(link.name)}",
-                folder,
-                // Fork fix (audit #20): keep the real subtitle format
-                // from the URL; ASS/TTML used to be saved as .vtt and
-                // then failed to parse in the player.
-                link.url.substringBefore('?').substringAfterLast('.', "")
-                    .lowercase()
-                    .takeIf { it in setOf("srt", "vtt", "ass", "ssa", "ttml") } ?: "vtt",
-                false,
-                null, createNotificationCallback = {},
-                // Audit-5 #29: subtitles used the default
-                // minimumSize of 100 bytes, so a legitimately
-                // tiny subtitle (a one-cue forced track can be
-                // ~50 bytes) was deleted and reported invalid.
-                // Any non-empty file is a valid subtitle.
-                minimumSize = 1
-            )
+        val ctx = context ?: return
+        // Fork fix (audit #21): link.name comes from the
+        // provider; sanitize it before it becomes a file name.
+        val subtitleName = "$fileName ${DownloadFileManagement.sanitizeFilename(link.name)}"
+        // Fork fix (audit #20): keep the real subtitle format
+        // from the URL; ASS/TTML used to be saved as .vtt and
+        // then failed to parse in the player.
+        val extension = link.url.substringBefore('?').substringAfterLast('.', "")
+            .lowercase()
+            .takeIf { it in setOf("srt", "vtt", "ass", "ssa", "ttml") } ?: "vtt"
+
+        // Audit-25 #18: downloadThing with tryResume=false
+        // deletes the existing subtitle file before the new
+        // download starts, so a failed re-download destroyed
+        // the previously good subtitle. Keep a copy (subtitles
+        // are small; cap the backup) and restore it when the
+        // new download does not succeed. Cancellation is not
+        // restored: it means stop/delete, whose cleanup owns
+        // removing the subtitle.
+        val existingFile = safe {
+            ctx.getBasePath().first
+                ?.gotoDirectory(folder, createMissingDirectories = false)
+                ?.findFile("$subtitleName.$extension")
+        }
+        val backup = safe {
+            val uri = existingFile?.uri() ?: return@safe null
+            val length = existingFile.lengthOrThrow()
+            if (length <= 0 || length > 5_000_000L) return@safe null
+            ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }
+
+        val status = VideoDownloadManager.downloadThing(
+            ctx,
+            link,
+            subtitleName,
+            folder,
+            extension,
+            false,
+            null, createNotificationCallback = {},
+            // Audit-5 #29: subtitles used the default
+            // minimumSize of 100 bytes, so a legitimately
+            // tiny subtitle (a one-cue forced track can be
+            // ~50 bytes) was deleted and reported invalid.
+            // Any non-empty file is a valid subtitle.
+            minimumSize = 1
+        )
+
+        if (!status.success && backup != null) {
+            safe {
+                val dir = ctx.getBasePath().first
+                    ?.gotoDirectory(folder, createMissingDirectories = true)
+                val file = dir?.findFile("$subtitleName.$extension")
+                    ?: dir?.createFileOrThrow("$subtitleName.$extension")
+                file?.openOutputStreamOrThrow(false)?.use { it.write(backup) }
+            }
+        }
     }
 
     // Audit-16 #11: in-flight single-subtitle downloads by
@@ -159,6 +194,45 @@ object DownloadUtils {
         }?.forEach { it.cancel() }
     }
 
+    // Audit-25 #18: the episode subtitle job used to live
+    // only in EpisodeDownloadInstance.subtitleDownloadJob.
+    // Once the video finished, the instance was filtered out
+    // of downloadInstances while its subtitle job could still
+    // run — deleting the episode then cancelled nothing and
+    // the subtitle wrote itself back. Every subtitle job is
+    // registered here by episode id so delete/stop can cancel
+    // it regardless of the instance's lifetime. The job waits
+    // for its registration (Audit-20 #6) and aborts if a
+    // cancel removed it in the meantime.
+    internal fun launchRegisteredSubtitleJob(
+        episodeId: Int,
+        block: suspend () -> Unit
+    ): Job {
+        val registration = kotlinx.coroutines.CompletableDeferred<Job>()
+        val job = ioSafe {
+            val self = registration.await()
+            val stillRegistered = synchronized(singleSubtitleJobs) {
+                singleSubtitleJobs[episodeId]?.contains(self) == true
+            }
+            if (!stillRegistered) return@ioSafe
+            block()
+        }
+        synchronized(singleSubtitleJobs) {
+            singleSubtitleJobs.getOrPut(episodeId) { mutableSetOf() }.add(job)
+        }
+        registration.complete(job)
+        job.invokeOnCompletion {
+            synchronized(singleSubtitleJobs) {
+                val jobs = singleSubtitleJobs[episodeId]
+                jobs?.remove(job)
+                if (jobs?.isEmpty() == true) {
+                    singleSubtitleJobs.remove(episodeId)
+                }
+            }
+        }
+        return job
+    }
+
     fun downloadSubtitle(
         context: Context?,
         link: SubtitleData,
@@ -170,38 +244,13 @@ object DownloadUtils {
         context?.let { ctx ->
             val fileName = getFileName(ctx, meta)
             val folder = getFolder(meta.type ?: return, meta.mainName)
-            // Audit-20 #6: the job used to launch BEFORE it
-            // was registered, so a delete landing in that gap
-            // cancelled nothing and the subtitle file
-            // resurrected after the episode was deleted. The
-            // job now waits for its registration and aborts
-            // if a cancel removed it again in the meantime.
-            val registration = kotlinx.coroutines.CompletableDeferred<Job>()
-            val job = ioSafe {
-                val self = registration.await()
-                val stillRegistered = synchronized(singleSubtitleJobs) {
-                    singleSubtitleJobs[meta.id]?.contains(self) == true
-                }
-                if (!stillRegistered) return@ioSafe
+            launchRegisteredSubtitleJob(meta.id) {
                 downloadSubtitle(
                     ctx,
                     ExtractorSubtitleLink(link.name, link.url, "", link.headers),
                     fileName,
                     folder
                 )
-            }
-            synchronized(singleSubtitleJobs) {
-                singleSubtitleJobs.getOrPut(meta.id) { mutableSetOf() }.add(job)
-            }
-            registration.complete(job)
-            job.invokeOnCompletion {
-                synchronized(singleSubtitleJobs) {
-                    val jobs = singleSubtitleJobs[meta.id]
-                    jobs?.remove(job)
-                    if (jobs?.isEmpty() == true) {
-                        singleSubtitleJobs.remove(meta.id)
-                    }
-                }
             }
         }
     }

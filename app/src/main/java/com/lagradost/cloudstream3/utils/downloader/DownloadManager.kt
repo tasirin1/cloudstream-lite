@@ -2778,7 +2778,12 @@ object VideoDownloadManager {
                 // 1. Checks if the lang should be downloaded
                 // 2. Makes it into the download format
                 // 3. Downloads it as a .vtt file
-                this.subtitleDownloadJob = ioSafe {
+                // Audit-25 #18: registered by episode id so a
+                // delete can cancel it even after this instance
+                // left downloadInstances (video done, subtitle
+                // still running).
+                this.subtitleDownloadJob =
+                    DownloadUtils.launchRegisteredSubtitleJob(downloadItem.episode.id) {
                     // Audit-19 #12: a stop pressed during setup
                     // can run before this job's handle was
                     // visible to cancelDownload(), and nothing
@@ -2786,8 +2791,8 @@ object VideoDownloadManager {
                     // subtitles back after the stop cleanup had
                     // deleted them. Bail out on the flag, at
                     // entry and before each file.
-                    if (isCancelled) return@ioSafe
-                    try {
+                    if (isCancelled) return@launchRegisteredSubtitleJob
+                    run {
                         val downloadList = SubtitlesFragment.getDownloadSubsLanguageTagIETF()
 
                         subs?.filter { subtitle ->
@@ -2803,22 +2808,16 @@ object VideoDownloadManager {
                             ?.map { ExtractorSubtitleLink(it.name, it.url, "", it.headers) }
                             ?.take(3) // max subtitles download hardcoded (?_?)
                             ?.forEach { link ->
-                                if (isCancelled) return@ioSafe
+                                if (isCancelled) return@run
                                 val fileName = getFileName(context, meta)
                                 downloadSubtitle(context, link, fileName, folder)
                             }
-
-                    } catch (_: CancellationException) {
-                        val fileName = getFileName(context, meta)
-
-                        val info = DownloadedFileInfo(
-                            totalBytes = 0,
-                            relativePath = folder,
-                            displayName = fileName,
-                            basePath = context.getBasePath().second
-                        )
-
-                        deleteMatchingSubtitles(context, info)
+                    // Audit-25 #18: no catch-delete here. On
+                    // cancellation this used to delete ALL
+                    // matching subtitles — including previously
+                    // good ones the new download never replaced.
+                    // Stop/delete cleanup already owns removing
+                    // subtitles when that is the intent.
                     }
                 }
             } catch (e: CancellationException) {
