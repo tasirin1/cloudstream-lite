@@ -57,8 +57,10 @@ class RepoLinkGenerator(
         offset: Int,
     ): Boolean {
         val current = videos.getOrNull(offset) ?: return false
-        val mutex = inFlight.computeIfAbsent(current.apiName to current.id) { Mutex() }
-        return mutex.withLock {
+        val key = current.apiName to current.id
+        val mutex = inFlight[key] ?: Mutex().also { inFlight.putIfAbsent(key, it) }
+        val actualMutex = inFlight[key] ?: mutex
+        return actualMutex.withLock {
             generateLinksLocked(clearCache, sourceTypes, callback, subtitleCallback, current)
         }
     }
