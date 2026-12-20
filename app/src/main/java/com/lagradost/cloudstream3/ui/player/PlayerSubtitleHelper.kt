@@ -1,7 +1,6 @@
 package com.lagradost.cloudstream3.ui.player
 
 import android.util.Log
-import android.util.TypedValue
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn

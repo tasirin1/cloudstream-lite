@@ -1,12 +1,10 @@
 package com.lagradost.cloudstream3.extractors
 
 import com.fleeksoft.ksoup.Ksoup
-import com.lagradost.cloudstream3.APIHolder.unixTimeMS
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
-import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.getPostForm
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.cloudstream3.utils.newExtractorLink

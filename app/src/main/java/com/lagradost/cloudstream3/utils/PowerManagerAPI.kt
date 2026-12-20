@@ -3,7 +3,6 @@ package com.lagradost.cloudstream3.utils
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.os.Build.VERSION.SDK_INT
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log

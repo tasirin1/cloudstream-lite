@@ -15,7 +15,6 @@ import org.instancio.Instancio
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.reflect.KClass
-import kotlin.reflect.jvm.jvmName
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 

@@ -15,7 +15,6 @@ import android.media.metrics.PlaybackErrorEvent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.text.format.DateUtils
 import android.util.AttributeSet
 import android.util.Log
 import android.view.View

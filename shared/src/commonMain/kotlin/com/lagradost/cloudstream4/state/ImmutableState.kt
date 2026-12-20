@@ -17,8 +17,6 @@ package com.lagradost.cloudstream4.state
 import androidx.annotation.CheckResult
 import androidx.compose.runtime.Immutable
 import com.lagradost.cloudstream3.utils.Levenshtein
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.PersistentMap
 import kotlinx.collections.immutable.PersistentSet

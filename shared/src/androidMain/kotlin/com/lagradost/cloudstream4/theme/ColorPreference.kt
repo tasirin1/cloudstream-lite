@@ -1,8 +1,6 @@
 package com.lagradost.cloudstream4.theme
 
-import android.content.Context
 import android.os.Build
-import androidx.preference.PreferenceManager
 
 /** TODO: This should be replaced with a better system */
 

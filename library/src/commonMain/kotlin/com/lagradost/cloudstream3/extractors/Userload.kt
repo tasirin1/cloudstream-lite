@@ -1,7 +1,5 @@
 package com.lagradost.cloudstream3.extractors
 
-import com.lagradost.cloudstream3.utils.ExtractorLink
-import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.utils.*
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;

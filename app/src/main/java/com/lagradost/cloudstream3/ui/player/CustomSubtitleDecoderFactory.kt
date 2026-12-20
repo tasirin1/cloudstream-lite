@@ -9,7 +9,6 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.Consumer
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.text.SubtitleDecoderFactory
 import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.SimpleSubtitleDecoder
 import androidx.media3.extractor.text.Subtitle

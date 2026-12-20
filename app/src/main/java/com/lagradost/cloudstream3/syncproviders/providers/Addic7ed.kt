@@ -7,7 +7,6 @@ import com.lagradost.cloudstream3.subtitles.AbstractSubtitleEntities.SubtitleSea
 import com.lagradost.cloudstream3.syncproviders.AuthData
 import com.lagradost.cloudstream3.syncproviders.SubtitleAPI
 import com.lagradost.cloudstream3.TvType
-import com.lagradost.cloudstream3.utils.StringUtils.encodeUrl
 import com.lagradost.cloudstream3.utils.SubtitleHelper.fromTagToEnglishLanguageName
 
 class Addic7ed : SubtitleAPI() {
