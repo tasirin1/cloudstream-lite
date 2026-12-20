@@ -22,9 +22,15 @@ data class DownloadMetadata(
     var status: DownloadStatusTell? = null
 ) {
     val progressPercentage: Long
-        get() = if (downloadedLength < 1024) 0 else maxOf(
+        // Audit-26 #18: totalLength + 1 overflowed at
+        // Long.MAX_VALUE and downloadedLength * 100 for huge
+        // declared totals; ratio in Double cannot overflow.
+        get() = if (downloadedLength < 1024 || totalLength <= 0) 0 else maxOf(
             0,
-            minOf(100, (downloadedLength * 100L) / (totalLength + 1))
+            minOf(
+                100,
+                (downloadedLength.toDouble() / totalLength.toDouble() * 100).toLong()
+            )
         )
 }
 
@@ -163,7 +169,11 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
             progressBar.max = steps.toInt()
             // div by zero error and 1 byte off is ok impo
 
-            val progress = (downloadedBytes * steps / (totalBytes + 1L)).toInt()
+            // Audit-26 #18: see progressPercentage — no
+            // overflowing multiply/divide on huge totals.
+            val progress = if (totalBytes <= 0) 0 else
+                (downloadedBytes.toDouble() / totalBytes.toDouble() * steps)
+                    .toInt().coerceIn(0, steps.toInt())
 
             val animation = ProgressBarAnimation(
                 progressBar,

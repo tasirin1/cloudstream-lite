@@ -311,10 +311,17 @@ object VideoDownloadManager {
                 // Audit-25 #38: progress can pass an estimated
                 // total (HLS); Notification progress must stay
                 // within [0, max].
-                val maxProgress = (total / 1000).toInt().coerceAtLeast(1)
+                // Audit-26 #18: (total / 1000).toInt() wrapped
+                // negative for totals above ~2.1 TB, so the
+                // notification showed a full/empty bar. Scale
+                // by ratio into a fixed range instead.
+                val maxProgress = 1000
                 builder.setProgress(
                     maxProgress,
-                    (progress / 1000).toInt().coerceIn(0, maxProgress),
+                    if (total > 0) {
+                        (progress.toDouble() / total.toDouble() * maxProgress)
+                            .toInt().coerceIn(0, maxProgress)
+                    } else 0,
                     false
                 )
             } else if (state == DownloadType.IsPending) {
@@ -1351,8 +1358,25 @@ object VideoDownloadManager {
             // so eg startByte = 0, downloadLength = 13, chuckSize = 10
             // = LongArray(2) { 0, 10 } = [0,10) + [10..EOF]
             val remaining = remainingLength ?: 0
-            LongArray(((remaining + chuckSize - 1) / chuckSize).toInt()) { idx ->
-                startByte + idx * chuckSize
+            // Audit-26 #18: a huge declared total (broken or
+            // hostile Content-Length near Long.MAX_VALUE)
+            // overflowed (remaining + chuckSize - 1), wrapped
+            // the chunk count negative/huge, and tried to
+            // allocate that LongArray. Cap the table size by
+            // growing the effective chunk instead, and count
+            // with (remaining - 1) / size + 1, which cannot
+            // overflow for remaining > 0.
+            val maxChunks = 200_000L
+            val effectiveChuckSize =
+                if (remaining / chuckSize > maxChunks) {
+                    remaining / maxChunks + 1
+                } else {
+                    chuckSize
+                }
+            val chunkCount = if (remaining <= 0) 0
+            else ((remaining - 1) / effectiveChuckSize + 1).toInt()
+            LongArray(chunkCount) { idx ->
+                startByte + idx * effectiveChuckSize
             }
         }
 
