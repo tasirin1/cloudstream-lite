@@ -465,40 +465,50 @@ class HomeViewModel : ViewModel() {
                     previewResponses.clear()
                     previewResponsesAdded.clear()
 
-                    //val home = data.value
-                    if (items.isNotEmpty()) {
-                        val currentList =
-                            items.shuffled().filter { it.list.isNotEmpty() }
-                                .flatMap { it.list }
-                                .distinctBy { it.url }.toList()
+                    // Audit-26 #79: publish the home sections
+                    // FIRST. The preview fill below loads up to
+                    // 3 full LoadResponses from the provider;
+                    // awaiting it before posting _page held the
+                    // whole home screen hostage to the slowest
+                    // preview (or a hung provider call).
+                    _page.postValue(Resource.Success(expandableSnapshot()))
 
-                        if (currentList.isNotEmpty()) {
-                            val randomItems =
-                                context?.filterSearchResultByFilmQuality(currentList.shuffled())
-                                    ?: currentList.shuffled()
+                    val generation = homeLoadIndex
+                    addJob?.cancel()
+                    addJob = ioSafe {
+                        if (items.isNotEmpty()) {
+                            val currentList =
+                                items.shuffled().filter { it.list.isNotEmpty() }
+                                    .flatMap { it.list }
+                                    .distinctBy { it.url }.toList()
 
-                            updatePreviewResponses(
-                                previewResponses,
-                                previewResponsesAdded,
-                                randomItems,
-                                3
+                            if (currentList.isNotEmpty()) {
+                                val randomItems =
+                                    context?.filterSearchResultByFilmQuality(currentList.shuffled())
+                                        ?: currentList.shuffled()
+
+                                _randomItems.postValue(randomItems)
+                                currentShuffledList = randomItems
+                                updatePreviewResponses(
+                                    previewResponses,
+                                    previewResponsesAdded,
+                                    randomItems,
+                                    3
+                                )
+                            }
+                        }
+                        if (generation != homeLoadIndex) return@ioSafe
+                        if (previewResponses.isEmpty()) {
+                            _preview.postValue(
+                                Resource.Failure(
+                                    false,
+                                    "No homepage responses"
+                                )
                             )
-
-                            _randomItems.postValue(randomItems)
-                            currentShuffledList = randomItems
+                        } else {
+                            _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
                         }
                     }
-                    if (previewResponses.isEmpty()) {
-                        _preview.postValue(
-                            Resource.Failure(
-                                false,
-                                "No homepage responses"
-                            )
-                        )
-                    } else {
-                        _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
-                    }
-                    _page.postValue(Resource.Success(expandableSnapshot()))
                 } catch (e: Exception) {
                     _randomItems.postValue(emptyList())
                     logError(e)
