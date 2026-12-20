@@ -590,7 +590,26 @@ object VideoDownloadManager {
             ?: throw IOException("Cant create directory")
         val foundFile = subDir.findFile(displayName)
 
-        val (file, fileLength) = if (foundFile == null || foundFile.exists() != true) {
+        // Audit-28 #3: a transient SAF exists()==false (provider
+        // hiccup, SD remount) on a resume created a SECOND file
+        // beside the partial and restarted from zero, orphaning
+        // the partial. Re-check a few times; if the handle is
+        // there but existence stays unprovable, fail the attempt
+        // (partial + resume package kept) instead of duplicating.
+        var foundExists = foundFile?.exists() == true
+        if (foundFile != null && !foundExists && tryResume) {
+            repeat(3) {
+                if (!foundExists) {
+                    Thread.sleep(300)
+                    foundExists = foundFile.exists() == true
+                }
+            }
+            if (!foundExists) {
+                throw IOException("Existing download file not reachable")
+            }
+        }
+
+        val (file, fileLength) = if (foundFile == null || !foundExists) {
             subDir.createFileOrThrow(displayName) to 0L
         } else {
             if (tryResume) {
@@ -1514,9 +1533,29 @@ object VideoDownloadManager {
         fileMutex: Mutex,
         metadata: DownloadMetaData,
     ) = launch(Dispatchers.IO) {
+        // Audit-28 #3: one transient exists()==false (SAF
+        // provider hiccup, SD remount) marked the download
+        // IsStopped and the loop then DELETED the partial.
+        // Require three consecutive misses spanning ~2 s
+        // before believing an external deletion; a throwing
+        // exists() counts as a miss, not a checker crash that
+        // cancels the download scope.
+        var misses = 0
         while (isActive) {
-            if (exists()) {
+            val present = try {
+                exists()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                false
+            }
+            if (present) {
+                misses = 0
                 delay(5000)
+                continue
+            }
+            if (++misses < 3) {
+                delay(1000)
                 continue
             }
             fileMutex.withLock {
@@ -1524,6 +1563,22 @@ object VideoDownloadManager {
             }
             break
         }
+    }
+
+    // Audit-28 #3: the post-join missing-file check gets the
+    // same re-check treatment — a single transient false there
+    // also deleted a finished/partial file as IsStopped.
+    private suspend fun streamGoneConfirmed(stream: StreamData): Boolean {
+        repeat(3) { attempt ->
+            val present = try {
+                stream.exists
+            } catch (_: Throwable) {
+                false
+            }
+            if (present) return false
+            if (attempt < 2) delay(500L * (attempt + 1))
+        }
+        return true
     }
 
     suspend fun downloadThing(
@@ -1914,7 +1969,7 @@ object VideoDownloadManager {
 
             // jobs are finished so we don't want to stop them anymore
             metadata.removeStopListener()
-            if (!stream.exists) metadata.type = DownloadType.IsStopped
+            if (streamGoneConfirmed(stream)) metadata.type = DownloadType.IsStopped
 
             // Audit-27: final cap verdict before the failure
             // return — the mid-stream cap throw lands here as
@@ -2371,7 +2426,7 @@ object VideoDownloadManager {
 
             metadata.removeStopListener()
 
-            if (!stream.exists) metadata.type = DownloadType.IsStopped
+            if (streamGoneConfirmed(stream)) metadata.type = DownloadType.IsStopped
 
             if (metadata.type == DownloadType.IsFailed) {
                 return@withContext metadata.failedStatus()
