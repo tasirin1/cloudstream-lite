@@ -309,8 +309,15 @@ object APIHolder {
                     }
                 } ?: false
 
-                val matchingTypes = types?.any { it.name.equals(media.format, true) } == true
-                if (lessAccurate) matchingTitles || matchingTypes && matchingYears else matchingTitles && matchingTypes && matchingYears
+                // Audit-25 #33: types=null means "no type
+                // filter", but `types?.any {...} == true` made
+                // it match NOTHING, so every such call returned
+                // null. Null passes the filter; it just gives
+                // no positive evidence for the lessAccurate
+                // relaxation, which still needs a real type hit.
+                val typeEvidence = types?.any { it.name.equals(media.format, true) } == true
+                val matchingTypes = types == null || typeEvidence
+                if (lessAccurate) matchingTitles || typeEvidence && matchingYears else matchingTitles && matchingTypes && matchingYears
             } ?: return null
 
             Tracker(
