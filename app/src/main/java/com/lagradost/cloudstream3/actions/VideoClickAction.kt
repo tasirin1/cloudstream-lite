@@ -172,6 +172,12 @@ abstract class VideoClickAction {
     /** Determines which plugin a given provider is from. This is the full path to the plugin. */
     var sourcePlugin: String? = null
 
+    // Audit-25 #15: set by launchResult; runActionSafe clears
+    // last_click_action when an action ends (bail, cancel or
+    // failure) without ever launching a result intent.
+    @Volatile
+    private var resultLaunched = false
+
     /** Even if VideoClickAction should not run any UI code, startActivity requires it,
      * this is a wrapper for runOnUiThread in a suspended safe context that bubble up exceptions  */
     @Throws
@@ -198,6 +204,7 @@ abstract class VideoClickAction {
             return
         }
 
+        resultLaunched = true
         uiThread {
             MainActivity.activityResultLauncher?.launchSafe(intent, options)
         }
@@ -244,21 +251,10 @@ abstract class VideoClickAction {
 
     /** Safe version of runAction, as we don't trust extension devs to handle exceptions */
     fun runActionSafe(context: Context?, video: ResultEpisode, result: LinkLoadingResult, index: Int?) = ioSafe {
+        resultLaunched = false
         try {
             runAction(context, video, result, index)
-            // Audit-24 #32: actions that never launched a
-            // result intent leave last_click_action stale for
-            // the next unrelated result. OpenInAppAction is
-            // the only consumer; others clear it here. (Its
-            // own dataless-intent bail also clears below via
-            // the failure paths in OpenInAppAction callers.)
-            if (this !is OpenInAppAction &&
-                getKey<String>("last_click_action") == uniqueId()
-            ) {
-                removeKey("last_click_action")
-                removeKey("last_opened")
-            }
-        }  catch (_ : NotImplementedError) {
+        } catch (_ : NotImplementedError) {
             CommonActivity.showToast("runAction has not been implemented for ${name.asStringNull(context)}, please contact the extension developer of $sourcePlugin", Toast.LENGTH_LONG)
         } catch (error : ErrorLoadingException) {
             CommonActivity.showToast(error.message, Toast.LENGTH_LONG)
@@ -267,6 +263,18 @@ abstract class VideoClickAction {
         } catch (t : Throwable) {
             logError(t)
             CommonActivity.showToast(t.toString(), Toast.LENGTH_LONG)
+        } finally {
+            // Audit-25 #15: a cancelled/bailed/failed action
+            // (dataless intent, no context, exception) left
+            // last_click_action + last_opened behind, so the
+            // next unrelated activity result ran this action's
+            // handler against a stale episode.
+            if (!resultLaunched &&
+                getKey<String>("last_click_action") == uniqueId()
+            ) {
+                removeKey("last_click_action")
+                removeKey("last_opened")
+            }
         }
     }
 }
