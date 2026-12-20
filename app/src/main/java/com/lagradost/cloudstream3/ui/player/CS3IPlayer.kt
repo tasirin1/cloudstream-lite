@@ -33,6 +33,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
@@ -78,12 +79,14 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.ErrorLoadingException
+import com.lagradost.cloudstream3.InternalAPI
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.debugAssert
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.network.buildDefaultClient
+import com.lagradost.cloudstream3.network.isPublicHttpUrlInternal
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.player.CustomDecoder.Companion.fixSubtitleAlignment
 import com.lagradost.cloudstream3.ui.player.live.LiveHelper
@@ -111,6 +114,7 @@ import org.chromium.net.CronetEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.uuid.toJavaUuid
@@ -127,6 +131,68 @@ const val toleranceBeforeUs = 300_000L
  * seek position, in microseconds. Must be non-negative.
  */
 const val toleranceAfterUs = 300_000L
+
+// Audit-28 #2: second-order player requests (HLS/DASH
+// segments, keys, init sections, audio/subtitle tracks,
+// DRM license POSTs) are initial requests as far as the
+// OkHttp redirect guard is concerned — their origin tag
+// is the LAN host itself, so it lets them through. When
+// the link the user chose is public, every request the
+// player spawns from it must stay public; a deliberately
+// LAN-hosted link keeps its LAN access. data: URIs never
+// touch the network and stay allowed.
+@OptIn(UnstableApi::class, InternalAPI::class)
+private class PublicOriginGuardedDataSource(
+    private val delegate: HttpDataSource,
+    private val originPublic: Boolean,
+) : HttpDataSource by delegate {
+    override fun open(dataSpec: DataSpec): Long {
+        if (originPublic) {
+            val scheme = dataSpec.uri.scheme?.lowercase()
+            val allowed = when (scheme) {
+                "http", "https" ->
+                    isPublicHttpUrlInternal(dataSpec.uri.toString())
+                "data" -> true
+                else -> false
+            }
+            if (!allowed) {
+                throw IOException(
+                    "Player request from a public link to a " +
+                        "non-public host blocked: " +
+                        dataSpec.uri.host
+                )
+            }
+        }
+        return delegate.open(dataSpec)
+    }
+}
+
+@OptIn(UnstableApi::class)
+private class PublicOriginGuardedDataSourceFactory(
+    private val delegate: HttpDataSource.Factory,
+    private val originPublic: Boolean,
+) : HttpDataSource.Factory {
+    override fun createDataSource(): HttpDataSource =
+        PublicOriginGuardedDataSource(
+            delegate.createDataSource(), originPublic
+        )
+
+    override fun setDefaultRequestProperties(
+        defaultRequestProperties: Map<String, String>
+    ): HttpDataSource.Factory {
+        delegate.setDefaultRequestProperties(defaultRequestProperties)
+        return this
+    }
+}
+
+private fun HttpDataSource.Factory.guardedForPublicOrigin(
+    originPublic: Boolean,
+): HttpDataSource.Factory =
+    if (originPublic) {
+        PublicOriginGuardedDataSourceFactory(this, true)
+    } else {
+        this
+    }
 
 @OptIn(UnstableApi::class)
 class CS3IPlayer : IPlayer {
@@ -971,7 +1037,8 @@ class CS3IPlayer : IPlayer {
         /// Create a small factory for small things, no cache, no cronet
         private fun createOnlineSource(
             headers: Map<String, String>?,
-            interceptor: Interceptor?
+            interceptor: Interceptor?,
+            originPublic: Boolean = false,
         ): HttpDataSource.Factory {
             val client = if (interceptor == null) {
                 app.baseClient
@@ -988,7 +1055,21 @@ class CS3IPlayer : IPlayer {
             if (!headers.isNullOrEmpty()) {
                 source.setDefaultRequestProperties(headers)
             }
-            return source
+            // Audit-28 #2: see PublicOriginGuardedDataSource.
+            return source.guardedForPublicOrigin(originPublic)
+        }
+
+        // Audit-28 #2: a link counts as a public origin if
+        // any URL it names is public (a playlist mixing a
+        // public item with LAN items must not pivot).
+        @OptIn(InternalAPI::class)
+        private fun linkOriginIsPublic(link: ExtractorLink): Boolean {
+            val urls = if (link is ExtractorLinkPlayList) {
+                link.playlist.map { it.url }
+            } else {
+                listOf(link.url)
+            }
+            return urls.any { isPublicHttpUrlInternal(it) }
         }
 
         fun tryCreateEngine(context: Context, diskCacheSize: Long): CronetEngine? {
@@ -1071,8 +1152,17 @@ class CS3IPlayer : IPlayer {
                 it.key.equals("User-Agent", ignoreCase = true)
             }?.value ?: USER_AGENT
 
+            // Audit-28 #2: Cronet follows redirects inside
+            // the engine, where no interceptor can veto a
+            // public-to-LAN hop (the OkHttp client carries
+            // PublicRedirectGuardInterceptor for exactly
+            // that). Public links therefore play through
+            // OkHttp; Cronet remains for deliberately
+            // LAN-hosted links, whose redirects may stay
+            // on the LAN.
+            val originPublic = linkOriginIsPublic(link)
             val source = if (interceptor == null) {
-                if (engine == null) {
+                if (engine == null || originPublic) {
                     Log.d(TAG, "Using DefaultHttpDataSource for ${link.name} (${link.type})")
                     OkHttpDataSource.Factory(app.baseClient).setUserAgent(userAgent)
                 } else {
@@ -1113,7 +1203,7 @@ class CS3IPlayer : IPlayer {
 
             return source.apply {
                 setDefaultRequestProperties(headers)
-            }
+            }.guardedForPublicOrigin(originPublic)
         }
 
         // Audit-7 #8: the offline source factory is built ONCE.
@@ -2312,6 +2402,7 @@ class CS3IPlayer : IPlayer {
         subHelper: PlayerSubtitleHelper,
         interceptor: Interceptor?,
         originHost: String? = null,
+        originPublic: Boolean = false,
     ): Pair<List<SingleSampleMediaSource>, List<SubtitleData>> {
         val activeSubtitles = ArrayList<SubtitleData>()
         val subSources = subHelper.getAllSubtitles().mapNotNull { sub ->
@@ -2347,7 +2438,8 @@ class CS3IPlayer : IPlayer {
                 SubtitleOrigin.URL -> {
                     val dataSourceFactory = createOnlineSource(
                         sub.headers,
-                        scopedInterceptor(interceptor, originHost, sub.getFixedUrl())
+                        scopedInterceptor(interceptor, originHost, sub.getFixedUrl()),
+                        originPublic,
                     )
                     activeSubtitles.add(sub)
                     SingleSampleMediaSource.Factory(dataSourceFactory)
@@ -2367,13 +2459,15 @@ class CS3IPlayer : IPlayer {
         audioTracks: List<AudioFile>,
         interceptor: Interceptor?,
         originHost: String? = null,
+        originPublic: Boolean = false,
     ): List<MediaSource> {
         return audioTracks.mapNotNull { audio ->
             try {
                 val mediaItem = getMediaItem(MimeTypes.AUDIO_UNKNOWN, audio.url)
                 val dataSourceFactory = createOnlineSource(
                     audio.headers,
-                    scopedInterceptor(interceptor, originHost, audio.url)
+                    scopedInterceptor(interceptor, originHost, audio.url),
+                    originPublic,
                 )
                 DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(mediaItem)
             } catch (e: Exception) {
@@ -2388,6 +2482,7 @@ class CS3IPlayer : IPlayer {
     }
 
     @SuppressLint("UnsafeOptInUsageError")
+    @OptIn(InternalAPI::class)
     @MainThread
     // Audit-14 #64: the retry parameter was never read by
     // the body and never passed by either caller — removed.
@@ -2410,6 +2505,27 @@ class CS3IPlayer : IPlayer {
             }
 
             currentLink = link
+
+            // Audit-28 #2: a DRM license URL is POSTed to
+            // by HttpMediaDrmCallback; from a public link
+            // it must not point into the LAN. The guarded
+            // data source below is the backstop, this
+            // fails the load with a clear error instead
+            // of a mid-playback DRM failure.
+            val originPublic = linkOriginIsPublic(link)
+            if (link is DrmExtractorLink && originPublic &&
+                !link.licenseUrl.isNullOrBlank() &&
+                !isPublicHttpUrlInternal(link.licenseUrl)
+            ) {
+                event(
+                    ErrorEvent(
+                        ErrorLoadingException(
+                            "DRM license URL leaves the public internet"
+                        )
+                    )
+                )
+                return
+            }
 
 
             val mediaItems = when (link) {
@@ -2453,7 +2569,10 @@ class CS3IPlayer : IPlayer {
             val onlineSourceFactory =
                 createVideoSource(
                     link = link,
-                    engine = tryCreateEngine(context, simpleCacheSize),
+                    // Audit-28 #2: no Cronet engine needed
+                    // for a public link (see createVideoSource).
+                    engine = if (originPublic) null else
+                        tryCreateEngine(context, simpleCacheSize),
                     interceptor = interceptor
                 )
 
@@ -2469,6 +2588,7 @@ class CS3IPlayer : IPlayer {
                 subHelper = subtitleHelper,
                 interceptor = interceptor,
                 originHost = originHost,
+                originPublic = originPublic,
             )
 
             // Create audio sources from ExtractorLink's audioTracks
@@ -2476,6 +2596,7 @@ class CS3IPlayer : IPlayer {
                 audioTracks = link.audioTracks,
                 interceptor = interceptor,
                 originHost = originHost,
+                originPublic = originPublic,
             )
 
             subtitleHelper.setActiveSubtitles(activeSubtitles.toSet())

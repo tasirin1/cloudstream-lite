@@ -26,6 +26,14 @@ import java.io.IOException
 // (legit mirrors/CDNs) pass unchanged. DNS rebinding (a
 // public name resolving to a private address) remains the
 // documented residual of isPublicHttpUrl.
+// Audit-28 #2: the app player needs the same public-host
+// veto for the requests OkHttp interceptors cannot see
+// (Cronet redirects, second-order segment/key/license
+// URLs). InternalAPI keeps it out of the extension ABI.
+@InternalAPI
+fun isPublicHttpUrlInternal(url: String?): Boolean =
+    isPublicHttpUrl(url)
+
 @InternalAPI
 class PublicRedirectGuardInterceptor(
     private val networkPass: Boolean,
