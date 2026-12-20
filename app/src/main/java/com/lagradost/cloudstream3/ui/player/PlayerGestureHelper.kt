@@ -128,6 +128,11 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
     /** White overlay inflated into exo_content_frame; alpha encodes extra brightness (0–1). */
     var brightnessOverlay: View? = null
     private var progressBarRightHideRunnable: Runnable? = null
+    // Audit-27: throttle Settings.System writes (see
+    // setBrightness) and cap the white overlay below opaque.
+    private var lastSystemBrightnessValue: Int = -1
+    private var lastSystemBrightnessWriteMs: Long = 0L
+    private var pendingBrightnessRunnable: Runnable? = null
 
     /** Gesture settings (read from prefs in initialize) */
     var swipeVerticalEnabled: Boolean = true
@@ -476,6 +481,24 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
      */
     fun setBrightness(brightness: Float) {
         if (useTrueSystemBrightness) {
+            // Audit-27: this runs per MOVE event; two
+            // Settings.System writes each time hammered the
+            // settings provider. Skip unchanged values and
+            // throttle to ~12 writes/s with a trailing write
+            // so the final value always lands.
+            val value = max(1, (brightness.coerceIn(0.0f, 1.0f) * 255).toInt())
+            if (value == lastSystemBrightnessValue) return
+            val now = System.currentTimeMillis()
+            val elapsed = now - lastSystemBrightnessWriteMs
+            if (elapsed < 80L) {
+                pendingBrightnessRunnable?.let { holdHandler.removeCallbacks(it) }
+                val runnable = Runnable { setBrightness(brightness) }
+                pendingBrightnessRunnable = runnable
+                holdHandler.postDelayed(runnable, 80L - elapsed)
+                return
+            }
+            pendingBrightnessRunnable?.let { holdHandler.removeCallbacks(it) }
+            pendingBrightnessRunnable = null
             try {
                 Settings.System.putInt(
                     (context as? Activity)?.contentResolver,
@@ -485,8 +508,10 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                 Settings.System.putInt(
                     (context as? Activity)?.contentResolver,
                     Settings.System.SCREEN_BRIGHTNESS,
-                    max(1, (brightness.coerceIn(0.0f, 1.0f) * 255).toInt())
+                    value
                 )
+                lastSystemBrightnessValue = value
+                lastSystemBrightnessWriteMs = now
             } catch (_: Exception) {
                 useTrueSystemBrightness = false
                 setBrightness(brightness)
@@ -518,7 +543,9 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
         if (lastBrightness != currentRequestedBrightness) setBrightness(currentRequestedBrightness)
 
         currentExtraBrightness = if (extraBrightnessEnabled && next > 1.0f) min(2.0f, next) - 1.0f else 0.0f
-        brightnessOverlay?.alpha = currentExtraBrightness
+        // Audit-27: cap overlay alpha below 100% — at 1.0 the
+        // white overlay was fully opaque and hid the video.
+        brightnessOverlay?.alpha = min(currentExtraBrightness, 0.85f)
         playerView.callbacks?.onBrightnessExtra(currentExtraBrightness)
 
         val rightHolder = playerView.playerProgressbarRightHolder ?: return
