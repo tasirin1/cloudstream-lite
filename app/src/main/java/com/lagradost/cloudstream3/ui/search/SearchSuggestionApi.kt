@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.ui.search
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.nicehttp.NiceResponse
@@ -13,7 +14,7 @@ import kotlinx.serialization.Serializable
  */
 object SearchSuggestionApi {
     private const val TMDB_API_URL = "https://api.themoviedb.org/3/search/multi"
-    private const val TMDB_API_KEY = "e6333b32409e02a4a6eba6fb7ff866bb"
+    private val TMDB_API_KEY: String get() = BuildConfig.TMDB_API_KEY
     
     @Serializable
     data class TmdbSearchResult(
@@ -37,7 +38,11 @@ object SearchSuggestionApi {
      * @return List of suggestion strings, empty list on failure
      */
     suspend fun getSuggestions(query: String): List<String> {
+        // Audit-27: no configured key = no network call at all
+        // (and the literal "null" from a missing property is
+        // not a key).
         if (query.isBlank() || query.length < 2) return emptyList()
+        if (TMDB_API_KEY.isBlank() || TMDB_API_KEY == "null") return emptyList()
         
         return try {
             val response = app.get(

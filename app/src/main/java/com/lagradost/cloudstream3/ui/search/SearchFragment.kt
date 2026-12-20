@@ -522,7 +522,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         val settingsManager = context?.let { PreferenceManager.getDefaultSharedPreferences(it) }
         val isAdvancedSearch = settingsManager?.getBoolean("advanced_search", true) ?: true
-        val isSearchSuggestionsEnabled = settingsManager?.getBoolean("search_suggestions_enabled", true) ?: true
+        // Audit-27: opt-in. Suggestions send every typed query
+        // to TMDB, so the default is OFF until the user enables
+        // it in settings (existing explicit choices are kept).
+        val isSearchSuggestionsEnabled = settingsManager?.getBoolean("search_suggestions_enabled", false) ?: false
 
         selectedSearchTypes = DataStoreHelper.searchPreferenceTags.toMutableList()
 
