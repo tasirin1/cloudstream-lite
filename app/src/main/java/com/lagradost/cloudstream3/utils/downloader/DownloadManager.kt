@@ -2715,24 +2715,43 @@ object VideoDownloadManager {
         // Audit-14 #11: written from service/UI threads, read
         // from IO coroutines — without @Volatile the reader can
         // spin on a stale value (same class as Audit-13 #6).
+        // Audit-26 #23: terminal transitions (completed /
+        // cancelled / failed) are claimed under one lock. The
+        // old check-then-set on @Volatile fields let two
+        // threads (notification Stop + download loop failure)
+        // both see the old false and both run cleanup — double
+        // Stop events, double subtitle deletion, status
+        // overwritten by whichever cleanup ran last. The lock
+        // is reentrant, so cleanup re-entering cancelDownload
+        // on the same thread (service Stop listener) is safe.
+        private val terminalStateLock = Any()
+
         @Volatile
         var isCompleted = false
             set(value) {
-                field = value
-                if (value) {
-                    removePauseListener()
-                    removeKey(KEY_RESUME_IN_QUEUE, downloadQueueWrapper.id.toString())
-                    // Do not emit events when completed as it may also trigger on cancellation.
+                synchronized(terminalStateLock) {
+                    field = value
+                    if (value) {
+                        removePauseListener()
+                        removeKey(KEY_RESUME_IN_QUEUE, downloadQueueWrapper.id.toString())
+                        // Do not emit events when completed as it may also trigger on cancellation.
 
 
-                    // Force refresh the queue when completed.
-                    // May lead to some redundant calls, but ensures that the queue is always up to date.
-                    DownloadQueueManager.forceRefreshQueue()
+                        // Force refresh the queue when completed.
+                        // May lead to some redundant calls, but ensures that the queue is always up to date.
+                        DownloadQueueManager.forceRefreshQueue()
+                    }
                 }
             }
 
         /** Cancels all active jobs and sets instance to failed. */
         fun cancelDownload() {
+            // Audit-26 #23: a Stop landing after completion or
+            // failure must not run the stopped cleanup over the
+            // terminal state (it deleted the finished
+            // download's subtitles and overwrote Done/Failed
+            // with Stopped). Already-cancelled is a no-op too.
+            if (isCompleted || isFailed || isCancelled) return
             val cause = "Cancel call from cancelDownload"
             this.subtitleDownloadJob?.cancel(cause)
             this.linkLoadingJob?.cancel(cause)
@@ -2788,12 +2807,14 @@ object VideoDownloadManager {
         @Volatile
         var isCancelled = false
             set(value) {
-                val oldField = field
-                field = value
+                synchronized(terminalStateLock) {
+                    val oldField = field
+                    field = value
 
-                // Clean up cancelled work, but only once
-                if (value && !oldField) {
-                    cleanup(DownloadType.IsStopped)
+                    // Clean up cancelled work, but only once
+                    if (value && !oldField) {
+                        cleanup(DownloadType.IsStopped)
+                    }
                 }
             }
 
@@ -2803,12 +2824,14 @@ object VideoDownloadManager {
         @Volatile
         var isFailed = false
             set(value) {
-                val oldField = field
-                field = value
+                synchronized(terminalStateLock) {
+                    val oldField = field
+                    field = value
 
-                // Clean up failed work, but only once
-                if (value && !oldField) {
-                    cleanup(DownloadType.IsFailed)
+                    // Clean up failed work, but only once
+                    if (value && !oldField) {
+                        cleanup(DownloadType.IsFailed)
+                    }
                 }
             }
 

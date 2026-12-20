@@ -298,18 +298,24 @@ object DownloadQueueManager {
 
     /** Removes all objects with the same id from the internal persistent queue  */
     fun removeFromQueue(id: Int) {
-        ioSafe {
-            remove(id)
-            setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
-        }
+        // Audit-26 #23: this ran in a detached ioSafe launch.
+        // A cancel followed by a fast re-download queued the
+        // new entry first and the delayed removal then deleted
+        // THAT; a queue pop in the window also started the
+        // just-cancelled download. Removal is a StateFlow
+        // update plus a status event — do it synchronously so
+        // cancel is ordered against add/pop.
+        remove(id)
+        setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
     }
 
     /** Moves an already-queued download to a new position.
      * Missing, active, or cancelled items are not re-inserted. */
     fun reorderItem(downloadQueueWrapper: DownloadQueueWrapper, newPosition: Int) {
-        ioSafe {
-            reorder(downloadQueueWrapper, newPosition)
-        }
+        // Audit-26 #23: same ordering argument as
+        // removeFromQueue — two async drags could land in
+        // reverse order.
+        reorder(downloadQueueWrapper, newPosition)
     }
 
     /** Add a new object to the queue. Will not queue completed downloads or current downloads. */
