@@ -40,6 +40,8 @@ import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.deleteFilesAndUpdateSettings
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadDeleteEvent
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.getDownloadFileInfo
+import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.getDownloadQueuePackage
+import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.getDownloadResumePackage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -217,9 +219,15 @@ class DownloadViewModel : ViewModel() {
             settingsManager.edit {
                 cached.forEach { header ->
                     val downloads = totalDownloads[header.id] ?: 0
-                    val bytes = totalBytesUsedByChild[header.id] ?: 0
 
-                    if ( (downloads <= 0 || bytes <= 0) && !resumeWatchingIds.contains(header.id) ) {
+                    // Audit-25 #2: bytes <= 0 alone is not proof
+                    // the header is redundant — a download whose
+                    // total size is still unknown (chunked/HLS)
+                    // or whose file does not exist yet reports
+                    // 0 bytes, and pruning here removed its
+                    // header permanently. Only a header with no
+                    // downloads at all is redundant.
+                    if (downloads <= 0 && !resumeWatchingIds.contains(header.id)) {
                         Log.i(TAG, "Removing download header key: ${header.id}")
                         val oldPAth = getFolderName(DOWNLOAD_HEADER_CACHE, header.id.toString())
                         val newPath =
@@ -330,12 +338,21 @@ class DownloadViewModel : ViewModel() {
 
         children.forEach { child ->
             val childFile = getDownloadFileInfo(context, child.id)
+            // Audit-25 #2: a persisted resume/queue package
+            // means this episode is a real pending download
+            // whose file may not exist yet (or is still tiny);
+            // it must not be pruned as redundant, and it counts
+            // as a download so its header survives too.
+            val hasResumePackage = getDownloadResumePackage(context, child.id) != null ||
+                getDownloadQueuePackage(context, child.id) != null
 
             if (childFile == null) {
                 // It may not be a redundant child if something is currently downloading.
                 // DOWNLOAD_EPISODE_CACHE gets created before KEY_DOWNLOAD_INFO in the downloader
                 // leading to valid situations where getDownloadFileInfo is null, but we do not want to remove DOWNLOAD_EPISODE_CACHE
-                if (!DownloadQueueService.isRunning && downloadInstances.value.isEmpty() && DownloadQueueManager.queue.value.isEmpty()) {
+                if (hasResumePackage) {
+                    totalDownloads.merge(child.parentId, 1, Int::plus)
+                } else if (!DownloadQueueService.isRunning && downloadInstances.value.isEmpty() && DownloadQueueManager.queue.value.isEmpty()) {
                     redundantDownloads.add(child.parentId to child.id)
                 }
                 return@forEach
@@ -348,14 +365,19 @@ class DownloadViewModel : ViewModel() {
                 // a permanent ghost entry the user could not see
                 // or delete. Treat them like missing file info
                 // above: redundant when nothing is downloading.
-                if (!DownloadQueueService.isRunning && downloadInstances.value.isEmpty() && DownloadQueueManager.queue.value.isEmpty()) {
+                if (hasResumePackage) {
+                    totalDownloads.merge(child.parentId, 1, Int::plus)
+                } else if (!DownloadQueueService.isRunning && downloadInstances.value.isEmpty() && DownloadQueueManager.queue.value.isEmpty()) {
                     redundantDownloads.add(child.parentId to child.id)
                 }
                 return@forEach
             }
 
-            val len = childFile.totalBytes
+            // Audit-25 #2: totalBytes <= 0 means the total is
+            // unknown, not that nothing was downloaded; the
+            // bytes already on disk are the floor.
             val flen = childFile.fileLength
+            val len = maxOf(childFile.totalBytes, flen)
 
             totalBytesUsedByChild.merge(child.parentId, len, Long::plus)
             currentBytesUsedByChild.merge(child.parentId, flen, Long::plus)
