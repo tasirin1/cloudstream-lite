@@ -62,7 +62,7 @@ class LibraryViewModel : ViewModel() {
         allApis.firstOrNull { it.name == lastSelection } ?: allApis.firstOrNull()
     }
 
-    private var _currentSyncApi = resolveSyncApi()
+    private var _currentSyncApi: AuthRepo? = resolveSyncApi()
     val currentSyncApi get() = _currentSyncApi
 
     private fun setCurrentSyncApi(api: AuthRepo?, persist: Boolean) {
