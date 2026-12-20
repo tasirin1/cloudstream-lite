@@ -628,6 +628,17 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     override fun onResume() {
         super.onResume()
         setActivityInstance(this)
+        // Audit-27 #11: returning from device-lock settings.
+        if (biometricAwaitingDeviceLock) {
+            biometricAwaitingDeviceLock = false
+            if (deviceHasPasswordPinLock(this)) {
+                startBiometricAuthentication(
+                    this, R.string.biometric_authentication_title, false
+                )
+            } else {
+                onAuthenticationError()
+            }
+        }
     }
 
     override fun onPause() {
@@ -1780,20 +1791,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
         biometricPending = false
         finish()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (biometricAwaitingDeviceLock) {
-            biometricAwaitingDeviceLock = false
-            if (deviceHasPasswordPinLock(this)) {
-                startBiometricAuthentication(
-                    this, R.string.biometric_authentication_title, false
-                )
-            } else {
-                onAuthenticationError()
-            }
-        }
     }
 
     suspend fun checkGithubConnectivity(): Boolean {
