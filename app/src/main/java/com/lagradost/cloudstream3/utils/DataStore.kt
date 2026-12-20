@@ -180,10 +180,44 @@ object DataStore {
         return PreferenceManager.getDefaultSharedPreferences(this)
     }
 
+    // Audit-26 #71: getKeys used prefs.all, copying the
+    // ENTIRE map (values included — large JSON strings) on
+    // every call just to list keys. Maintain a key index
+    // updated by a change listener; built once per prefs.
+    private val keyIndex =
+        java.util.WeakHashMap<SharedPreferences, MutableSet<String>>()
+    private val keyIndexListeners =
+        java.util.WeakHashMap<SharedPreferences, SharedPreferences.OnSharedPreferenceChangeListener>()
+
+    private fun keySet(prefs: SharedPreferences): Set<String> {
+        synchronized(keyIndex) {
+            keyIndex[prefs]?.let { return HashSet(it) }
+            val keys = HashSet(prefs.all.keys)
+            keyIndex[prefs] = keys
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+                synchronized(keyIndex) {
+                    val set = keyIndex[sp] ?: return@OnSharedPreferenceChangeListener
+                    if (key == null) {
+                        // clear() — rebuild lazily next time
+                        keyIndex.remove(sp)
+                    } else if (sp.contains(key)) {
+                        set.add(key)
+                    } else {
+                        set.remove(key)
+                    }
+                }
+            }
+            keyIndexListeners[prefs] = listener
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            return HashSet(keys)
+        }
+    }
+
     fun Context.getKeys(folder: String): List<String> {
         // Ensure that the folder ends with "/" to prevent matching with other folders
         val fixedFolder = folder.trimEnd('/') + "/"
-        return this.getSharedPrefs().all.keys.filter { it.startsWith(fixedFolder) }
+        return keySet(this.getSharedPrefs())
+            .filter { it.startsWith(fixedFolder) }
     }
 
     fun Context.removeKey(folder: String, path: String) {
