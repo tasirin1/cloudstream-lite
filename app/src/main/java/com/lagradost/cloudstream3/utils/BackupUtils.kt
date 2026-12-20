@@ -55,6 +55,11 @@ object BackupUtils {
     // Audit-6 #23: generous ceiling for a settings backup file;
     // anything larger is not a backup this app wrote.
     private const val MAX_RESTORE_FILE_BYTES = 50_000_000L
+    // Audit-26 #58: key/value caps (a 50 MB file of tiny keys
+    // could otherwise plant ~millions of prefs entries).
+    private const val MAX_RESTORE_KEYS = 50_000
+    private const val MAX_RESTORE_KEY_CHARS = 512
+    private const val MAX_RESTORE_VALUE_CHARS = 5_000_000
 
     /**
      * No sensitive or breaking data in the backup
@@ -224,22 +229,14 @@ object BackupUtils {
         // through; a hostile/corrupt backup half-applied.
         validateBackupVars(backupFile.settings)
         validateBackupVars(backupFile.datastore)
+        // Audit-26 #58: one editor + commit per prefs file —
+        // twelve separate apply() calls could half-apply on
+        // process death and reported success regardless.
         if (restoreSettings) {
-            context.restoreMap(backupFile.settings.bool, true)
-            context.restoreMap(backupFile.settings.int, true)
-            context.restoreMap(backupFile.settings.string, true)
-            context.restoreMap(backupFile.settings.float, true)
-            context.restoreMap(backupFile.settings.long, true)
-            context.restoreMap(backupFile.settings.stringSet, true)
+            context.restoreVars(backupFile.settings, true)
         }
-
         if (restoreDataStore) {
-            context.restoreMap(backupFile.datastore.bool)
-            context.restoreMap(backupFile.datastore.int)
-            context.restoreMap(backupFile.datastore.string)
-            context.restoreMap(backupFile.datastore.float)
-            context.restoreMap(backupFile.datastore.long)
-            context.restoreMap(backupFile.datastore.stringSet)
+            context.restoreVars(backupFile.datastore)
         }
 
         // Audit-3 #9: the restores above wrote through a raw Editor,
@@ -270,6 +267,7 @@ object BackupUtils {
         fun checkKeys(map: Map<String, *>? ) {
             map?.keys?.forEach { key ->
                 require(key.isNotBlank()) { "Blank backup key" }
+                require(key.length <= MAX_RESTORE_KEY_CHARS) { "Backup key too long" }
                 require(seen.add(key)) { "Duplicate backup key with conflicting types: $key" }
             }
         }
@@ -280,7 +278,14 @@ object BackupUtils {
         }
         vars.stringSet?.forEach { (key, value) ->
             require(value != null) { "Null string set in backup: $key" }
+            value?.forEach {
+                require(it.length <= MAX_RESTORE_VALUE_CHARS) { "Backup value too long" }
+            }
         }
+        vars.string?.values?.forEach {
+            require(it.length <= MAX_RESTORE_VALUE_CHARS) { "Backup value too long" }
+        }
+        require(seen.size <= MAX_RESTORE_KEYS) { "Too many backup keys" }
     }
 
     fun backup(context: Context?) = ioSafe {
@@ -465,17 +470,21 @@ object BackupUtils {
         }
     }
 
-    private fun <T> Context.restoreMap(
-        map: Map<String, T>?,
+    private fun Context.restoreVars(
+        vars: BackupVars,
         isEditingAppSettings: Boolean = false,
     ) {
         val editor = DataStore.editor(this, isEditingAppSettings)
-        map?.forEach {
-            if (it.key.isTransferable()) {
-                editor.setKeyRaw(it.key, it.value)
+        fun <T> putAll(map: Map<String, T>?) {
+            map?.forEach {
+                if (it.key.isTransferable()) {
+                    editor.setKeyRaw(it.key, it.value)
+                }
             }
         }
-        editor.apply()
+        putAll(vars.bool); putAll(vars.int); putAll(vars.string)
+        putAll(vars.float); putAll(vars.long); putAll(vars.stringSet)
+        check(editor.commit()) { "Backup restore commit failed" }
     }
 
     /**

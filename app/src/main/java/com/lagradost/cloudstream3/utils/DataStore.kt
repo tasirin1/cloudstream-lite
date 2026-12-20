@@ -133,6 +133,9 @@ data class Editor(
         return false
     }
 
+    /** Synchronous commit; false if the write failed. */
+    fun commit(): Boolean = editor.commit()
+
     fun apply() {
         // Fork fix (audit #41): no forced System.gc() on every write;
         // it stalled the calling thread for no benefit.
