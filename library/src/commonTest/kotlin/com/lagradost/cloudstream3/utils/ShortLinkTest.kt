@@ -23,6 +23,19 @@ class ShortLinkTest {
         assertFalse(ShortLink.isShortLink(""))
     }
 
+    // Audit-26 #10: hop results are vetted.
+    @Test
+    fun unshortenVetsHopResults() = runTest {
+        val js = "https://linksafe.cc/?url=amF2YXNjcmlwdDphbGVydCgxKQ=="
+        assertEquals(js, ShortLink.unshorten(js))
+        val lan = "https://linksafe.cc/?url=aHR0cDovLzE5Mi4xNjguMS4xL2FkbWlu"
+        assertEquals(lan, ShortLink.unshorten(lan))
+        assertEquals(
+            "https://example.com/ok",
+            ShortLink.unshorten("https://linksafe.cc/?url=aHR0cHM6Ly9leGFtcGxlLmNvbS9vaw==")
+        )
+    }
+
     @Test
     fun unshortenToleratesMalformedInput() = runTest {
         assertEquals("not a url ::", ShortLink.unshorten("not a url ::"))

@@ -1,7 +1,8 @@
 package com.lagradost.cloudstream3.utils
 
-import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.base64Decode
+import com.lagradost.cloudstream3.extractors.helper.getPublic
+import com.lagradost.cloudstream3.extractors.helper.resolvePublicHttpUrl
 import com.lagradost.cloudstream3.utils.StringUtils.decodeUrl
 import com.lagradost.nicehttp.NiceResponse
 import io.ktor.http.Url
@@ -102,13 +103,29 @@ object ShortLink {
                 return currentUrl.trim()
             }
             if (next.isBlank()) break
-            currentUrl = next
+            // Audit-26 #10: vet every hop result before it is
+            // fetched or returned — a shortener page could
+            // hand back javascript:/file:/LAN destinations,
+            // which then flowed to extractors/player unchecked.
+            val vetted = vettedNext(next, currentUrl) ?: break
+            currentUrl = vetted
         }
         return currentUrl.trim()
     }
 
+    private fun vettedNext(next: String, current: String): String? {
+        val trimmed = next.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.contains("://") &&
+            !trimmed.startsWith("http://", true) &&
+            !trimmed.startsWith("https://", true)
+        ) return null
+        val base = if ("://" in current) current else "https://$current"
+        return resolvePublicHttpUrl(trimmed, base)
+    }
+
     suspend fun unshortenAdfly(url: String): String {
-        val html = app.get(url).text
+        val html = (getPublic(url) ?: return url).text
         val ysmm = Regex("""var ysmm =.*;?""").find(html)?.value ?: return url
         if (ysmm.isNotEmpty()) {
             var left = ""
@@ -155,7 +172,7 @@ object ShortLink {
                 url.replace("http://linkup.pro/speedx", "http://speedvideo.net")
 
             else -> {
-                r = app.get(url, allowRedirects = true)
+                r = getPublic(url) ?: return url
                 url = r.url
                 val link =
                     Regex("<iframe[^<>]*src=\\'([^'>]*)\\'[^<>]*>").find(r.text)?.groupValues?.get(1)
@@ -174,19 +191,17 @@ object ShortLink {
             url = short
         }
         if (r == null) {
-            r = app.get(
-                url,
-                allowRedirects = false
-            )
-            if (r.headers["location"] != null) {
-                url = r.headers["location"].toString()
-            }
+            // Audit-26 #10: this fetch targets a URL decoded
+            // from the shortener page — public-guarded, with
+            // redirects re-vetted per hop by getPublic.
+            r = getPublic(url) ?: return url
+            url = r.url
         }
         if (url.contains("snip.")) {
             if (url.contains("out_generator")) {
                 url = Regex("url=(.*)\$").find(url)?.groupValues?.get(1) ?: url
             } else if (url.contains("/decode/")) {
-                url = app.get(url, allowRedirects = true).url
+                url = (getPublic(url) ?: return url).url
             }
         }
         return url
@@ -200,7 +215,7 @@ object ShortLink {
     }
 
     suspend fun unshortenNuovoIndirizzo(url: String): String {
-        val soup = app.get(url, allowRedirects = true)
+        val soup = getPublic(url) ?: return url
         val header = soup.headers["refresh"]
         val link: String = if (header != null) {
             header.substringAfter("=")
@@ -211,12 +226,12 @@ object ShortLink {
     }
 
     suspend fun unshortenNuovoLink(url: String): String {
-        return app.get(url, allowRedirects = true).document.selectFirst("a")?.attr("href") ?: url
+        return (getPublic(url) ?: return url).document.selectFirst("a")?.attr("href") ?: url
 
     }
 
     suspend fun unshortenUprot(url: String): String {
-        val page = app.get(url).text
+        val page = (getPublic(url) ?: return url).text
         Regex("""<a[^>]+href="([^"]+)".*Continue""").findAll(page)
             .map { it.value.replace("""<a href="""", "") }
             .toList().forEach { link ->
@@ -235,7 +250,7 @@ object ShortLink {
     }
 
     suspend fun unshortenIsecure(url: String): String {
-        val doc = app.get(url).document
+        val doc = (getPublic(url) ?: return url).document
         return doc.selectFirst("iframe")?.attr("src")?.trim() ?: url
     }
 }
