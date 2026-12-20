@@ -72,7 +72,7 @@ jobs:
     # library tests ran here, so app regressions shipped in
     # releases that PR `check` never saw.
     - name: Run unit tests
-      run: ./gradlew :library:jvmTest :shared:jvmTest :app:testPrereleaseReleaseUnitTest
+      run: ./gradlew :library:jvmTest :shared:jvmTest :app:testPrereleaseDebugUnitTest
 
     - name: Build lite release
       run: ./gradlew assemblePrereleaseRelease
