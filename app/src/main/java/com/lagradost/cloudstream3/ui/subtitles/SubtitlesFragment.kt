@@ -31,6 +31,7 @@ import androidx.preference.PreferenceManager
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.jaredrummler.android.colorpicker.ColorPickerDialog
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKeyRaw
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.CommonActivity.onColorSelectedEvent
 import com.lagradost.cloudstream3.CommonActivity.onDialogDismissedEvent
@@ -342,6 +343,10 @@ class SubtitlesFragment : BaseDialogFragment<SubtitleSettingsBinding>(
                 subtitleStyleState.value = style
             }
             this.setKey(SUBTITLE_KEY, style)
+            // Audit-28 #10: remember what we wrote so
+            // getCurrentSavedStyle can tell our own write apart
+            // from an external one (backup restore).
+            lastSeenStyleRaw = getKeyRaw(SUBTITLE_KEY)
         }
 
         val defaultSubtitleStyle = SaveCaptionStyle(
@@ -361,7 +366,24 @@ class SubtitlesFragment : BaseDialogFragment<SubtitleSettingsBinding>(
                     .let { it.copy(font = it.font?.normalized) }
             )
 
+        // Audit-28 #10: subtitleStyleState is seeded once when
+        // the companion loads. A backup restore (or profile
+        // switch) rewrites SUBTITLE_KEY behind our back, and
+        // the stale cached style kept winning until restart.
+        // Compare the raw stored string (cheap) and re-parse
+        // only when it actually changed under us.
+        private var lastSeenStyleRaw: String? = getKeyRaw(SUBTITLE_KEY)
+
         fun getCurrentSavedStyle(): SaveCaptionStyle {
+            val raw = getKeyRaw(SUBTITLE_KEY)
+            if (raw != lastSeenStyleRaw) {
+                lastSeenStyleRaw = raw
+                val restored = getKey<SaveCaptionStyle>(SUBTITLE_KEY)
+                    ?.let { it.copy(font = it.font?.normalized) }
+                if (restored != null && restored != subtitleStyleState.value) {
+                    subtitleStyleState.value = restored
+                }
+            }
             return subtitleStyleState.value
         }
 
