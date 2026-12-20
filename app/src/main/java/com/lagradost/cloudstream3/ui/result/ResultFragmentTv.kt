@@ -142,7 +142,17 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
      * Force focus any play button.
      * Note that this will steal any focus if the episode loading is too slow (unlikely).
      */
+    // Audit-26 #37: emissions (resume/movie/episodes) used to
+    // requestFocus unconditionally, stealing TV focus from
+    // wherever the user had navigated on every re-emission.
+    // Only claim focus when nothing valid holds it.
+    private fun hasValidFocus(): Boolean {
+        val focus = activity?.currentFocus ?: return false
+        return focus.isVisible && focus != binding?.root
+    }
+
     private fun focusPlayButton() {
+        if (hasValidFocus()) return
         binding?.resultPlayMovieButton?.requestFocus()
         binding?.resultPlaySeriesButton?.requestFocus()
         binding?.resultResumeSeriesButton?.requestFocus()
@@ -653,9 +663,11 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                     }
 
                     resultPlayMovie.isVisible = !comingSoon && resultResumeSeries.isGone
-                    if (comingSoon) {
-                        resultBookmarkButton.requestFocus()
-                    } else resultPlayMovieButton.requestFocus()
+                    if (!hasValidFocus()) {
+                        if (comingSoon) {
+                            resultBookmarkButton.requestFocus()
+                        } else resultPlayMovieButton.requestFocus()
+                    }
 
                     // Stops last button right focus
                     resultSearchButton.nextFocusRightId = R.id.result_search_Button
@@ -769,7 +781,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
         observeNullable(viewModel.episodes) { episodes ->
             if (episodes == null) return@observeNullable
             binding.apply {
-                if (comingSoon) resultBookmarkButton.requestFocus()
+                if (comingSoon && !hasValidFocus()) resultBookmarkButton.requestFocus()
 
                 //    resultEpisodeLoading.isVisible = episodes is Resource.Loading
                 if (episodes is Resource.Success) {
