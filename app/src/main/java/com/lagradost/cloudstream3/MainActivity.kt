@@ -9,6 +9,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.Log
 import android.view.Gravity
@@ -675,10 +676,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     private var lastNavTime = 0L
     private fun onNavDestinationSelected(item: MenuItem, navController: NavController): Boolean {
-        val currentTime = System.currentTimeMillis()
-        // safeDebounce: Check if a previous tap happened within the last 400ms
+        // Audit-25 #42: elapsedRealtime, not wall clock (a
+        // clock change could debounce navigation for
+        // minutes), and the window only starts on a tap
+        // that actually navigates — tapping the current
+        // destination or a failed navigate used to eat the
+        // next real tap within 400ms.
+        val currentTime = SystemClock.elapsedRealtime()
         if (currentTime - lastNavTime < 400) return false
-        lastNavTime = currentTime
 
         val destinationId = item.itemId
 
@@ -728,6 +733,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
         return try {
             navController.navigate(destinationId, null, builder.build())
+            lastNavTime = currentTime
             navController.currentDestination?.matchDestination(destinationId) == true
         } catch (e: IllegalArgumentException) {
             Log.e("NavigationError", "Failed to navigate: ${e.message}")

@@ -42,6 +42,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Callable
 import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 object VideoClickActionHolder {
     /**
@@ -190,8 +192,17 @@ abstract class VideoClickAction {
             }
         }
         CommonActivity.activity?.runOnUiThread(future) ?: throw ErrorLoadingException("No UI Activity, this should never happened")
+        // Audit-25 #42: unbounded get() — if the activity
+        // died between the null check and runOnUiThread
+        // posting, the task never ran and this IO thread
+        // (and the whole action) hung forever.
         val result = withContext(Dispatchers.IO) {
-            return@withContext future.get()
+            try {
+                future.get(10, TimeUnit.SECONDS)
+            } catch (e: TimeoutException) {
+                future.cancel(false)
+                throw ErrorLoadingException("UI thread did not respond")
+            }
         }
         return result.getOrThrow()
     }
