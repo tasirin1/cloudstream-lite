@@ -1182,7 +1182,11 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             helper.runDefault()
             return
         }
-        val currentFocus = activity?.currentFocus ?: run {
+        val currentFocus = activity?.currentFocus?.takeIf {
+            // Audit-26 #93: a detached/stale focus view must
+            // not drive back-press focus moves.
+            it.isAttachedToWindow && it.isShown
+        } ?: run {
             helper.runDefault()
             return
         }
@@ -1202,14 +1206,23 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 binding?.homeMasterRecycler?.scrollToPosition(0)
                 // Defer focus request until after scroll ends
                 binding?.homeChangeApi?.post {
-                    binding?.homeChangeApi?.requestFocus()
+                    // Audit-26 #93: the posted focus request
+                    // can land after the view is gone/hidden.
+                    val target = binding?.homeChangeApi
+                    if (isAdded && target != null &&
+                        target.isAttachedToWindow && target.isShown
+                    ) {
+                        target.requestFocus()
+                    }
                 }
             }
             // Case 2: Focus is on plugin selector or nearby buttons -> Move to home navigation
             currentFocus.id == R.id.home_change_api ||
             currentFocus.id == R.id.home_preview_reload_provider ||
             currentFocus.id == R.id.home_preview_search_button -> {
-                activity?.findViewById<View>(R.id.navigation_home)?.requestFocus()
+                activity?.findViewById<View>(R.id.navigation_home)
+                    ?.takeIf { it.isAttachedToWindow && it.isShown }
+                    ?.requestFocus()
             }
             // Case 3: Any other location -> Use default back behavior
             else -> helper.runDefault()
