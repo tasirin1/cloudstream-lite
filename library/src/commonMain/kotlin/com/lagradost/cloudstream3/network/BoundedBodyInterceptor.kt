@@ -1,0 +1,114 @@
+package com.lagradost.cloudstream3.network
+
+import com.lagradost.cloudstream3.InternalAPI
+import okhttp3.Interceptor
+import okhttp3.MediaType
+import okhttp3.Response
+import okhttp3.ResponseBody
+import okio.Buffer
+import okio.BufferedSource
+import okio.ForwardingSource
+import okio.Source
+import okio.buffer
+import java.io.IOException
+
+// Audit-27 #5: extractor page fetches read the whole body
+// into RAM (NiceResponse.text/.document), and OkHttp's
+// transparent gzip means a small compressed payload can
+// expand without bound — a gzip bomb from any hostile or
+// compromised host page OOMs the STB. NiceHttp's API cannot
+// be changed without breaking extensions, so the bound
+// lives in the shared client as an application interceptor
+// (application interceptors see the body AFTER Bridge
+// decompression, unlike network interceptors).
+//
+// Only document-shaped responses are capped: text/*, JSON,
+// XML and script types — the things extractors parse.
+// Media, archives, octet-stream downloads and 206 range
+// responses (player seeking, download resume) pass
+// untouched, as do responses with no Content-Type, which
+// large-file servers too often omit.
+@InternalAPI
+class BoundedBodyInterceptor(
+    private val maxBytes: Long = MAX_DOCUMENT_BYTES,
+) : Interceptor {
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val response = chain.proceed(chain.request())
+        val body = response.body ?: return response
+        if (response.code !in 200..299 || response.code == 206) {
+            return response
+        }
+        val contentType = body.contentType() ?: return response
+        if (!isDocumentType(contentType)) return response
+        // A truthful over-cap Content-Length fails fast
+        // instead of streaming 32 MiB first; a lying or
+        // absent one is caught by the limiting source.
+        // (After transparent gzip, OkHttp strips
+        // Content-Length, so this mainly covers plain
+        // oversized documents.)
+        if (body.contentLength() > maxBytes) {
+            body.close()
+            throw IOException(
+                "Document body exceeds $maxBytes bytes " +
+                    "(${body.contentLength()} declared)"
+            )
+        }
+        return response.newBuilder()
+            .body(LimitedResponseBody(body, maxBytes))
+            .build()
+    }
+
+    private fun isDocumentType(contentType: MediaType): Boolean {
+        val type = contentType.type.lowercase()
+        val subtype = contentType.subtype.lowercase()
+        return type == "text" ||
+            subtype == "json" || subtype.endsWith("+json") ||
+            subtype == "xml" || subtype.endsWith("+xml") ||
+            subtype == "javascript" || subtype == "ecmascript" ||
+            subtype == "x-www-form-urlencoded"
+    }
+
+    private class LimitedResponseBody(
+        private val delegate: ResponseBody,
+        private val maxBytes: Long,
+    ) : ResponseBody() {
+        override fun contentType(): MediaType? = delegate.contentType()
+
+        override fun contentLength(): Long = delegate.contentLength()
+
+        override fun source(): BufferedSource =
+            LimitingSource(delegate.source(), maxBytes).buffer()
+    }
+
+    private class LimitingSource(
+        delegate: Source,
+        private val maxBytes: Long,
+    ) : ForwardingSource(delegate) {
+        private var total: Long = 0
+
+        override fun read(sink: Buffer, byteCount: Long): Long {
+            // Read at most one byte past the cap so an
+            // over-cap body is detected, not truncated
+            // silently into a parseable-looking document.
+            val allowed = maxBytes + 1 - total
+            if (allowed <= 0) {
+                throw IOException("Document body exceeds $maxBytes bytes")
+            }
+            val read = super.read(sink, minOf(byteCount, allowed))
+            if (read > 0) {
+                total += read
+                if (total > maxBytes) {
+                    throw IOException(
+                        "Document body exceeds $maxBytes bytes"
+                    )
+                }
+            }
+            return read
+        }
+    }
+
+    companion object {
+        const val MAX_DOCUMENT_BYTES: Long = 32L * 1024 * 1024
+    }
+}

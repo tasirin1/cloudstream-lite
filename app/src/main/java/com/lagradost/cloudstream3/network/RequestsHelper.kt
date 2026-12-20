@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.InternalAPI
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.network.BoundedBodyInterceptor
 import com.lagradost.cloudstream3.network.PublicRedirectGuardInterceptor
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.nicehttp.Requests
@@ -96,6 +97,9 @@ private fun buildClientLocked(
         // may not redirect (GET or POST) into the LAN, while
         // deliberate LAN sources and public mirrors pass.
         .addInterceptor(PublicRedirectGuardInterceptor(networkPass = false))
+        // Audit-27 #5: cap document-shaped bodies (extractor
+        // pages) at 32 MiB after gzip decompression.
+        .addInterceptor(BoundedBodyInterceptor())
         .addNetworkInterceptor(PublicRedirectGuardInterceptor(networkPass = true))
         .apply {
             if (ignoreSSL) {
