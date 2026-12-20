@@ -230,8 +230,16 @@ object DownloadQueueManager {
             Log.d(TAG, "Cannot start download queue service, null context.")
             return
         }
-        // Do not restart the download queue service
-        if (DownloadQueueService.isRunning) {
+        // Do not restart the download queue service while its
+        // collector is alive. Audit-25 #19: isRunning alone
+        // stranded the queue — the collector can end (drained
+        // queue) while the service still exists, and trusting
+        // the flag meant the newly queued download was never
+        // started. Re-sending the intent revives the collector
+        // in onStartCommand.
+        if (DownloadQueueService.isRunning &&
+            DownloadQueueService.activeQueueJob?.isActive == true
+        ) {
             return
         }
         ioSafe {

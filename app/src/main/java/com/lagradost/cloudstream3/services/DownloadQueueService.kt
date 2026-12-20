@@ -179,6 +179,15 @@ class DownloadQueueService : Service() {
 
         downloadEvent += downloadEventListener
 
+        // Audit-25 #19: a START_STICKY restart recreates this
+        // service without MainActivity, so DownloadQueueManager
+        // .init() never ran and downloads that were active at
+        // process death — registered only in KEY_RESUME_IN_QUEUE,
+        // already popped from the persisted queue — were stranded
+        // forever. Init here merges them back into the queue;
+        // it is idempotent when MainActivity also calls it.
+        DownloadQueueManager.init(context)
+
         // Audit-4 #2: cancel any collector a previous instance of
         // this service left behind before starting a new one. The
         // collector runs on a detached ioSafe scope and its only
@@ -250,24 +259,43 @@ class DownloadQueueService : Service() {
                     queue.size
                 )
 
-                // Cant start multiple downloads at once. If this is rerun it may start too many downloads.
-                if (newDownloads > 0) {
+                // Audit-25 #19: fill every free slot in this
+                // pass. Popping only one per emission relied on
+                // the instance-list update re-emitting, but
+                // StateFlow conflation could merge that emission
+                // with the next queue change and leave free slots
+                // idle with a non-empty queue (stranded until
+                // some unrelated queue event).
+                repeat(newDownloads) {
                     // Fork fix (audit #23): StateFlow.update may run
                     // its lambda more than once under contention, so
                     // side effects must not live inside it; a retry
                     // could pop and start a download that is then
                     // never tracked in downloadInstances.
                     val downloadInstance = DownloadQueueManager.popQueue(context)
-                    if (downloadInstance != null) {
-                        // Audit-16 #12: register BEFORE starting
-                        // — a stop pressed in the old gap found
-                        // no instance (already popped, not yet
-                        // tracked) and the download ran anyway.
-                        _downloadInstances.update { instances ->
-                            instances + downloadInstance
-                        }
-                        downloadInstance.startDownload()
+                        ?: return@repeat
+                    // Audit-16 #12: register BEFORE starting
+                    // — a stop pressed in the old gap found
+                    // no instance (already popped, not yet
+                    // tracked) and the download ran anyway.
+                    _downloadInstances.update { instances ->
+                        instances + downloadInstance
                     }
+                    downloadInstance.startDownload()
+                }
+
+                // Audit-25 #19: filtering completed instances
+                // above can leave both lists empty with no
+                // further emission coming — takeWhile never
+                // re-evaluates and the collector (and foreground
+                // service) hung forever. Re-emit the queue so
+                // the debounced takeWhile can end the collector;
+                // a download queued during the debounce window
+                // re-emits non-empty and keeps it alive.
+                if (newInstances.isEmpty() &&
+                    DownloadQueueManager.queue.value.isEmpty()
+                ) {
+                    DownloadQueueManager.forceRefreshQueue()
                 }
 
                 // The downloads actually displayed to the user with a notification
@@ -351,6 +379,26 @@ class DownloadQueueService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Audit-25 #19: startQueueService() now re-sends the
+        // intent when the collector died but the service was
+        // not destroyed yet (the stopSelf-to-onDestroy gap, or
+        // a collector that ended while isRunning stayed true).
+        // Revive the collector here; onCreate is not called
+        // again for a running service. startForeground must
+        // also answer every startForegroundService() call.
+        if (SDK_INT >= 29) {
+            startForeground(
+                DOWNLOAD_QUEUE_NOTIFICATION_ID,
+                baseNotification.build(),
+                FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            startForeground(DOWNLOAD_QUEUE_NOTIFICATION_ID, baseNotification.build())
+        }
+        if (queueJob?.isActive != true) {
+            launchQueueCollector(this)
+            DownloadQueueManager.init(this)
+        }
         return START_STICKY // We want the service restarted if its killed
     }
 
