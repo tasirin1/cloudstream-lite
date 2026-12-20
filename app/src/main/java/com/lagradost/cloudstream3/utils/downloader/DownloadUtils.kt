@@ -50,10 +50,16 @@ object DownloadUtils {
 
     internal fun Context.getImageBitmapFromUrl(
         url: String,
-        headers: Map<String, String>? = null
+        headers: Map<String, String>? = null,
+        // Audit-26 #22: callers that re-post the bitmap every
+        // second (download notifications) ask for a small one;
+        // the size is part of the cache key so a small and a
+        // large copy never alias.
+        maxPx: Int = MAX_BITMAP_PX
     ): Bitmap? = safe {
-        val cacheKey = if (headers.isNullOrEmpty()) url
-            else url + "#" + headers.entries.sortedBy { it.key }
+        val cacheKey = url + "@" + maxPx +
+            if (headers.isNullOrEmpty()) ""
+            else "#" + headers.entries.sortedBy { it.key }
                 .joinToString("&") { "${it.key}=${it.value}" }
         synchronized(cachedBitmaps) { cachedBitmaps[cacheKey] }?.let {
             return@safe it
@@ -71,7 +77,7 @@ object DownloadUtils {
 
         val request = ImageRequest.Builder(this)
             .data(url)
-            .size(MAX_BITMAP_PX, MAX_BITMAP_PX)
+            .size(maxPx, maxPx)
             // Audit-25 #24: headers used to go into Coil extras,
             // which the network fetcher never reads — poster
             // hosts requiring Referer/User-Agent always failed.

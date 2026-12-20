@@ -340,8 +340,14 @@ object VideoDownloadManager {
 
             if (SDK_INT >= Build.VERSION_CODES.O) {
                 if (ep.poster != null) {
+                    // Audit-26 #22: this notification is re-posted
+                    // ~every second and the large icon bitmap is
+                    // parceled to SystemUI on every post. At
+                    // 512px that was up to ~1 MB of Binder traffic
+                    // per second per download; the large icon is
+                    // displayed at ~64dp, so 192px is plenty.
                     val poster = withContext(Dispatchers.IO) {
-                        context.getImageBitmapFromUrl(ep.poster)
+                        context.getImageBitmapFromUrl(ep.poster, maxPx = 192)
                     }
                     if (poster != null)
                         builder.setLargeIcon(poster)
