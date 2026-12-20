@@ -134,6 +134,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.TimeUnit
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.VIDEO_WATCH_STATE
@@ -955,9 +956,22 @@ class ResultViewModel2 : ViewModel() {
         }
     }
 
+    // Audit-27: generation guards. skipLoading() used to
+    // cancelChildren() on the wrapper job — cancelling the
+    // very launch that was supposed to proceed with the
+    // partial links — and null the handle, so a following
+    // load could not cancel the old one and its finally/work
+    // clobbered the new load's progress and popup.
+    private val loadLinkGeneration = AtomicInteger(0)
+    private val pageLoadGeneration = AtomicInteger(0)
+    @Volatile
+    private var currentLoadLinkChildJob: Job? = null
+
     fun cancelLinks() {
+        loadLinkGeneration.incrementAndGet()
         currentLoadLinkJob?.cancel()
         currentLoadLinkJob = null
+        currentLoadLinkChildJob = null
         _loadedLinks.postValue(null)
     }
 
@@ -1002,22 +1016,30 @@ class ResultViewModel2 : ViewModel() {
         work: suspend (CoroutineScope.(LinkLoadingResult) -> Unit)
     ) {
         currentLoadLinkJob?.cancel()
+        val generation = loadLinkGeneration.incrementAndGet()
         currentLoadLinkJob = ioSafe {
-            val parentJob = this.coroutineContext.job
-            launch {
-                val links = loadLinks(
+            // Generation phase in its own child: skipLoading
+            // cancels only this child, then work() proceeds
+            // with the partial result stored below.
+            var links: LinkLoadingResult? = null
+            val child = launch {
+                links = loadLinks(
                     result,
                     isVisible = isVisible,
                     sourceTypes = sourceTypes,
                     clearCache = clearCache,
+                    generation = generation,
                 )
-                // Cancel child = skip link loading
-                // Cancel parent = dismiss dialog
-                if (parentJob.isCancelled) {
-                    return@launch
-                }
-                work(links)
             }
+            currentLoadLinkChildJob = child
+            child.join()
+            if (currentLoadLinkChildJob === child) currentLoadLinkChildJob = null
+            // Cancel parent = dismiss dialog; a newer load
+            // (higher generation) supersedes this one.
+            if (!isActive || generation != loadLinkGeneration.get()) {
+                return@ioSafe
+            }
+            work(links ?: LinkLoadingResult(emptyList(), emptyList(), HashMap()))
         }
     }
 
@@ -1061,8 +1083,10 @@ class ResultViewModel2 : ViewModel() {
     }
 
     fun skipLoading() {
-        currentLoadLinkJob?.cancelChildren()
-        currentLoadLinkJob = null
+        // Cancel only the generation child; the wrapper then
+        // proceeds with whatever links arrived so far. The
+        // handle stays so a new load can still cancel us.
+        currentLoadLinkChildJob?.cancel()
     }
 
     private suspend fun CoroutineScope.loadLinks(
@@ -1070,13 +1094,14 @@ class ResultViewModel2 : ViewModel() {
         isVisible: Boolean,
         sourceTypes: Set<ExtractorLinkType> = LOADTYPE_ALL,
         clearCache: Boolean = false,
+        generation: Int = loadLinkGeneration.get(),
     ): LinkLoadingResult {
         val tempGenerator = RepoLinkGenerator(listOf(result))
 
         val links: MutableSet<ExtractorLink> = ConcurrentHashMap.newKeySet()
         val subs: MutableSet<SubtitleData> = ConcurrentHashMap.newKeySet()
         fun updatePage() {
-            if (isVisible && isActive) {
+            if (isVisible && isActive && generation == loadLinkGeneration.get()) {
                 _loadedLinks.postValue(LinkProgress(links.size, subs.size))
             }
         }
@@ -1102,7 +1127,9 @@ class ResultViewModel2 : ViewModel() {
         } catch (e: Exception) {
             logError(e)
         } finally {
-            _loadedLinks.postValue(null)
+            if (generation == loadLinkGeneration.get()) {
+                _loadedLinks.postValue(null)
+            }
         }
 
         return LinkLoadingResult(
@@ -2492,7 +2519,13 @@ class ResultViewModel2 : ViewModel() {
         val id: Int?,
     ) : LoadResponse
 
-    fun loadSmall(searchResponse: SearchResponse) = ioSafe {
+    fun loadSmall(searchResponse: SearchResponse): Job {
+        // Audit-27: loadSmall ran detached and never cancelled
+        // (or was cancelled by) load(), so a stale small page
+        // could overwrite the full page (or vice versa).
+        currentLoadJob?.cancel()
+        val generation = pageLoadGeneration.incrementAndGet()
+        val job = ioSafe {
         val url = searchResponse.url
         _page.postValue(Resource.Loading(url))
         _episodes.postValue(Resource.Loading())
@@ -2522,13 +2555,18 @@ class ResultViewModel2 : ViewModel() {
         }
         val mainId = response.getId()
 
-        postSuccessful(
-            loadResponse = response,
-            mainId = mainId,
-            apiRepository = repo,
-            updateEpisodes = false,
-            updateFillers = false
-        )
+        if (isActive && generation == pageLoadGeneration.get()) {
+            postSuccessful(
+                loadResponse = response,
+                mainId = mainId,
+                apiRepository = repo,
+                updateEpisodes = false,
+                updateFillers = false
+            )
+        }
+        }
+        currentLoadJob = job
+        return job
     }
 
     // Audit-8 #11: load() kept no job handle, unlike loadLinks
@@ -2549,6 +2587,7 @@ class ResultViewModel2 : ViewModel() {
         loadTrailers: Boolean = true,
     ): Job {
         currentLoadJob?.cancel()
+        val generation = pageLoadGeneration.incrementAndGet()
         val job = ioSafe {
             _page.postValue(Resource.Loading(url))
             _episodes.postValue(Resource.Loading())
@@ -2592,7 +2631,9 @@ class ResultViewModel2 : ViewModel() {
 
             when (val data = repo.load(validUrl)) {
                 is Resource.Failure -> {
-                    _page.postValue(data)
+                    if (generation == pageLoadGeneration.get()) {
+                        _page.postValue(data)
+                    }
                 }
 
                 is Resource.Success -> {
@@ -2620,6 +2661,7 @@ class ResultViewModel2 : ViewModel() {
                             cacheTime = System.currentTimeMillis(),
                         )
                     )
+                    if (generation != pageLoadGeneration.get()) return@ioSafe
                     if (loadTrailers)
                         loadTrailers(loadResponse)
                     postSuccessful(
