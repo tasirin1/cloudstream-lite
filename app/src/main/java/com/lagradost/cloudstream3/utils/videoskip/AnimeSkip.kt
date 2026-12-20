@@ -182,7 +182,7 @@ class AnimeSkipAuth : AuthAPI() {
             ),
             Charsets.UTF_8
         )
-        Regex("\"exp\"\s*:\s*(\d+)").find(decoded)
+        Regex(""""exp"\s*:\s*(\d+)""").find(decoded)
             ?.groupValues?.get(1)?.toLongOrNull()
     }.getOrNull()
 

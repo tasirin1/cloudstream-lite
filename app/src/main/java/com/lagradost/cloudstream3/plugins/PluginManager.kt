@@ -950,9 +950,6 @@ object PluginManager {
      * DO NOT USE THIS IN A PLUGIN! It may case an infinite recursive loop lagging or crashing everyone's devices.
      * If you use it from a plugin, do not expect a stable jvmName, SO DO NOT USE IT!
      */
-    @Suppress("FunctionName")
-    @InternalAPI
-    @Throws
     // Audit-26 #62: serializes local load/unload so rapid
     // toggle flips cannot interleave load-after-unload.
     private val localPluginMutex = Mutex()
@@ -963,6 +960,9 @@ object PluginManager {
         }
     }
 
+    @Suppress("FunctionName")
+    @InternalAPI
+    @Throws
     suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(
         context: Context,
         forceReload: Boolean
