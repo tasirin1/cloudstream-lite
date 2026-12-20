@@ -2171,7 +2171,12 @@ object VideoDownloadManager {
             // this keeps all jobs working at all times,
             // does several connections in parallel instead of a regular for loop to improve
             // download speed
-            val jobs = (0 until parallelConnections).map {
+            // Audit-27: cap HLS segment concurrency at 2
+            // regardless of the connections preference — each
+            // in-flight segment is a whole ByteArray in RAM,
+            // and segment size is unknown until fetched.
+            val hlsParallelConnections = parallelConnections.coerceAtMost(2)
+            val jobs = (0 until hlsParallelConnections).map {
                 launch(Dispatchers.IO) {
                     while (true) {
                         if (!isActive) return@launch
@@ -2201,9 +2206,15 @@ object VideoDownloadManager {
                             } else {
                                 16_000_000L
                             }
+                            // Audit-27: estimated total budget
+                            // 32 MB -> 16 MB. Whole segments
+                            // live in RAM; with 64 MB segments
+                            // the old budget let 3 fetches hold
+                            // ~192 MB before the throttle saw
+                            // a single pending byte.
                             if (pendingBytes > 16_000_000 ||
                                 (inFlightFetches.get() > 0 &&
-                                    pendingBytes + inFlightFetches.get() * avgSegmentBytes > 32_000_000)
+                                    pendingBytes + inFlightFetches.get() * avgSegmentBytes > 16_000_000)
                             ) {
                                 isTooFarAhead = true
                             }
