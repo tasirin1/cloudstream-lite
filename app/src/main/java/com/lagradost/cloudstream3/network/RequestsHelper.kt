@@ -3,7 +3,9 @@ package com.lagradost.cloudstream3.network
 import android.content.Context
 import android.os.Build
 import androidx.preference.PreferenceManager
+import com.lagradost.cloudstream3.InternalAPI
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.network.PublicRedirectGuardInterceptor
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.nicehttp.Requests
 import com.lagradost.nicehttp.ignoreAllSSLErrors
@@ -76,6 +78,7 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
     }
 }
 
+@OptIn(InternalAPI::class)
 private fun buildClientLocked(
     context: Context,
     ignoreSSL: Boolean,
@@ -89,6 +92,11 @@ private fun buildClientLocked(
     val baseClient = OkHttpClient.Builder()
         .followRedirects(true)
         .followSslRedirects(true)
+        // Audit-27 #3: per-hop SSRF guard — a public origin
+        // may not redirect (GET or POST) into the LAN, while
+        // deliberate LAN sources and public mirrors pass.
+        .addInterceptor(PublicRedirectGuardInterceptor(networkPass = false))
+        .addNetworkInterceptor(PublicRedirectGuardInterceptor(networkPass = true))
         .apply {
             if (ignoreSSL) {
                 ignoreAllSSLErrors()
