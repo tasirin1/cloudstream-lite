@@ -1576,14 +1576,25 @@ val extractorApis: AtomicMutableList<ExtractorApi> = atomicListOf(
 
 
 fun getExtractorApiFromName(name: String): ExtractorApi {
-    for (api in extractorApis) {
+    // Audit-27 (Sedang): an unknown name silently returned
+    // extractorApis[0] (Mp4Upload), so a typo'd or
+    // unregistered extractor name extracted through the
+    // wrong host logic with no signal. Fail loudly; the
+    // non-null signature is public API and stays.
+    val snapshot = extractorApis.withLock { extractorApis.toList() }
+    for (api in snapshot) {
         if (api.name == name) return api
     }
-    return extractorApis[0]
+    throw NoSuchElementException("No extractor registered as '$name'")
 }
 
 fun requireReferer(name: String): Boolean {
-    return getExtractorApiFromName(name).requiresReferer
+    return try {
+        getExtractorApiFromName(name).requiresReferer
+    } catch (e: NoSuchElementException) {
+        logError(e)
+        false
+    }
 }
 
 fun httpsify(url: String): String {
