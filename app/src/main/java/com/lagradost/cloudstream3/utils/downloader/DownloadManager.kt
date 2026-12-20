@@ -182,9 +182,15 @@ object VideoDownloadManager {
     /** the process failed due to some reason, so we retry and also try the next mirror */
     private val DOWNLOAD_FAILED = DownloadStatus(retrySame = true, tryNext = true, success = false)
 
-    /** The download only downloaded partial */
+    /** The download only downloaded partial. Audit-25 #1:
+     * success must stay false — with success=true the retry in
+     * downloadFromResume was the last chance and a second
+     * partial failure was recorded as isCompleted, discarding
+     * the resume package for a truncated >50MB file. tryNext
+     * stays false: another mirror is a different file and must
+     * not replace the partial prefix. */
     private val DOWNLOAD_PARTIAL_SUCCESS =
-        DownloadStatus(retrySame = true, tryNext = false, success = true)
+        DownloadStatus(retrySame = true, tryNext = false, success = false)
 
     /** 50MB minimum size */
     const val DOWNLOAD_PARTIAL_MIN_SIZE = 1_048_576L * 50L
