@@ -67,12 +67,9 @@ internal fun isPublicHttpUrl(url: String?): Boolean {
         if (first == 0x2001 && groups[1] == 0x0002) return false
         if (first in 0x3fff..0x3fff && groups[1] < 0x1000) return false
         if (first == 0x5f00) return false
-        if (first == 0x0064 && groups[1] == 0xff9b && groups[2] == 0x0001) {
-            return isPublicIpv4(
-                "${groups[6] shr 8}.${groups[6] and 0xff}." +
-                    "${groups[7] shr 8}.${groups[7] and 0xff}"
-            )
-        }
+        if (first == 0x0064 && groups[1] == 0xff9b &&
+            groups[2] == 0x0001
+        ) return false
         // Audit-25 #42: Teredo 2001:0000::/32 and 6to4
         // 2002::/16 tunnel an embedded IPv4 (Teredo's is
         // XOR-obfuscated) — a LAN address in tunnel dress

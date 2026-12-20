@@ -102,8 +102,8 @@ class AnimeSkipAuth : AuthAPI() {
         // a quote/backslash in the username broke (or bent)
         // the GraphQL document.
         val loginQuery = """
-    query (\$usernameEmail: String!, $passwordHash: String!) {
-      login(usernameEmail: $usernameEmail, passwordHash: \$passwordHash) {
+    query (${'$'}usernameEmail: String!, ${'$'}passwordHash: String!) {
+      login(usernameEmail: ${'$'}usernameEmail, passwordHash: ${'$'}passwordHash) {
         authToken
         refreshToken
         account {
@@ -202,8 +202,8 @@ class AnimeSkipAuth : AuthAPI() {
     override suspend fun refreshToken(token: AuthToken): AuthToken? {
         val refresh = token.refreshToken ?: return null
         val query = """
-    query (\$refreshToken: String!) {
-      loginRefresh(refreshToken: \$refreshToken) {
+    query (${'$'}refreshToken: String!) {
+      loginRefresh(refreshToken: ${'$'}refreshToken) {
         authToken
         refreshToken
         account {
@@ -316,8 +316,8 @@ class AnimeSkip : SkipAPI() {
             else -> return null
         }
 
-        val query = """query (\$search: String!) {
-  searchShows(search: \$search, limit: 1) {
+        val query = """query (${'$'}search: String!) {
+  searchShows(search: ${'$'}search, limit: 1) {
     name
     originalName
     seasonCount
