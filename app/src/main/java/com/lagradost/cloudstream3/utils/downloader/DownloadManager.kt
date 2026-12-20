@@ -2618,17 +2618,26 @@ object VideoDownloadManager {
         // download for this episode first, so it cannot write
         // its file back after the delete below removes it.
         DownloadUtils.cancelSingleSubtitleDownload(id)
-        // Audit-25 #16: cancel the active instance / queued
-        // entry and drop its resume registration BEFORE
-        // deleting. The Stop event in deleteFile only reaches
-        // a live metadata and the queue service; a queued or
-        // paused download whose file does not exist yet
-        // survived the delete and downloaded later anyway.
-        DownloadQueueManager.cancelDownload(id)
-        context.removeKey(KEY_RESUME_PACKAGES, id.toString())
-        context.removeKey(KEY_RESUME_IN_QUEUE, id.toString())
+        // Audit-26 #86: prove the file is actually deleted
+        // BEFORE cancelling the download and dropping its
+        // resume registration. The old order cancelled first:
+        // when the SAF delete then failed (provider error,
+        // locked file), the partial file remained but its
+        // resume package, queue entry and info were gone —
+        // an orphan the user could neither resume nor delete
+        // from the app. deleteFile fires the Stop event only
+        // on success, which stops a live instance; the
+        // explicit cancel below covers queued/paused entries
+        // the event cannot reach (Audit-25 #16), and queue
+        // removal is synchronous (Audit-26 #23) so nothing can
+        // pop and restart it in between.
         val success = deleteFile(context, id)
-        if (success) context.removeKey(KEY_DOWNLOAD_INFO, id.toString())
+        if (success) {
+            DownloadQueueManager.cancelDownload(id)
+            context.removeKey(KEY_RESUME_PACKAGES, id.toString())
+            context.removeKey(KEY_RESUME_IN_QUEUE, id.toString())
+            context.removeKey(KEY_DOWNLOAD_INFO, id.toString())
+        }
         // Audit-4 #39: never serve a deleted file from the cache.
         fileInfoCache.remove(id)
         return success
