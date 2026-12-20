@@ -59,20 +59,6 @@
                         android:textStyle="bold"
                         tools:text="The Perfect Run" />
 
-                    <ImageView
-                        android:id="@+id/resultview_preview_subscribe"
-                        android:layout_width="25dp"
-                        android:layout_height="25dp"
-                        android:layout_gravity="end|center_vertical"
-
-                        android:layout_margin="5dp"
-                        android:background="?android:attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="@string/subscribe_tooltip"
-                        android:elevation="10dp"
-                        android:nextFocusRight="@id/resultview_preview_favorite"
-                        android:nextFocusDown="@id/resultview_preview_bookmark"
-                        android:src="@drawable/baseline_notifications_none_24"
-                        app:tint="?attr/textColor" />
 
                     <ImageView
                         android:id="@+id/resultview_preview_favorite"
@@ -84,7 +70,6 @@
                         android:background="?android:attr/selectableItemBackgroundBorderless"
                         android:contentDescription="@string/favorite"
                         android:elevation="10dp"
-                        android:nextFocusLeft="@id/resultview_preview_subscribe"
                         android:nextFocusDown="@id/resultview_preview_bookmark"
                         android:src="@drawable/ic_baseline_favorite_border_24"
                         app:tint="?attr/textColor" />

@@ -92,7 +92,6 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.deleteBookmarkedData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllBookmarkedData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites
-import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllSubscriptions
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getBookmarkedData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getDub
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getFavoritesData
@@ -100,20 +99,16 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.getLastWatched
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getResultEpisode
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getResultSeason
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getResultWatchState
-import com.lagradost.cloudstream3.utils.DataStoreHelper.getSubscribedData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getVideoWatchState
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos
 import com.lagradost.cloudstream3.utils.DataStoreHelper.removeFavoritesData
-import com.lagradost.cloudstream3.utils.DataStoreHelper.removeSubscribedData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.setBookmarkedData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.setDub
 import com.lagradost.cloudstream3.utils.DataStoreHelper.setFavoritesData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.setResultEpisode
 import com.lagradost.cloudstream3.utils.DataStoreHelper.setResultSeason
 import com.lagradost.cloudstream3.utils.DataStoreHelper.setResultWatchState
-import com.lagradost.cloudstream3.utils.DataStoreHelper.setSubscribedData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.setVideoWatchState
-import com.lagradost.cloudstream3.utils.DataStoreHelper.updateSubscribedData
 import com.lagradost.cloudstream3.utils.Editor
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
@@ -198,8 +193,7 @@ data class CheckDuplicateData(
 
 enum class LibraryListType {
     BOOKMARKS,
-    FAVORITES,
-    SUBSCRIPTIONS
+    FAVORITES
 }
 
 enum class EpisodeSortType {
@@ -562,9 +556,6 @@ class ResultViewModel2 : ViewModel() {
     private val _episodeSynopsis: MutableLiveData<String?> = MutableLiveData(null)
     val episodeSynopsis: LiveData<String?> = _episodeSynopsis
 
-    private val _subscribeStatus: MutableLiveData<Boolean?> = MutableLiveData(null)
-    val subscribeStatus: LiveData<Boolean?> = _subscribeStatus
-
     private val _favoriteStatus: MutableLiveData<Boolean?> = MutableLiveData(null)
     val favoriteStatus: LiveData<Boolean?> = _favoriteStatus
 
@@ -770,83 +761,6 @@ class ResultViewModel2 : ViewModel() {
         }
     }
 
-    /**
-     * Toggles the subscription status of an item.
-     *
-     * @param context The context to use for operations.
-     * @param statusChangedCallback A callback that is invoked when the subscription status changes.
-     *        It provides the new subscription status (true if subscribed, false if unsubscribed, null if action was canceled).
-     */
-    fun toggleSubscriptionStatus(
-        context: Context?,
-        statusChangedCallback: ((newStatus: Boolean?) -> Unit)? = null
-    ) {
-        val isSubscribed = _subscribeStatus.value ?: return
-        val response = currentResponse ?: return
-        val currentId = currentId ?: return
-
-        // This might be a bit confusing, but even if the loadresponse is not a EpisodeResponse
-        // _subscribeStatus might be true.
-
-        if (isSubscribed) {
-            removeSubscribedData(currentId)
-            statusChangedCallback?.invoke(false)
-            _subscribeStatus.postValue(if (response is EpisodeResponse) false else null)
-            MainActivity.reloadLibraryEvent(true)
-        } else {
-            if (response !is EpisodeResponse) {
-                return
-            }
-            checkAndWarnDuplicates(
-                context,
-                LibraryListType.SUBSCRIPTIONS,
-                CheckDuplicateData(
-                    name = response.name,
-                    year = response.year,
-                    syncData = response.syncData,
-                ),
-                getAllSubscriptions(),
-            ) { shouldContinue: Boolean, duplicateIds: List<Int?> ->
-                if (!shouldContinue) {
-                    statusChangedCallback?.invoke(null)
-                    return@checkAndWarnDuplicates
-                }
-
-                if (duplicateIds.isNotEmpty()) {
-                    duplicateIds.forEach { duplicateId ->
-                        removeSubscribedData(duplicateId)
-                    }
-                }
-
-                val current = getSubscribedData(currentId)
-
-                setSubscribedData(
-                    currentId,
-                    DataStoreHelper.SubscribedData(
-                        current?.subscribedTime ?: unixTimeMS,
-                        response.getLatestEpisodes(),
-                        currentId,
-                        unixTimeMS,
-                        response.name,
-                        response.url,
-                        response.apiName,
-                        response.type,
-                        response.posterUrl,
-                        response.year,
-                        response.syncData,
-                        plot = response.plot,
-                        score = response.score,
-                        tags = response.tags
-                    )
-                )
-
-                _subscribeStatus.postValue(true)
-                statusChangedCallback?.invoke(true)
-                MainActivity.reloadLibraryEvent(true)
-            }
-        }
-    }
-
     private fun getMeta(
         episode: ResultEpisode,
         titleName: String,
@@ -999,7 +913,6 @@ class ResultViewModel2 : ViewModel() {
                 ).stringRes
 
                 LibraryListType.FAVORITES -> R.string.favorites_list_name
-                LibraryListType.SUBSCRIPTIONS -> R.string.subscription_list_name
             }
 
             context.getString(
@@ -1011,7 +924,6 @@ class ResultViewModel2 : ViewModel() {
                 val list = when (listType) {
                     LibraryListType.BOOKMARKS -> getResultWatchState(it.id ?: 0).stringRes
                     LibraryListType.FAVORITES -> R.string.favorites_list_name
-                    LibraryListType.SUBSCRIPTIONS -> R.string.subscription_list_name
                 }
 
                 "• ${it.apiName}: ${normalizeString(it.name)} (${context.getString(list)})"
@@ -1916,19 +1828,6 @@ class ResultViewModel2 : ViewModel() {
         postResume()
     }
 
-    private fun postSubscription(loadResponse: LoadResponse) {
-        val id = loadResponse.getId()
-        val data = getSubscribedData(id)
-        if (loadResponse.isEpisodeBased()) {
-            updateSubscribedData(id, data, loadResponse as? EpisodeResponse)
-            _subscribeStatus.postValue(data != null)
-        }
-        // lets say that we have subscribed, then we must be able to unsubscribe no matter what
-        else if (data != null) {
-            _subscribeStatus.postValue(true)
-        } else _subscribeStatus.postValue(null)
-    }
-
     private fun postFavorites(loadResponse: LoadResponse) {
         val id = loadResponse.getId()
         val isFavorite = getFavoritesData(id) != null
@@ -2138,7 +2037,6 @@ class ResultViewModel2 : ViewModel() {
         currentId = mainId
         currentResponse = loadResponse
         postPage(loadResponse, apiRepository)
-        postSubscription(loadResponse)
         postFavorites(loadResponse)
         _watchStatus.postValue(getResultWatchState(mainId))
 

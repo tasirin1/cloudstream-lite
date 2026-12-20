@@ -1118,40 +1118,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
         }
 
-        fun setSubscribeStatus(state: Boolean?) {
-            bottomPreviewBinding?.resultviewPreviewSubscribe?.apply {
-                if (state != null) {
-                    val drawable = if (state) {
-                        R.drawable.ic_baseline_notifications_active_24
-                    } else {
-                        R.drawable.baseline_notifications_none_24
-                    }
-                    setImageResource(drawable)
-                }
-                isVisible = state != null
-
-                setOnClickListener {
-                    viewModel.toggleSubscriptionStatus(context) { newStatus: Boolean? ->
-                        if (newStatus == null) return@toggleSubscriptionStatus
-
-                        val message = if (newStatus) {
-                            // Kinda icky to have this here, but it works.
-                            R.string.subscription_new
-                        } else {
-                            R.string.subscription_deleted
-                        }
-
-                        val name = (viewModel.page.value as? Resource.Success)?.value?.title
-                            ?: txt(R.string.no_data).asStringNull(context) ?: ""
-                        showToast(txt(message, name), Toast.LENGTH_SHORT)
-                    }
-                }
-            }
-        }
-
         observe(viewModel.watchStatus, ::setWatchStatus)
         observe(syncViewModel.userData, ::setUserData)
-        observeNullable(viewModel.subscribeStatus, ::setSubscribeStatus)
 
         observeNullable(viewModel.page) { resource ->
             if (resource == null) {
@@ -1202,7 +1170,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
                         setUserData(syncViewModel.userData.value)
                         setWatchStatus(viewModel.watchStatus.value)
-                        setSubscribeStatus(viewModel.subscribeStatus.value)
 
                         resultviewPreviewBookmark.setOnClickListener {
                             //viewModel.updateWatchStatus(WatchType.PLANTOWATCH)
