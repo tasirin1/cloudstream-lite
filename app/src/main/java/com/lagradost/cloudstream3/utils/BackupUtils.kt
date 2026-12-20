@@ -20,6 +20,7 @@ import com.lagradost.cloudstream3.plugins.PLUGINS_KEY
 import com.lagradost.cloudstream3.plugins.PLUGINS_KEY_LOCAL
 import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
+import com.lagradost.cloudstream3.ui.settings.extensions.REPOSITORIES_KEY
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
@@ -135,6 +136,13 @@ object BackupUtils {
         QUEUE_KEY,
 
         // Prevent automatic plugin download after restoring backup
+        // Audit-25 #10: a shared/hostile backup could inject
+        // plugin repositories (and fake "prebuilt" ones, which
+        // the UI treats as trusted/undeletable) and get code
+        // downloaded from attacker servers. Repositories are
+        // added explicitly by the user, never via backup.
+        REPOSITORIES_KEY,
+        "PREBUILT_REPOSITORIES",
     )
 
     /** false if key should not be contained in backup */
