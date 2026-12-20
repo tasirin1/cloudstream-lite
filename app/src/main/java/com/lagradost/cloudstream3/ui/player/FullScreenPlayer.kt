@@ -457,8 +457,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
     }
 
+    // Audit-27: own listener identity (see PlayerGestureHelper).
+    private var ownKeyEventListener: ((Pair<KeyEvent?, Boolean>) -> Boolean)? = null
+
     private fun setupKeyEventListener() {
-        keyEventListener = { (event, hasNavigated) ->
+        val listener: (Pair<KeyEvent?, Boolean>) -> Boolean = { (event, hasNavigated) ->
             when {
                 event == null -> false
                 event.action == KeyEvent.ACTION_DOWN &&
@@ -470,6 +473,16 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 else -> false
             }
         }
+        ownKeyEventListener = listener
+        keyEventListener = listener
+    }
+
+    override fun onPause() {
+        if (keyEventListener === ownKeyEventListener) {
+            keyEventListener = null
+        }
+        ownKeyEventListener = null
+        super.onPause()
     }
 
     override fun onResume() {

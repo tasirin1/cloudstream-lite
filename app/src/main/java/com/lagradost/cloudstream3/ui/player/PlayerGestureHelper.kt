@@ -279,17 +279,28 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
      * Registers the basic volume-key listener on [keyEventListener].
      * Called from [PlayerView.initialize] and from the host fragment's onResume.
      */
+    // Audit-27: remember our own listener instance. The
+    // global slot is shared (trailer vs fullscreen player);
+    // releasing unconditionally let a pausing fragment kill
+    // the incoming player's listener.
+    private var ownKeyEventListener: ((Pair<KeyEvent?, Boolean>) -> Boolean)? = null
+
     fun setupKeyEventListener() {
-        keyEventListener = { (event, _) ->
+        val listener: (Pair<KeyEvent?, Boolean>) -> Boolean = { (event, _) ->
             if (event != null && event.action == KeyEvent.ACTION_DOWN)
                 handleVolumeKey(event.keyCode)
             else false
         }
+        ownKeyEventListener = listener
+        keyEventListener = listener
     }
 
-    /** Nulls [keyEventListener]. Called from the host fragment's onPause. */
+    /** Nulls [keyEventListener] only if it is still ours. */
     fun releaseKeyEventListener() {
-        keyEventListener = null
+        if (keyEventListener === ownKeyEventListener) {
+            keyEventListener = null
+        }
+        ownKeyEventListener = null
     }
 
     /** Speed-up */
