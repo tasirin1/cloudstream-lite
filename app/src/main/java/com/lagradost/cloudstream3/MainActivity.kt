@@ -665,6 +665,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     private fun handleAppIntent(intent: Intent?) {
         if (intent == null) return
+        if (biometricPending && intent.data != null) {
+            pendingDeepLinkIntent = Intent(intent)
+            return
+        }
         val str = intent.dataString
         loadCache()
 
@@ -900,6 +904,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     var binding: ActivityMainBinding? = null
 
+    // Audit-26 #76: deep links arriving while the biometric
+    // lock is up (or bypassing account-select entirely) are
+    // held until authentication succeeds.
+    private var biometricPending = false
+    private var pendingDeepLinkIntent: Intent? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         app.initClient(this, ignoreSSL = false)
         @OptIn(UnsafeSSL::class)
@@ -1015,7 +1025,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             false
         ) || accounts.count() <= 1
 
-        if (isLayout(PHONE) && isAuthEnabled(this) && noAccounts) {
+        if (isLayout(PHONE) && isAuthEnabled(this) &&
+            (noAccounts || intent?.data != null)
+        ) {
+            biometricPending = true
             // Audit-26 #59: hide + authenticate unconditionally;
             // no device lock now errors out (finish) instead of
             // silently skipping the lock.
@@ -1660,11 +1673,18 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     /** Biometric stuff **/
     override fun onAuthenticationSuccess() {
+        biometricPending = false
         // make background (nav host fragment) visible again
         binding?.navHostFragment?.isInvisible = false
+        pendingDeepLinkIntent?.let { pending ->
+            pendingDeepLinkIntent = null
+            handleAppIntent(pending)
+        }
     }
 
     override fun onAuthenticationError() {
+        biometricPending = false
+        pendingDeepLinkIntent = null
         finish()
     }
 
