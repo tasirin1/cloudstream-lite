@@ -120,14 +120,16 @@ class SettingsAccount {
 
 
         fun showAppLogin(activity: Activity, api: AuthRepo) {
+            // Audit-28: validate before showing — throwing
+            // after show() left a stale login dialog behind.
+            val req =
+                api.inAppLoginRequirement ?: throw ErrorLoadingException("Missing LoginRequirement")
             val binding: AddAccountInputBinding =
                 AddAccountInputBinding.inflate(activity.layoutInflater, null, false)
             val builder =
                 AlertDialog.Builder(activity, R.style.AlertDialogCustom)
                     .setView(binding.root)
             val dialog = builder.show()
-            val req =
-                api.inAppLoginRequirement ?: throw ErrorLoadingException("Missing LoginRequirement")
             val visibilityMap = listOf(
                 binding.loginEmailInput to req.email,
                 binding.loginPasswordInput to req.password,

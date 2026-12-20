@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3.ui.settings.extensions
 
 import android.app.Activity
 import android.content.Context
-import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
@@ -74,8 +73,6 @@ class PluginsViewModel : ViewModel() {
 
         private val repositoryCache: MutableMap<String, Pair<Long, List<PluginWrapper>>> =
             java.util.Collections.synchronizedMap(mutableMapOf())
-        const val TAG = "PLG"
-
         private fun isDownloaded(
             context: Context,
             pluginName: String,
@@ -88,7 +85,6 @@ class PluginsViewModel : ViewModel() {
             repository: RepositoryData,
             canUseCache: Boolean = true
         ): List<PluginWrapper> {
-            Log.i(TAG, "getPlugins = $repository")
             if (canUseCache) {
                 synchronized(repositoryCache) {
                     repositoryCache[repository.url]?.let { (storedAt, cached) ->
@@ -184,8 +180,6 @@ class PluginsViewModel : ViewModel() {
         pluginWrapper: PluginWrapper,
         isLocal: Boolean
     ) = ioSafe {
-        Log.i(TAG, "handlePluginAction = ${repositoryUrls}, $pluginWrapper, $isLocal")
-
         if (activity == null) return@ioSafe
         val (_, repositoryData, metadata) = pluginWrapper
 
@@ -308,7 +302,6 @@ class PluginsViewModel : ViewModel() {
     fun updatePluginList(context: Context?, repositories: List<RepositoryData>) =
         viewModelScope.launchSafe {
             if (context == null) return@launchSafe
-            Log.i(TAG, "updatePluginList = $repositories")
             updatePluginListPrivate(context, repositories)
         }
 
@@ -323,7 +316,6 @@ class PluginsViewModel : ViewModel() {
      * Update the list but only with the local data. Used for file management.
      * */
     fun updatePluginListLocal() = viewModelScope.launchSafe {
-        Log.i(TAG, "updatePluginList = local")
 
         val downloadedPlugins = (PluginManager.getPluginsOnline() + PluginManager.getPluginsLocal())
             .distinctBy { it.filePath }

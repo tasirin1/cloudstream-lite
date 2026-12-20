@@ -110,7 +110,7 @@ object SettingsFragmentScreen : Screen {
             showToast(R.string.app_not_found_error)
         } catch (t : Throwable) {
             /** This should not ever happen, but again Java is wack */
-            showToast(t.toString())
+            showToast(R.string.error)
             logError(t)
         }
     }
