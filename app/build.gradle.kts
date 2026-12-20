@@ -295,7 +295,6 @@ dependencies {
 
     // Media 3 (ExoPlayer)
     implementation(libs.bundles.media3)
-    implementation(libs.video)
 
     // FFmpeg Decoding (nextlib) is NOT included in the lite-only
     // build: playback uses hardware decoding via the
@@ -318,7 +317,6 @@ dependencies {
     implementation(libs.overlappingpanels) // Gestures
     implementation(libs.biometric) // Fingerprint Authentication
     implementation(libs.previewseekbar.media3) // SeekBar Preview
-    implementation(libs.qrcode.kotlin) // QR Code for PIN Auth on TV
 
     // Extensions & Other Libs
     implementation(libs.jsoup) // HTML Parser
@@ -343,7 +341,6 @@ dependencies {
 
     implementation(libs.bundles.compose)
     implementation(libs.activity.compose)
-    implementation(libs.kotlinx.io.core) // Logcat parser
 
     implementation(project(":library"))
     implementation(project(":shared"))
