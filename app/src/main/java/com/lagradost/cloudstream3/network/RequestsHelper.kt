@@ -60,16 +60,20 @@ fun buildDefaultClient(context: Context): OkHttpClient {
 // newBuilder(), which shares dispatcher/pool/cache safely.
 private val defaultClients = mutableMapOf<String, OkHttpClient>()
 
+// Audit-27 (Sedang): one shared Cache per ignoreSSL, not
+// one 25 MiB cache per (ignoreSSL, DNS) configuration —
+// trying a few DNS providers stacked up to 18 caches /
+// 450 MiB of journals on the STB. Secure and insecure
+// keep separate caches (Audit-24 #7: insecure responses
+// must never be served to the secure client); DNS choice
+// does not change what a cached response means.
+private val defaultCaches = mutableMapOf<Boolean, Cache>()
+
 /** Only use ignoreSSL if you know what you are doing*/
 fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClient {
     val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
     val dns = settingsManager.getInt(context.getString(R.string.dns_key), 0)
-    // Audit-24 #7: each configuration gets its OWN cache
-    // directory. app (secure) and insecureApp are always built
-    // together, so sharing one http_cache journal between two
-    // live DiskLruCaches remained, and insecure responses could
-    // be served to the secure client.
-    val cacheDir = File(context.cacheDir, "http_cache_${ignoreSSL}_$dns")
+    val cacheDir = File(context.cacheDir, "http_cache_$ignoreSSL")
     val key = "$ignoreSSL|$dns|${cacheDir.absolutePath}"
     // Build inside the lock: two racing builders each created
     // a Cache on the same directory before getOrPut.
@@ -90,7 +94,40 @@ private fun buildClientLocked(
 
     installConscryptProvider()
 
+    // Audit-27 (Sedang): drop pre-Audit-27 per-DNS cache
+    // directories (http_cache_<ssl>_<dns>) once, off the
+    // calling thread; no live client uses those names now.
+    Thread {
+        runCatching {
+            context.cacheDir.listFiles()?.forEach { file ->
+                if (file.isDirectory &&
+                    file.name.startsWith("http_cache_") &&
+                    file.name != "http_cache_true" &&
+                    file.name != "http_cache_false"
+                ) {
+                    file.deleteRecursively()
+                }
+            }
+        }
+    }.apply { isDaemon = true }.start()
+
+    val cache = defaultCaches.getOrPut(ignoreSSL) {
+        Cache(
+            directory = cacheDir,
+            maxSize = 25L * 1024L * 1024L // 25 MiB shared (Perf #6)
+        )
+    }
+
     val baseClient = OkHttpClient.Builder()
+        // Audit-27 (Sedang): explicit timeouts instead of
+        // OkHttp's implicit 10 s defaults. No callTimeout
+        // here — it would also bound player/download body
+        // streaming on this shared client; document bodies
+        // get their own total deadline in
+        // BoundedBodyInterceptor.
+        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         // Audit-27 #3: per-hop SSRF guard — a public origin
@@ -106,14 +143,8 @@ private fun buildClientLocked(
                 ignoreAllSSLErrors()
             }
         }
-        .cache(
-            // Note that you need to add a ResponseInterceptor to make this 100% active.
-            // The server response dictates if and when stuff should be cached.
-            Cache(
-                directory = cacheDir,
-                maxSize = 25L * 1024L * 1024L // 25 MiB per config (Perf #6)
-            )
-        ).apply {
+        .cache(cache)
+        .apply {
             when (dns) {
                 1 -> addGoogleDns()
                 2 -> addCloudFlareDns()

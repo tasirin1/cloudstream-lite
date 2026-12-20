@@ -11,6 +11,9 @@ import okio.ForwardingSource
 import okio.Source
 import okio.buffer
 import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 // Audit-27 #5: extractor page fetches read the whole body
 // into RAM (NiceResponse.text/.document), and OkHttp's
@@ -55,7 +58,11 @@ class BoundedBodyInterceptor(
             )
         }
         return response.newBuilder()
-            .body(LimitedResponseBody(body, maxBytes))
+            .body(
+                LimitedResponseBody(
+                    body, maxBytes, TimeSource.Monotonic.markNow()
+                )
+            )
             .build()
     }
 
@@ -72,22 +79,36 @@ class BoundedBodyInterceptor(
     private class LimitedResponseBody(
         private val delegate: ResponseBody,
         private val maxBytes: Long,
+        private val startMark: TimeMark,
     ) : ResponseBody() {
         override fun contentType(): MediaType? = delegate.contentType()
 
         override fun contentLength(): Long = delegate.contentLength()
 
         override fun source(): BufferedSource =
-            LimitingSource(delegate.source(), maxBytes).buffer()
+            LimitingSource(delegate.source(), maxBytes, startMark)
+                .buffer()
     }
 
     private class LimitingSource(
         delegate: Source,
         private val maxBytes: Long,
+        private val startMark: TimeMark,
     ) : ForwardingSource(delegate) {
         private var total: Long = 0
 
         override fun read(sink: Buffer, byteCount: Long): Long {
+            // Audit-27 (Sedang): total deadline for document
+            // bodies — the per-read socket timeout resets on
+            // every drip, so a slow-loris page could hold an
+            // extractor (and its coroutine) indefinitely.
+            // This is the callTimeout the shared client
+            // cannot set globally without killing downloads.
+            if (startMark.elapsedNow() > MAX_DOCUMENT_TIME) {
+                throw IOException(
+                    "Document body exceeded $MAX_DOCUMENT_TIME"
+                )
+            }
             // Read at most one byte past the cap so an
             // over-cap body is detected, not truncated
             // silently into a parseable-looking document.
@@ -110,5 +131,6 @@ class BoundedBodyInterceptor(
 
     companion object {
         const val MAX_DOCUMENT_BYTES: Long = 32L * 1024 * 1024
+        val MAX_DOCUMENT_TIME = 60.seconds
     }
 }
