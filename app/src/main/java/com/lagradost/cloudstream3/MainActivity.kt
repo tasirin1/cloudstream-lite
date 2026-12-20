@@ -681,14 +681,30 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         // target) that visibly stalls activity recreation.
         val toDelete = filesToDelete
         filesToDelete = setOf()
+        // Audit-27: the persisted path set was deleteRecursively()d
+        // verbatim. deleteFileOnExit is reachable with arbitrary
+        // files (SubtitleResource.addFile is plugin-facing) and
+        // the set survives in preferences, so a registered or
+        // tampered path like shared storage would be wiped
+        // recursively on destroy. Only strict children of the
+        // app's own cache/files dirs are deleted now (temp
+        // subtitle files live in cacheDir); the roots themselves
+        // and anything outside are refused.
+        val safeRoots = listOfNotNull(
+            cacheDir, filesDir, externalCacheDir, getExternalFilesDir(null)
+        ).mapNotNull { safe { it.canonicalFile } }
         ioSafe {
             toDelete.forEach { path ->
-                val result = File(path).deleteRecursively()
-                if (result) {
-                    Log.d(TAG, "Deleted temporary file: $path")
-                } else {
-                    Log.d(TAG, "Failed to delete temporary file: $path")
+                val target = safe { File(path).canonicalFile }
+                val allowed = target != null && safeRoots.any { root ->
+                    target.path.startsWith(root.path + File.separator)
                 }
+                if (!allowed) {
+                    Log.w(TAG, "Refusing to delete non-temp path")
+                    return@forEach
+                }
+                val result = target!!.deleteRecursively()
+                Log.d(TAG, "Deleted temporary file: $result")
             }
         }
         // Fork fix (audit #47): the restart_service broadcast went to
