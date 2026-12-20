@@ -294,7 +294,8 @@ class DownloadViewModel : ViewModel() {
                 downloadStats.totalBytesUsedByChild,
                 downloadStats.currentBytesUsedByChild,
                 downloadStats.totalDownloads,
-                downloadStats.completeDownloads
+                downloadStats.completeDownloads,
+                downloadStats.unknownTotalParents
             )
         }
 
@@ -335,7 +336,11 @@ class DownloadViewModel : ViewModel() {
         // complete without trusting an HLS estimate.
         val completeDownloads: Map<Int, Int>,
         /** Parent ID to child ID. Keys to be removed. */
-        val redundantDownloads: List<Pair<Int, Int>>
+        val redundantDownloads: List<Pair<Int, Int>>,
+        // Audit-28 #6: parents with an unfinished child whose
+        // total is unknown; their header total displays as
+        // unknown (0), not current == total (100%).
+        val unknownTotalParents: Set<Int> = emptySet()
     )
 
     private fun calculateDownloadStats(
@@ -350,6 +355,7 @@ class DownloadViewModel : ViewModel() {
         val totalDownloads = mutableMapOf<Int, Int>()
         val completeDownloads = mutableMapOf<Int, Int>()
         val redundantDownloads = mutableListOf<Pair<Int, Int>>()
+        val unknownTotalParents = mutableSetOf<Int>()
 
         children.forEach { child ->
             val childFile = getDownloadFileInfo(context, child.id)
@@ -393,6 +399,13 @@ class DownloadViewModel : ViewModel() {
             // bytes already on disk are the floor.
             val flen = childFile.fileLength
             val len = maxOf(childFile.totalBytes, flen)
+            // Audit-28 #6: unfinished + no total ahead of the
+            // file = unknown total for this parent.
+            if (!childFile.isDownloadComplete &&
+                childFile.totalBytes <= flen
+            ) {
+                unknownTotalParents.add(child.parentId)
+            }
 
             totalBytesUsedByChild.merge(child.parentId, len, Long::plus)
             currentBytesUsedByChild.merge(child.parentId, flen, Long::plus)
@@ -406,7 +419,8 @@ class DownloadViewModel : ViewModel() {
             currentBytesUsedByChild,
             totalDownloads,
             completeDownloads,
-            redundantDownloads
+            redundantDownloads,
+            unknownTotalParents
         )
     }
 
@@ -416,7 +430,8 @@ class DownloadViewModel : ViewModel() {
         totalBytesUsedByChild: Map<Int, Long>,
         currentBytesUsedByChild: Map<Int, Long>,
         totalDownloads: Map<Int, Int>,
-        completeDownloads: Map<Int, Int>
+        completeDownloads: Map<Int, Int>,
+        unknownTotalParents: Set<Int> = emptySet()
     ): List<VisualDownloadCached.Header> {
         return cached.mapNotNull {
             val downloads = totalDownloads[it.id] ?: 0
@@ -436,7 +451,9 @@ class DownloadViewModel : ViewModel() {
 
             VisualDownloadCached.Header(
                 currentBytes = currentBytes,
-                totalBytes = bytes,
+                // Audit-28 #6: unknown total stays 0 (adapter
+                // shows current size; progress is not 100%).
+                totalBytes = if (it.id in unknownTotalParents) 0 else bytes,
                 data = it,
                 child = movieEpisode,
                 totalDownloads = downloads,
@@ -485,9 +502,15 @@ class DownloadViewModel : ViewModel() {
                 val info = getDownloadFileInfo(context, it.id) ?: return@mapNotNull null
                 VisualDownloadCached.Child(
                     currentBytes = info.fileLength,
-                    // Audit-25 #3: an HLS estimate below the
-                    // written bytes is not a real total.
-                    totalBytes = maxOf(info.totalBytes, info.fileLength),
+                    // Audit-28 #6: unfinished + estimate/unknown
+                    // at or below the written bytes = unknown
+                    // total (0), not fileLength (100%).
+                    totalBytes = if (info.isDownloadComplete) {
+                        maxOf(info.totalBytes, info.fileLength)
+                    } else {
+                        info.totalBytes.takeIf { it > info.fileLength }
+                            ?: 0L
+                    },
                     isSelected = isSelected,
                     data = it,
                     isComplete = info.isDownloadComplete,

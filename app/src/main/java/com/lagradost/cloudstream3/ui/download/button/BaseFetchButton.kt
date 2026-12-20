@@ -208,11 +208,17 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
                     progressText?.apply {
                         val currentFormattedSizeString =
                             formatShortFileSize(context, downloadedBytes)
-                        val totalFormattedSizeString = formatShortFileSize(context, totalBytes)
-                        text =
-                                // if (isTextPercentage) "%d%%".format(setCurrentBytes * 100L / setTotalBytes) else
+                        // Audit-28 #6: unknown total (0) shows
+                        // only the downloaded size, not "x / 0 B"
+                        // and never a fabricated 100%.
+                        text = if (totalBytes > 0) {
+                            val totalFormattedSizeString =
+                                formatShortFileSize(context, totalBytes)
                             context?.getString(R.string.download_size_format)
                                 ?.format(currentFormattedSizeString, totalFormattedSizeString)
+                        } else {
+                            currentFormattedSizeString
+                        }
                     }
                 }
             }

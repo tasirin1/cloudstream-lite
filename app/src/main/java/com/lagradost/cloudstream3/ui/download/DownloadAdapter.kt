@@ -129,7 +129,11 @@ class DownloadAdapter(
                 }
             }
             downloadHeaderTitle.text = data.name
-            val formattedSize = formatShortFileSize(binding.root.context, card.totalBytes)
+            // Audit-28 #6: total 0 = unknown; size text shows bytes present.
+            val formattedSize = formatShortFileSize(
+                binding.root.context,
+                maxOf(card.totalBytes, card.currentBytes)
+            )
 
             if (card.child != null) {
                 handleChildDownload(card, formattedSize)
@@ -303,7 +307,10 @@ class DownloadAdapter(
                     downloadButton.getDrawableFromStatus(status)
                         ?.let { ContextCompat.getDrawable(downloadButton.context, it) }
                 downloadChildEpisodeTextExtra.text =
-                    formatShortFileSize(downloadChildEpisodeTextExtra.context, card.totalBytes)
+                    formatShortFileSize(
+                        downloadChildEpisodeTextExtra.context,
+                        maxOf(card.totalBytes, card.currentBytes)
+                    )
             } else {
                 // We need to make sure we restore the correct progress
                 // when we refresh data in the adapter.

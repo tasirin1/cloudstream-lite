@@ -338,14 +338,10 @@ object VideoDownloadManager {
     ): Notification? {
         val seq = notificationSeq.incrementAndGet()
         try {
-            // Audit-25 #38: an unknown total used to suppress
-            // even the terminal (done/failed/canceled)
-            // notification. Only the progress states need a
-            // total; terminal states render without one below.
-            if (total <= 0 && state != DownloadType.IsDone &&
-                state != DownloadType.IsFailed &&
-                state != DownloadType.IsStopped
-            ) return null
+            // Audit-28 #6: an unknown total (0) renders as
+            // indeterminate progress without a percentage,
+            // instead of suppressing the notification or
+            // showing a fabricated 100%.
 
             val builder = NotificationCompat.Builder(context, DOWNLOAD_CHANNEL_ID)
                 .setAutoCancel(true)
@@ -389,14 +385,25 @@ object VideoDownloadManager {
                 // notification showed a full/empty bar. Scale
                 // by ratio into a fixed range instead.
                 val maxProgress = 1000
-                builder.setProgress(
-                    maxProgress,
-                    if (total > 0) {
+                if (total > 0) {
+                    builder.setProgress(
+                        maxProgress,
                         (progress.toDouble() / total.toDouble() * maxProgress)
-                            .toInt().coerceIn(0, maxProgress)
-                    } else 0,
-                    false
-                )
+                            .toInt().coerceIn(0, maxProgress),
+                        false
+                    )
+                } else if (hlsProgress != null && hlsTotal != null &&
+                    hlsTotal > 0
+                ) {
+                    builder.setProgress(
+                        maxProgress,
+                        (hlsProgress.toDouble() / hlsTotal.toDouble() *
+                            maxProgress).toInt().coerceIn(0, maxProgress),
+                        false
+                    )
+                } else {
+                    builder.setProgress(0, 0, true)
+                }
             } else if (state == DownloadType.IsPending) {
                 builder.setProgress(0, 0, true)
             }
@@ -461,10 +468,19 @@ object VideoDownloadManager {
                         getEstimatedTimeLeft(context, bytesPerSecond, progress, total)
                     } else ""
 
+                // Audit-28 #6: percentage only with a known
+                // total (or HLS segment count); otherwise just
+                // the downloaded size and speed.
+                val hasKnownProgress = total > 0 ||
+                    (hlsProgress != null && hlsTotal != null && hlsTotal > 0)
                 val bigText =
                     when (state) {
                         DownloadType.IsDownloading, DownloadType.IsPaused -> {
-                            (if (linkName == null) "" else "$linkName\n") + "$rowTwo\n$progressPercentage % ($progressMbString/$totalMbString)$suffix$mbPerSecondString $remainingTime"
+                            if (hasKnownProgress) {
+                                (if (linkName == null) "" else "$linkName\n") + "$rowTwo\n$progressPercentage % ($progressMbString/$totalMbString)$suffix$mbPerSecondString $remainingTime"
+                            } else {
+                                (if (linkName == null) "" else "$linkName\n") + "$rowTwo\n$progressMbString$mbPerSecondString"
+                            }
                         }
 
                         DownloadType.IsPending -> {
@@ -781,10 +797,21 @@ object VideoDownloadManager {
         val approxTotalBytes: Long
             // Fork fix (audit #18): hlsProgress is 0 before the first
             // segment; dividing by it produced NaN/Infinity estimates.
+            // Audit-28 #6: an unknown total is 0, not
+            // bytesDownloaded — the old fallback displayed 100%
+            // for the whole download and persisted total ==
+            // downloaded, which read back as a complete file.
+            // An HLS estimate at/below the downloaded bytes is
+            // likewise unknown (segment progress still shows).
             get() = totalBytes ?: hlsTotal?.let { total ->
-                if (hlsProgress <= 0) bytesDownloaded
-                else (bytesDownloaded * (total / hlsProgress.toFloat())).toLong()
-            } ?: bytesDownloaded
+                if (hlsProgress <= 0 || total <= 0) {
+                    0L
+                } else {
+                    (bytesDownloaded * (total / hlsProgress.toFloat()))
+                        .toLong()
+                        .takeIf { it > bytesDownloaded } ?: 0L
+                }
+            } ?: 0L
 
         private var stopListener: (() -> Unit)? = null
 
@@ -834,22 +861,33 @@ object VideoDownloadManager {
             downloadFileInfoTemplate?.let { template ->
                 /** This looks strange, but fixes an issue where we do an instant retry, and it fails immediately,
                  * eg. by turning off wifi */
-                val totalBytesValue = if (approxTotalBytes <= bytesDownloaded) {
-                    val prevInfo = getKey<DownloadedFileInfo>(
-                        KEY_DOWNLOAD_INFO,
-                        id.toString()
-                    )
-
-                    /** If this link is the same as the last cached video link metadata */
-                    if (prevInfo != null && prevInfo.linkHash == linkHash) {
-                        /** Try to use totalBytes if it exists, otherwise the max of the prev data,
-                         * and download size to ensure total >= downloaded */
-                        totalBytes ?: maxOf(prevInfo.totalBytes, bytesDownloaded)
-                    } else {
+                // Audit-28 #6: never persist total == downloaded
+                // for an unfinished download — that reads back
+                // as complete/100%. Unknown stays 0; a previous
+                // exact total for the same link is kept only
+                // while it is still ahead of the downloaded
+                // bytes; a verified-complete download persists
+                // its written size.
+                val totalBytesValue = when {
+                    downloadCompleted ->
+                        maxOf(totalBytes ?: 0L, bytesWritten)
+                    approxTotalBytes > bytesDownloaded ->
                         approxTotalBytes
+                    else -> {
+                        val prevInfo = getKey<DownloadedFileInfo>(
+                            KEY_DOWNLOAD_INFO,
+                            id.toString()
+                        )
+                        if (prevInfo != null &&
+                            prevInfo.linkHash == linkHash &&
+                            prevInfo.totalBytes > bytesDownloaded
+                        ) {
+                            prevInfo.totalBytes
+                        } else {
+                            totalBytes?.takeIf { it > bytesDownloaded }
+                                ?: 0L
+                        }
                     }
-                } else {
-                    approxTotalBytes
                 }
 
                 setKey(
