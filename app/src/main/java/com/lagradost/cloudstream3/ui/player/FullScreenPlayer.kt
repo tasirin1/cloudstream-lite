@@ -415,7 +415,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         val display = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
             @Suppress("DEPRECATION")
             (activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay
-        else activity.display!!
+        else activity.display ?: return
         val rotation = display.rotation
         val currentOrientation = activity.resources.configuration.orientation
         val orientation: Int

@@ -634,44 +634,20 @@ class ResultViewModel2 : ViewModel() {
                     )
                 }
 
-                val list = mutableListOf<EpisodeRange>()
-
-                val currentEpisode = episodes.first()
-                var currentIndex = 0
-                val maxIndex = episodes.size
-                var targetEpisode = 0
-                var currentMin = currentEpisode.episode
-                var currentMax = currentEpisode.episode
-
-                while (currentIndex < maxIndex) {
-                    val startIndex = currentIndex
-                    targetEpisode += EPISODE_RANGE_SIZE
-                    while (currentIndex < maxIndex && episodes[currentIndex].episode <= targetEpisode) {
-                        val episodeNumber = episodes[currentIndex].episode
-                        if (episodeNumber < currentMin) {
-                            currentMin = episodeNumber
-                        }
-                        if (episodeNumber > currentMax) {
-                            currentMax = episodeNumber
-                        }
-                        ++currentIndex
-                    }
-
-                    val length = currentIndex - startIndex
-                    if (length <= 0) continue
-                    list.add(
+                // Audit-25 #39: chunk by position, not by episode
+                // number. Number-based ranges broke for numbering
+                // starting far from 1, duplicate numbers, or
+                // descending order (one giant range, or ranges
+                // with far more than EPISODE_RANGE_SIZE items).
+                val list = episodes.chunked(EPISODE_RANGE_SIZE)
+                    .mapIndexed { chunkIndex, chunk ->
                         EpisodeRange(
-                            startIndex,
-                            length,
-                            currentMin,
-                            currentMax
+                            chunkIndex * EPISODE_RANGE_SIZE,
+                            chunk.size,
+                            chunk.minOf { it.episode },
+                            chunk.maxOf { it.episode }
                         )
-                    )
-                    currentMin = Int.MAX_VALUE
-                    currentMax = Int.MIN_VALUE
-                }
-
-                
+                    }
 
                 index to list
             }.toMap()

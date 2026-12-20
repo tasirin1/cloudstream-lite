@@ -209,6 +209,11 @@ class PreviewGenerator : IPreviewGenerator {
             }
 
             else -> {
+                // Audit-25 #39: DASH (and torrent) have no preview
+                // generator; leaving the previous source's
+                // generator in place showed its thumbnails for
+                // this link.
+                currentGenerator = NoPreviewGenerator()
                 Log.i("PreviewImg", "unsupported format for $link")
             }
         }
