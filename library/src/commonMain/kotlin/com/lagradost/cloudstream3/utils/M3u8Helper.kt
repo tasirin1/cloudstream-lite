@@ -858,7 +858,16 @@ object M3u8Helper2 {
 
             // M3u8 can also include different camera angles (parsed.videos) for the same quality
             // but here the default is used
-            val bestVideo = if (selectBest) {
+            // Audit-26 #25: honour the quality the caller
+            // asked for (link.quality via M3u8Stream) instead
+            // of always taking the largest variant: closest
+            // height not exceeding it, else the smallest.
+            val wantedQuality = playlistStream.quality
+            val bestVideo = if (selectBest && wantedQuality != null && wantedQuality > 0) {
+                variants.filter { it.format.height in 1..wantedQuality }
+                    .maxByOrNull { it.format.height }
+                    ?: variants.minBy { it.format.width.toLong() * it.format.height * 1000L + it.format.averageBitrate.toLong() }
+            } else if (selectBest) {
                 // Sort by pixels, while this normally is a bad idea if one is -1,
                 // in the m3u8 parsing must contains both or neither, so NO_VALUE => 1
                 // Tie break on averageBitrate

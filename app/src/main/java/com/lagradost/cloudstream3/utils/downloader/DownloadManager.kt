@@ -3186,10 +3186,8 @@ object VideoDownloadManager {
         // profile (quality + source priority), shared by the
         // provided-links and loaded-links paths. Null when no
         // Download profile exists; callers decide the fallback.
-        // Note: HLS variant selection inside a master playlist
-        // still picks the best variant (selectBest in
-        // downloadHLS) — that choice lives in M3u8Helper
-        // (group C) and does not yet honour link.quality.
+        // HLS variant selection inside a master playlist
+        // honours link.quality in M3u8Helper.hslLazy.
         private fun sortedLinksForDownload(
             links: Collection<ExtractorLink>
         ): List<ExtractorLink>? {
