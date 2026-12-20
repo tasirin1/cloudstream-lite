@@ -750,19 +750,37 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     }
 
                     resultBatchDownloadButton.setOnClickListener { view ->
-                        val episodeStart =
-                            episodes.value.firstOrNull()?.episode ?: return@setOnClickListener
-                        val episodeEnd =
-                            episodes.value.lastOrNull()?.episode ?: return@setOnClickListener
-
-                        val episodeRange = if (episodeStart == episodeEnd) {
-                            episodeStart.toString()
-                        } else {
-                            txt(
+                        // Audit-28 #9: first/last of the displayed
+                        // list is not the range — descending sort
+                        // labelled it backwards, and the same
+                        // episode numbers across seasons collapsed
+                        // to a single number. Derive the label
+                        // from the actual (season, episode) span
+                        // of exactly the episodes being queued.
+                        val sorted = episodes.value.sortedWith(
+                            compareBy({ it.season ?: 0 }, { it.episode })
+                        )
+                        val first = sorted.firstOrNull()
+                            ?: return@setOnClickListener
+                        val last = sorted.last()
+                        val seasonShort =
+                            view.context.getString(R.string.season_short)
+                        val episodeShort =
+                            view.context.getString(R.string.episode_short)
+                        fun label(ep: ResultEpisode) =
+                            if (ep.season != null) {
+                                "$seasonShort${ep.season}$episodeShort${ep.episode}"
+                            } else {
+                                ep.episode.toString()
+                            }
+                        val episodeRange = when {
+                            sorted.size == 1 -> label(first)
+                            first.season == last.season -> txt(
                                 R.string.episodes_range,
-                                episodeStart,
-                                episodeEnd
+                                first.episode,
+                                last.episode
                             ).asString(view.context)
+                            else -> "${label(first)}-${label(last)}"
                         }
 
                         val rangeMessage = txt(
