@@ -482,8 +482,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         fun centerView(view: View?) {
             if (view == null) return
             try {
-                Log.v(TAG, "centerView: $view")
-                val r = Rect(0, 0, 0, 0)
+                    val r = Rect(0, 0, 0, 0)
                 view.getDrawingRect(r)
                 val x = r.centerX()
                 val y = r.centerY()
@@ -1646,20 +1645,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
 
 
-        if (BuildConfig.DEBUG) {
-            var providersAndroidManifestString = "Current androidmanifest should be:\n"
-            allProviders.withLock {
-                for (api in allProviders) {
-                    providersAndroidManifestString += "<data android:scheme=\"https\" android:host=\"${
-                        api.mainUrl.removePrefix(
-                            "https://"
-                        )
-                    }\" android:pathPrefix=\"/\"/>\n"
-                }
-            }
-            println(providersAndroidManifestString)
-        }
-
+        // Audit-27: the DEBUG block that println()d every
+        // provider host as manifest XML is gone — provider
+        // URLs do not belong in logcat.
         handleAppIntent(intent)
 
         //ioSafe {
@@ -1685,7 +1673,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         } catch (e: Exception) {
             logError(e)
         }
-        println("Loaded everything")
 
         ioSafe {
             migrateResumeWatching()
