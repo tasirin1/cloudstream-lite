@@ -1855,6 +1855,13 @@ object VideoDownloadManager {
 
             val fileMutex = Mutex()
             val pendingData: HashMap<Int, ByteArray> = hashMapOf()
+            // Audit-25 #22: segment fetches in flight right now.
+            // Their bytes are not counted in bytesDownloaded
+            // until resolveLinkSafe returns, so the pending-bytes
+            // throttle below was blind to them: every parallel
+            // job could hold a whole segment in RAM while the
+            // throttle saw an empty buffer.
+            val inFlightFetches = java.util.concurrent.atomic.AtomicInteger(0)
 
             val fileChecker = launchFileChecker({ stream.exists }, fileMutex, metadata)
 
@@ -1875,7 +1882,27 @@ object VideoDownloadManager {
 
                             // Limit RAM usage by throttling if too much data is downloaded but not yet written to disk
                             // 16MB limit (Audit-3 #7: 50MB of buffered segments risks OOM on low-RAM STBs)
-                            if (metadata.bytesDownloaded - metadata.bytesWritten > 16_000_000) {
+                            // Audit-25 #22: also reserve room for
+                            // the segments being fetched right now
+                            // (estimated at the average segment
+                            // size so far) — pending bytes alone
+                            // let every parallel job buffer a
+                            // whole segment past the limit. The
+                            // next-needed segment is always among
+                            // the in-flight ones (claims are in
+                            // order), so waiting here cannot
+                            // deadlock the drain.
+                            val pendingBytes =
+                                metadata.bytesDownloaded - metadata.bytesWritten
+                            val avgSegmentBytes = if (metadata.hlsProgress > 0) {
+                                metadata.bytesDownloaded / metadata.hlsProgress
+                            } else {
+                                16_000_000L
+                            }
+                            if (pendingBytes > 16_000_000 ||
+                                (inFlightFetches.get() > 0 &&
+                                    pendingBytes + inFlightFetches.get() * avgSegmentBytes > 32_000_000)
+                            ) {
                                 isTooFarAhead = true
                             }
                         }
@@ -1903,7 +1930,12 @@ object VideoDownloadManager {
 
                         // in case something has gone wrong set to failed if the fail is not caused by
                         // user cancellation
-                        val bytes = items.resolveLinkSafe(index) ?: run {
+                        inFlightFetches.incrementAndGet()
+                        val bytes = try {
+                            items.resolveLinkSafe(index)
+                        } finally {
+                            inFlightFetches.decrementAndGet()
+                        } ?: run {
                             fileMutex.withLock {
                                 if (metadata.type != DownloadType.IsStopped) {
                                     metadata.type = DownloadType.IsFailed

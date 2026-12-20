@@ -46,7 +46,11 @@ class M3u8Helper {
 // playlist is far under a megabyte; the segment cap is sized
 // generously for high-bitrate chunks.
 private const val MAX_HLS_PLAYLIST_BYTES = 10_000_000L
-private const val MAX_HLS_SEGMENT_BYTES = 256_000_000L
+// Audit-25 #22: 256 MB per segment, times the parallel
+// connections, was an OOM waiting to happen on the low-RAM
+// STB target — segments are held whole in RAM. 64 MB still
+// covers a 10 s segment at ~50 Mbps.
+private const val MAX_HLS_SEGMENT_BYTES = 64_000_000L
 private const val MAX_HLS_KEY_BYTES = 65_536L
 
 private fun okio.BufferedSource.readBytesBounded(maxBytes: Long, what: String): ByteArray {
