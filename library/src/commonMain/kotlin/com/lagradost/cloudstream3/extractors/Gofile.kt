@@ -8,6 +8,8 @@ import com.lagradost.cloudstream3.utils.getQualityFromPLabel
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.math.round
@@ -24,6 +26,50 @@ open class Gofile : ExtractorApi() {
     override val requiresReferer = false
     private val mainApi = "https://api.gofile.io"
 
+    // Audit-27 (Sedang): every getUrl created a fresh
+    // guest account (POST /accounts) and re-fetched
+    // config.js for the website token — two extra round
+    // trips and a new account per file. Cache the pair
+    // process-wide for an hour; a failed contents call
+    // invalidates and retries once with a fresh account.
+    private data class CachedAccount(
+        val token: String,
+        val websiteToken: String,
+        val fetchedAtMs: Long,
+    )
+
+    companion object {
+        private val accountMutex = Mutex()
+        @kotlin.concurrent.Volatile
+        private var cachedAccount: CachedAccount? = null
+        private const val ACCOUNT_TTL_MS = 60L * 60 * 1000
+    }
+
+    private suspend fun account(forceRefresh: Boolean): CachedAccount? {
+        val now = kotlin.time.TimeSource.Monotonic.markNow()
+            .elapsedNow().inWholeMilliseconds
+        cachedAccount?.takeIf {
+            !forceRefresh && now - it.fetchedAtMs < ACCOUNT_TTL_MS
+        }?.let { return it }
+        return accountMutex.withLock {
+            val nowLocked = kotlin.time.TimeSource.Monotonic.markNow()
+                .elapsedNow().inWholeMilliseconds
+            cachedAccount?.takeIf {
+                !forceRefresh &&
+                    nowLocked - it.fetchedAtMs < ACCOUNT_TTL_MS
+            }?.let { return@withLock it }
+            val token = app.post("$mainApi/accounts")
+                .parsedSafe<AccountResponse>()?.data?.token
+                ?: return@withLock null
+            val globalRes = app.get("$mainUrl/dist/js/config.js").text
+            val wt = hoistedRegex2.find(globalRes)
+                ?.groupValues?.get(1) ?: return@withLock null
+            CachedAccount(token, wt, nowLocked).also {
+                cachedAccount = it
+            }
+        }
+    }
+
     override suspend fun getUrl(
         url: String,
         referer: String?,
@@ -31,23 +77,28 @@ open class Gofile : ExtractorApi() {
         callback: (ExtractorLink) -> Unit,
     ) {
         val id = hoistedRegex1.find(url)?.groupValues?.get(1) ?: return
-        val token = app.post(
-            "$mainApi/accounts",
-        ).parsedSafe<AccountResponse>()?.data?.token ?: return
 
-        val globalRes = app.get("$mainUrl/dist/js/config.js").text
-        val wt = hoistedRegex2.find(globalRes)?.groupValues?.get(1) ?: return
-        val headers = mapOf(
-            "Authorization" to "Bearer $token",
-            "X-Website-Token" to wt,
-        )
+        suspend fun fetchChildren(
+            account: CachedAccount,
+        ): Map<String, GofileFile>? {
+            val headers = mapOf(
+                "Authorization" to "Bearer ${account.token}",
+                "X-Website-Token" to account.websiteToken,
+            )
+            return app.get(
+                "$mainApi/contents/$id?contentFilter=&page=1&pageSize=1000&sortField=name&sortDirection=1",
+                headers = headers
+            ).parsedSafe<GofileResponse>()?.data?.children
+        }
 
-        val parsedResponse = app.get(
-            "$mainApi/contents/$id?contentFilter=&page=1&pageSize=1000&sortField=name&sortDirection=1",
-            headers = headers
-        ).parsedSafe<GofileResponse>()
-
-        val childrenMap = parsedResponse?.data?.children ?: return
+        var account = account(forceRefresh = false) ?: return
+        var childrenMap = fetchChildren(account)
+        if (childrenMap == null) {
+            // Cached guest account may have expired.
+            account = account(forceRefresh = true) ?: return
+            childrenMap = fetchChildren(account) ?: return
+        }
+        val token = account.token
         for ((_, file) in childrenMap) {
             if (file.link.isNullOrEmpty() || file.type != "file") continue
             val fileName = file.name ?: ""
@@ -62,7 +113,19 @@ open class Gofile : ExtractorApi() {
                     ExtractorLinkType.VIDEO,
                 ) {
                     this.quality = getQualityFromPLabel(fileName)
-                    this.headers = mapOf("Cookie" to "accountToken=$token")
+                    // Audit-27 (Sedang): the account cookie
+                    // was attached whatever host the API
+                    // named; scope it to gofile hosts.
+                    val linkHost = file.link
+                        .substringAfter("://", "")
+                        .substringBefore('/').substringBefore(':')
+                        .lowercase()
+                    if (linkHost == "gofile.io" ||
+                        linkHost.endsWith(".gofile.io")
+                    ) {
+                        this.headers =
+                            mapOf("Cookie" to "accountToken=$token")
+                    }
                 }
             )
         }
