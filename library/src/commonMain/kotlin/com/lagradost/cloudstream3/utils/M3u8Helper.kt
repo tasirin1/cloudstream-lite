@@ -380,9 +380,19 @@ object M3u8Helper2 {
         // Audit-3 #4: was verify = false -- the master playlist
         // (which decides every variant/segment URL, for playback
         // AND downloads) was fetched with no certificate check.
-        val responseBody = (getGuarded(m3u8.streamUrl, m3u8.headers)
-            ?: throw ErrorLoadingException("Playlist redirect left the public internet")).body
+        val playlistResp = getGuarded(m3u8.streamUrl, m3u8.headers)
+            ?: throw ErrorLoadingException("Playlist redirect left the public internet")
+        val responseBody = playlistResp.body
         val response = try {
+            // Audit-26 #49: a 403/404 error page was parsed
+            // as a playlist and reported as "not a master nor
+            // media playlist" (or worse, EXTINF-looking junk
+            // in it was accepted). Check status first.
+            if (playlistResp.code !in 200..299) {
+                throw ErrorLoadingException(
+                    "Playlist answered HTTP ${playlistResp.code}"
+                )
+            }
             responseBody.source()
                 .readBytesBounded(MAX_HLS_PLAYLIST_BYTES, "Playlist")
                 .decodeToString()
@@ -792,13 +802,19 @@ object M3u8Helper2 {
             throw IllegalArgumentException()
         }
 
-        val playlistBody = (getGuarded(
+        val playlistResp = getGuarded(
             playlistStream.streamUrl,
             playlistStream.headers
         ) ?: throw IllegalStateException(
             "Playlist redirect left the public internet"
-        )).body
+        )
+        val playlistBody = playlistResp.body
         val playlistResponse = try {
+            if (playlistResp.code !in 200..299) { // Audit-26 #49
+                throw IllegalStateException(
+                    "Playlist answered HTTP ${playlistResp.code}"
+                )
+            }
             playlistBody.source()
                 .readBytesBounded(MAX_HLS_PLAYLIST_BYTES, "Playlist")
                 .decodeToString()

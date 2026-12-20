@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 
 class M3u8HelperTest {
     private lateinit var server: HttpServer
@@ -120,6 +121,18 @@ class M3u8HelperTest {
             requireAudio = false,
         )
         assertContentEquals(segment, data.resolveLink(0))
+    }
+
+    // Audit-26 #49
+    @Test
+    fun playlistHttpErrorIsReported() = runBlocking {
+        assertFailsWith<IllegalStateException> {
+            M3u8Helper2.hslLazy(
+                M3u8Helper.M3u8Stream("http://$host/a/b/missing.m3u8"),
+                requireAudio = false,
+            )
+        }
+        Unit
     }
 
     @Test
