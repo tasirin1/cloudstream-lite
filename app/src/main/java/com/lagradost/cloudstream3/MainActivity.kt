@@ -470,7 +470,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                                 url.isBlank() || url.length > 8192 ||
                                 url.any { it.isISOControl() }
                             ) return false
-                            if (apis.none { it.name == apiName }) return false
+                            // Reject an unknown provider only once
+                            // plugins are fully loaded: on a cold
+                            // start (e.g. a TV-channel csshare) the
+                            // provider may simply not be registered
+                            // yet, and the confirmation above is
+                            // what guards the load either way.
+                            if (PluginManager.deferredPluginsLoaded &&
+                                apis.none { it.name == apiName }
+                            ) return false
                             apiName to url
                         } catch (e: Exception) {
                             showToast("Invalid Uri", Toast.LENGTH_SHORT)
