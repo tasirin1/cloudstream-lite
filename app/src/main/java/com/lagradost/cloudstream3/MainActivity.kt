@@ -1686,10 +1686,57 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
+    // Audit-27 #11: device lock removed while the app lock is on
+    // used to finish() blindly on every launch, locking the user
+    // out with no way to fix it. Offer a path to system Settings
+    // to set a device lock again; retry on return. Closing the
+    // app stays available, content stays hidden meanwhile.
+    private var biometricAwaitingDeviceLock = false
+
     override fun onAuthenticationError() {
-        biometricPending = false
         pendingDeepLinkIntent = null
+        if (!deviceHasPasswordPinLock(this) && !isFinishing && !isDestroyed) {
+            biometricPending = true
+            binding?.navHostFragment?.isInvisible = true
+            AlertDialog.Builder(this)
+                .setTitle(R.string.biometric_authentication_title)
+                .setMessage(
+                    "No device lock (PIN, pattern or password) is set, " +
+                        "so CloudStream cannot be unlocked. Set a device " +
+                        "lock in system Settings, then return here."
+                )
+                .setCancelable(false)
+                .setPositiveButton("Open Settings") { _, _ ->
+                    biometricAwaitingDeviceLock = true
+                    try {
+                        startActivity(
+                            Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
+                        )
+                    } catch (t: Throwable) {
+                        biometricAwaitingDeviceLock = false
+                        finish()
+                    }
+                }
+                .setNegativeButton("Close") { _, _ -> finish() }
+                .show()
+            return
+        }
+        biometricPending = false
         finish()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (biometricAwaitingDeviceLock) {
+            biometricAwaitingDeviceLock = false
+            if (deviceHasPasswordPinLock(this)) {
+                startBiometricAuthentication(
+                    this, R.string.biometric_authentication_title, false
+                )
+            } else {
+                onAuthenticationError()
+            }
+        }
     }
 
     suspend fun checkGithubConnectivity(): Boolean {
