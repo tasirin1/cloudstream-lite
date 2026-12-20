@@ -253,6 +253,13 @@ object DownloadQueueManager {
         downloadStatus[id] = status
     }
 
+    /** Audit-26 #24: a resumed download whose queue service
+     * already stopped (it was the only, paused, instance)
+     * needs the service back for slot management/FGS. */
+    fun ensureQueueService(context: Context) {
+        startQueueService(context)
+    }
+
     private fun startQueueService(context: Context?) {
         if (context == null) {
             Log.d(TAG, "Cannot start download queue service, null context.")

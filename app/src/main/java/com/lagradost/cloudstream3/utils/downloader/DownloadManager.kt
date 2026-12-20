@@ -2682,6 +2682,10 @@ object VideoDownloadManager {
                         // the paused status in the gap.
                         downloadStatus[event.first] = DownloadType.IsPaused
                         downloadStatusEvent.invoke(event.first to DownloadType.IsPaused)
+                        // Audit-26 #24: re-emit so the queue
+                        // collector re-evaluates slots/FGS with
+                        // this instance paused.
+                        DownloadQueueManager.forceRefreshQueue()
                     }
                     DownloadActionType.Resume -> {
                         isPaused = false
@@ -2689,6 +2693,11 @@ object VideoDownloadManager {
                             downloadStatus[event.first] = DownloadType.IsPending
                             downloadStatusEvent.invoke(event.first to DownloadType.IsPending)
                         }
+                        // Audit-26 #24: the queue service may
+                        // have stopped while this was the only
+                        // (paused) instance; bring it back.
+                        DownloadQueueManager.ensureQueueService(context)
+                        DownloadQueueManager.forceRefreshQueue()
                     }
                     DownloadActionType.Stop -> isPaused = false
                 }

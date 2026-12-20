@@ -241,8 +241,14 @@ class DownloadQueueService : Service() {
             .takeWhile { (instances, queue) ->
                 // Stop if destroyed
                 isRunning
-                        // Run as long as there is a queue to process
-                        && (instances.isNotEmpty() || queue.isNotEmpty())
+                        // Audit-26 #24: run while there is a
+                        // queue or a NON-PAUSED instance. A paused
+                        // download used to hold the foreground
+                        // service (and its notification) forever;
+                        // its resume registration survives, and
+                        // Resume restarts this service via
+                        // DownloadQueueManager.ensureQueueService.
+                        && (instances.any { !it.isPaused } || queue.isNotEmpty())
                         // Run as long as there are no app crashes
                         && lastError == null
             }
@@ -253,7 +259,10 @@ class DownloadQueueService : Service() {
                 }
 
                 val maxDownloads = VideoDownloadManager.maxConcurrentDownloads(context)
-                val currentInstanceCount = newInstances.size
+                // Audit-26 #24: paused instances do not hold a
+                // concurrency slot — queued downloads proceed
+                // while one sits paused.
+                val currentInstanceCount = newInstances.count { !it.isPaused }
 
                 val newDownloads = minOf(
                     // Cannot exceed the max downloads
@@ -354,7 +363,7 @@ class DownloadQueueService : Service() {
                 when {
                     throwable == null && lastError == null &&
                         (DownloadQueueManager.queue.value.isNotEmpty() ||
-                            _downloadInstances.value.isNotEmpty()) ->
+                            _downloadInstances.value.any { !it.isPaused }) ->
                         launchQueueCollector(context)
 
                     throwable !is kotlinx.coroutines.CancellationException ->
