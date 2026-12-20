@@ -148,6 +148,14 @@ class EpisodeAdapter(
 
     override fun onBindContent(holder: ViewHolderState<Any>, item: ResultEpisode, position: Int) {
         val itemView = holder.itemView
+        // Audit-27: clicks must resolve position/item at click
+        // time, not capture bind-time values — after a diff
+        // update the captured pair pointed at the wrong row.
+        fun currentEvent(action: Int): EpisodeClickEvent? {
+            val pos = holder.bindingAdapterPosition
+            if (pos < 0 || pos >= itemCount) return null
+            return EpisodeClickEvent(pos, action, getItem(pos))
+        }
         when (val binding = holder.view) {
             is ResultEpisodeLargeBinding -> {
                 val setWidth =
@@ -179,23 +187,11 @@ class EpisodeAdapter(
                     ) {
                         when (it.action) {
                             DOWNLOAD_ACTION_DOWNLOAD -> {
-                                clickCallback.invoke(
-                                    EpisodeClickEvent(
-                                        position,
-                                        ACTION_DOWNLOAD_EPISODE,
-                                        item
-                                    )
-                                )
+                                currentEvent(ACTION_DOWNLOAD_EPISODE)?.let(clickCallback)
                             }
 
                             DOWNLOAD_ACTION_LONG_CLICK -> {
-                                clickCallback.invoke(
-                                    EpisodeClickEvent(
-                                        position,
-                                        ACTION_DOWNLOAD_MIRROR,
-                                        item
-                                    )
-                                )
+                                currentEvent(ACTION_DOWNLOAD_MIRROR)?.let(clickCallback)
                             }
 
                             else -> {
@@ -289,13 +285,7 @@ class EpisodeAdapter(
                         var isExpanded = false
                         setOnClickListener {
                             if (isLayout(TV)) {
-                                clickCallback.invoke(
-                                    EpisodeClickEvent(
-                                        position,
-                                        ACTION_SHOW_DESCRIPTION,
-                                        item
-                                    )
-                                )
+                                currentEvent(ACTION_SHOW_DESCRIPTION)?.let(clickCallback)
                             } else {
                                 isExpanded = !isExpanded
                                 maxLines = if (isExpanded) {
@@ -348,30 +338,18 @@ class EpisodeAdapter(
 
                     if (isLayout(EMULATOR or PHONE)) {
                         episodePoster.setOnClickListener {
-                            clickCallback.invoke(
-                                EpisodeClickEvent(
-                                    position,
-                                    ACTION_CLICK_DEFAULT,
-                                    item
-                                )
-                            )
+                            currentEvent(ACTION_CLICK_DEFAULT)?.let(clickCallback)
                         }
 
                         episodePoster.setOnLongClickListener {
-                            clickCallback.invoke(
-                                EpisodeClickEvent(
-                                    position,
-                                    ACTION_SHOW_TOAST,
-                                    item
-                                )
-                            )
+                            currentEvent(ACTION_SHOW_TOAST)?.let(clickCallback)
                             return@setOnLongClickListener true
                         }
                     }
                 }
 
                 itemView.setOnClickListener {
-                    clickCallback.invoke(EpisodeClickEvent(position, ACTION_CLICK_DEFAULT, item))
+                    currentEvent(ACTION_CLICK_DEFAULT)?.let(clickCallback)
                 }
 
                 if (isLayout(TV)) {
@@ -381,7 +359,7 @@ class EpisodeAdapter(
                 }
 
                 itemView.setOnLongClickListener {
-                    clickCallback.invoke(EpisodeClickEvent(position, ACTION_SHOW_OPTIONS, item))
+                    currentEvent(ACTION_SHOW_OPTIONS)?.let(clickCallback)
                     return@setOnLongClickListener true
                 }
             }
@@ -409,23 +387,11 @@ class EpisodeAdapter(
                     ) {
                         when (it.action) {
                             DOWNLOAD_ACTION_DOWNLOAD -> {
-                                clickCallback.invoke(
-                                    EpisodeClickEvent(
-                                        position,
-                                        ACTION_DOWNLOAD_EPISODE,
-                                        item
-                                    )
-                                )
+                                currentEvent(ACTION_DOWNLOAD_EPISODE)?.let(clickCallback)
                             }
 
                             DOWNLOAD_ACTION_LONG_CLICK -> {
-                                clickCallback.invoke(
-                                    EpisodeClickEvent(
-                                        position,
-                                        ACTION_DOWNLOAD_MIRROR,
-                                        item
-                                    )
-                                )
+                                currentEvent(ACTION_DOWNLOAD_MIRROR)?.let(clickCallback)
                             }
 
                             else -> {
@@ -468,13 +434,7 @@ class EpisodeAdapter(
                     }
 
                     itemView.setOnClickListener {
-                        clickCallback.invoke(
-                            EpisodeClickEvent(
-                                position,
-                                ACTION_CLICK_DEFAULT,
-                                item
-                            )
-                        )
+                        currentEvent(ACTION_CLICK_DEFAULT)?.let(clickCallback)
                     }
 
                     if (isLayout(TV)) {
@@ -484,7 +444,7 @@ class EpisodeAdapter(
                     }
 
                     itemView.setOnLongClickListener {
-                        clickCallback.invoke(EpisodeClickEvent(position, ACTION_SHOW_OPTIONS, item))
+                        currentEvent(ACTION_SHOW_OPTIONS)?.let(clickCallback)
                         return@setOnLongClickListener true
                     }
 
