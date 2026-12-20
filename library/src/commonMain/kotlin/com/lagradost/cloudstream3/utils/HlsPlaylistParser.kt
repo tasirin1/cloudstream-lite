@@ -1240,7 +1240,15 @@ object HlsPlaylistParser {
         way to detect this from the m3u8 playlist
          */
         fun mustContainAudio(playlist: HlsMultivariantPlaylist): Boolean =
-            audioGroupId == null || (playlist.audios.firstOrNull { it.groupId == audioGroupId }?.url == null)
+            // Audit-25 #31: a referenced group with NO rendition
+            // at all used to read as "muxed" (firstOrNull null,
+            // url null) and the variant was picked as playable
+            // standalone — silently without audio. Muxed
+            // renditions are retained in `audios` with a null
+            // url (below), so missing group now means missing.
+            audioGroupId == null || playlist.audios.any {
+                it.groupId == audioGroupId && it.url == null
+            }
     }
 
     data class Rendition(
@@ -1897,12 +1905,9 @@ object HlsPlaylistParser {
                             codecs = Util.getCodecsOfType(variantFormat.codecs, C.TRACK_TYPE_VIDEO)
                         )
                     }
-                    if (url == null) {
-                        // TODO: Remove this case and add a Rendition with a null url to videos.
-                    } else {
-                        //formatBuilder.setMetadata(metadata)
-                        videos.add(Rendition(url = url, format = formatBuilder, groupId, name))
-                    }
+                    // Audit-25 #31: retain muxed renditions
+                    // (null url) instead of dropping the group.
+                    videos.add(Rendition(url = url, format = formatBuilder, groupId, name))
                 }
 
                 TYPE_AUDIO -> {
@@ -1934,11 +1939,14 @@ object HlsPlaylistParser {
                         }
                     }
                     val format = formatBuilder.copy(sampleMimeType = sampleMimeType)
-                    if (url != null) {
-                        //formatBuilder.setMetadata(metadata)
-                        audios.add(Rendition(url, format, groupId, name))
-                    } else if (variant != null) {
-                        // TODO: Remove muxedAudioFormat and add a Rendition with a null url to audios.
+                    // Audit-25 #31: a muxed audio rendition
+                    // (no URI) belongs in `audios` with a null
+                    // url — dropping it made its group
+                    // indistinguishable from a missing group in
+                    // mustContainAudio. muxedAudioFormat is kept
+                    // for existing readers.
+                    audios.add(Rendition(url, format, groupId, name))
+                    if (url == null && variant != null) {
                         muxedAudioFormat = format
                     }
                 }

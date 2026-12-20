@@ -215,6 +215,44 @@ class M3u8HelperTest {
         )
     }
 
+    // Audit-25 #31: muxed audio group retained, missing group
+    // is not playable standalone, separate audio group is not
+    // muxed into the variant.
+    @Test
+    fun mustContainAudioDistinguishesMuxedSeparateAndMissing() {
+        fun master(media: String, audioAttr: String) = """
+            #EXTM3U
+            $media
+            #EXT-X-STREAM-INF:BANDWIDTH=1000,AUDIO="$audioAttr"
+            v.m3u8
+            """.trimIndent()
+        val base = "https://example.com/master.m3u8"
+
+        val muxed = HlsPlaylistParser.parse(
+            base,
+            master(
+                "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"a\"",
+                "aud"
+            )
+        )!!
+        assertEquals(1, muxed.audios.size)
+        assertEquals(null, muxed.audios[0].url)
+        assertTrue(muxed.variants[0].isPlayableStandalone(muxed))
+
+        val separate = HlsPlaylistParser.parse(
+            base,
+            master(
+                "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"a\",URI=\"a.m3u8\"",
+                "aud"
+            )
+        )!!
+        assertTrue(!separate.variants[0].isPlayableStandalone(separate))
+
+        val missing = HlsPlaylistParser.parse(base, master("", "aud"))!!
+        assertTrue(missing.audios.isEmpty())
+        assertTrue(!missing.variants[0].isPlayableStandalone(missing))
+    }
+
     @Test
     fun hslLazyRejectsUnsupportedEncryptionMethod() = runBlocking {
         // Not assertFailsWith: hslLazy is suspend, and
