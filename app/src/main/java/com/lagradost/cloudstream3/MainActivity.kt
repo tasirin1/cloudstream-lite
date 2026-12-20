@@ -659,8 +659,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     override fun onNewIntent(intent: Intent) {
-        handleAppIntent(intent)
         super.onNewIntent(intent)
+        // Audit-26 #78: without setIntent, getIntent() kept
+        // returning the ORIGINAL intent — recreation replayed
+        // the stale deep link and lost the new one.
+        setIntent(intent)
+        handleAppIntent(intent)
     }
 
     private fun handleAppIntent(intent: Intent?) {
