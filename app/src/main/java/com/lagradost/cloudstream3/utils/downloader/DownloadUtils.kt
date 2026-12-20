@@ -3,11 +3,13 @@ package com.lagradost.cloudstream3.utils.downloader
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.core.graphics.drawable.toBitmap
-import coil3.Extras
 import coil3.SingletonImageLoader
 import coil3.asDrawable
 import coil3.request.ImageRequest
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
 import coil3.request.SuccessResult
+import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
@@ -33,23 +35,52 @@ object DownloadUtils {
             eldest: MutableMap.MutableEntry<String, Bitmap>?
         ): Boolean = size > 32
     }
+    // Audit-25 #24: failed poster loads were retried on every
+    // notification update (progress ticks), hammering the host
+    // and stalling the builder. Remember failures briefly.
+    private val failedBitmaps = object : LinkedHashMap<String, Long>(16, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, Long>?
+        ): Boolean = size > 32
+    }
+    private const val FAILED_BITMAP_RETRY_MS = 10 * 60 * 1000L
+    // Notification/media large icons never need a full-size
+    // poster; decoding one held megabytes per cached bitmap.
+    private const val MAX_BITMAP_PX = 512
+
     internal fun Context.getImageBitmapFromUrl(
         url: String,
         headers: Map<String, String>? = null
     ): Bitmap? = safe {
-        synchronized(cachedBitmaps) { cachedBitmaps[url] }?.let {
+        val cacheKey = if (headers.isNullOrEmpty()) url
+            else url + "#" + headers.entries.sortedBy { it.key }
+                .joinToString("&") { "${it.key}=${it.value}" }
+        synchronized(cachedBitmaps) { cachedBitmaps[cacheKey] }?.let {
             return@safe it
+        }
+        synchronized(failedBitmaps) {
+            val failedAt = failedBitmaps[cacheKey]
+            if (failedAt != null &&
+                System.currentTimeMillis() - failedAt < FAILED_BITMAP_RETRY_MS
+            ) {
+                return@safe null
+            }
         }
 
         val imageLoader = SingletonImageLoader.get(this)
 
         val request = ImageRequest.Builder(this)
             .data(url)
-            .apply {
+            .size(MAX_BITMAP_PX, MAX_BITMAP_PX)
+            // Audit-25 #24: headers used to go into Coil extras,
+            // which the network fetcher never reads — poster
+            // hosts requiring Referer/User-Agent always failed.
+            .httpHeaders(NetworkHeaders.Builder().also { headerBuilder ->
+                headerBuilder["User-Agent"] = USER_AGENT
                 headers?.forEach { (key, value) ->
-                    extras[Extras.Key<String>(key)] = value
+                    headerBuilder[key] = value
                 }
-            }
+            }.build())
             .build()
 
         val bitmap = runBlocking {
@@ -58,9 +89,14 @@ object DownloadUtils {
                 ?.toBitmap()
         }
 
-        bitmap?.let {
+        if (bitmap != null) {
             synchronized(cachedBitmaps) {
-                if (!cachedBitmaps.containsKey(url)) cachedBitmaps[url] = it
+                if (!cachedBitmaps.containsKey(cacheKey)) cachedBitmaps[cacheKey] = bitmap
+            }
+            synchronized(failedBitmaps) { failedBitmaps.remove(cacheKey) }
+        } else {
+            synchronized(failedBitmaps) {
+                failedBitmaps[cacheKey] = System.currentTimeMillis()
             }
         }
 
