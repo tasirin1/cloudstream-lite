@@ -83,13 +83,19 @@ object DownloadButtonSetup {
                             Pair(click.data.id, VideoDownloadManager.DownloadActionType.Resume)
                         )
                     } else {
-                        val pkg = VideoDownloadManager.getDownloadResumePackage(ctx, id)
-                        if (pkg != null) {
-                            DownloadQueueManager.addToQueue(pkg.toWrapper())
-                        } else {
-                            VideoDownloadManager.downloadEvent.invoke(
-                                Pair(click.data.id, VideoDownloadManager.DownloadActionType.Resume)
-                            )
+                        // Audit-26 #28: parsing the resume
+                        // package and addToQueue's forced SAF
+                        // file-info query ran on the main thread
+                        // in this click handler.
+                        ioSafe {
+                            val pkg = VideoDownloadManager.getDownloadResumePackage(ctx, id)
+                            if (pkg != null) {
+                                DownloadQueueManager.addToQueue(pkg.toWrapper())
+                            } else {
+                                VideoDownloadManager.downloadEvent.invoke(
+                                    Pair(click.data.id, VideoDownloadManager.DownloadActionType.Resume)
+                                )
+                            }
                         }
                     }
                 }
@@ -127,55 +133,65 @@ object DownloadButtonSetup {
 
             DOWNLOAD_ACTION_PLAY_FILE -> {
                 activity?.let { act ->
-                    val parent = getKey<DownloadObjects.DownloadHeaderCached>(
-                        DOWNLOAD_HEADER_CACHE,
-                        click.data.parentId.toString()
-                    ) ?: return
+                    // Audit-26 #28: this scanned and JSON-parsed
+                    // every cached episode plus a DownloadedFileInfo
+                    // per episode, all on the main thread in the
+                    // click handler — a large library janked/ANRed
+                    // on slow SAF/prefs. Scan on IO, navigate on
+                    // main.
+                    ioSafe {
+                        val parent = getKey<DownloadObjects.DownloadHeaderCached>(
+                            DOWNLOAD_HEADER_CACHE,
+                            click.data.parentId.toString()
+                        ) ?: return@ioSafe
 
-                    val episodes = getKeys(DOWNLOAD_EPISODE_CACHE)
-                        ?.mapNotNull {
-                            getKey<DownloadObjects.DownloadEpisodeCached>(it)
-                        }
-                        ?.filter { it.parentId == click.data.parentId }
+                        val episodes = getKeys(DOWNLOAD_EPISODE_CACHE)
+                            ?.mapNotNull {
+                                getKey<DownloadObjects.DownloadEpisodeCached>(it)
+                            }
+                            ?.filter { it.parentId == click.data.parentId }
 
-                    val items = mutableListOf<ExtractorUri>()
-                    val allRelevantEpisodes =
-                        episodes?.sortedWith(compareBy<DownloadObjects.DownloadEpisodeCached> {
-                            it.season ?: 0
-                        }.thenBy { it.episode })
+                        val items = mutableListOf<ExtractorUri>()
+                        val allRelevantEpisodes =
+                            episodes?.sortedWith(compareBy<DownloadObjects.DownloadEpisodeCached> {
+                                it.season ?: 0
+                            }.thenBy { it.episode })
 
-                    allRelevantEpisodes?.forEach {
-                        val keyInfo = getKey<DownloadObjects.DownloadedFileInfo>(
-                            VideoDownloadManager.KEY_DOWNLOAD_INFO,
-                            it.id.toString()
-                        ) ?: return@forEach
+                        allRelevantEpisodes?.forEach {
+                            val keyInfo = getKey<DownloadObjects.DownloadedFileInfo>(
+                                VideoDownloadManager.KEY_DOWNLOAD_INFO,
+                                it.id.toString()
+                            ) ?: return@forEach
 
-                        items.add(
-                            ExtractorUri(
-                                // We just use a temporary placeholder for the URI,
-                                // it will be updated in generateLinks().
-                                // We just do this for performance since getting
-                                // all paths at once can be quite expensive.
-                                uri = Uri.EMPTY,
-                                id = it.id,
-                                parentId = it.parentId,
-                                name = it.name ?: act.getString(R.string.downloaded_file),
-                                season = it.season,
-                                episode = it.episode,
-                                headerName = parent.name,
-                                tvType = parent.type,
-                                basePath = keyInfo.basePath,
-                                displayName = keyInfo.displayName,
-                                relativePath = keyInfo.relativePath,
+                            items.add(
+                                ExtractorUri(
+                                    // We just use a temporary placeholder for the URI,
+                                    // it will be updated in generateLinks().
+                                    // We just do this for performance since getting
+                                    // all paths at once can be quite expensive.
+                                    uri = Uri.EMPTY,
+                                    id = it.id,
+                                    parentId = it.parentId,
+                                    name = it.name ?: act.getString(R.string.downloaded_file),
+                                    season = it.season,
+                                    episode = it.episode,
+                                    headerName = parent.name,
+                                    tvType = parent.type,
+                                    basePath = keyInfo.basePath,
+                                    displayName = keyInfo.displayName,
+                                    relativePath = keyInfo.relativePath,
+                                )
                             )
-                        )
+                        }
+                        mainWork {
+                            act.navigate(
+                                R.id.global_to_navigation_player, GeneratorPlayer.newInstance(
+                                    DownloadFileGenerator(items),
+                                    items.indexOfFirst { it.id == click.data.id }
+                                )
+                            )
+                        }
                     }
-                    act.navigate(
-                        R.id.global_to_navigation_player, GeneratorPlayer.newInstance(
-                            DownloadFileGenerator(items),
-                            items.indexOfFirst { it.id == click.data.id }
-                        )
-                    )
                 }
             }
         }
