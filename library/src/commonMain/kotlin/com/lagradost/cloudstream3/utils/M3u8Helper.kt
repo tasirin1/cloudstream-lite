@@ -65,6 +65,13 @@ private const val MAX_HLS_SEGMENTS = 100_000
 // Audit-28 #3: variants published (and content-vetted)
 // per master playlist; real masters carry a handful.
 private const val MAX_PUBLISHED_VARIANTS = 64
+// Audit-28 (Rendah): tag/line caps for media playlists.
+// Segments were capped, but a 10 MB playlist of tiny
+// #EXT-X-KEY:METHOD=NONE lines retained ~400k key events
+// (and the publish scan walked millions of lines).
+// 100k segments with a key tag each stays legal.
+private const val MAX_HLS_KEY_EVENTS = 100_001
+private const val MAX_HLS_PLAYLIST_LINES = 1_000_000
 private const val MAX_HLS_RANGE_OFFSET = 8L * 1024 * 1024 * 1024
 
 // Audit-26 #16: 429/503 (and 408) are transient — the old
@@ -417,7 +424,10 @@ object M3u8Helper2 {
         val substituted = substituteHlsVariables(
             text, playlistUrl, inheritedVariables
         )
+        var scannedLines = 0
         for (rawLine in substituted.lineSequence()) {
+            // Audit-28 (Rendah): see MAX_HLS_PLAYLIST_LINES.
+            if (++scannedLines > MAX_HLS_PLAYLIST_LINES) return true
             val line = rawLine.trim().trimStart('\uFEFF')
             if (line.isEmpty()) continue
             val candidates = if (line.startsWith("#")) {
@@ -1132,7 +1142,12 @@ object M3u8Helper2 {
         var sawEndList = false
         var sawVodType = false
         var mediaSequenceValue = 0
+        var scannedLines = 0
         for (rawLine in playlistText.lineSequence()) {
+            // Audit-28 (Rendah): see MAX_HLS_PLAYLIST_LINES.
+            if (++scannedLines > MAX_HLS_PLAYLIST_LINES) {
+                throw IllegalStateException("Too many HLS playlist lines")
+            }
             val line = rawLine.trim().trimStart('\uFEFF')
             when {
                 line == "#EXT-X-ENDLIST" -> sawEndList = true
@@ -1153,6 +1168,14 @@ object M3u8Helper2 {
                     )
                     val method = attributes["METHOD"]
                         ?: throw IllegalStateException("EXT-X-KEY without a METHOD")
+                    // Audit-28 (Rendah): cap retained key
+                    // events (distinct key URLs were already
+                    // capped; METHOD=NONE events were not).
+                    if (keyEvents.size >= MAX_HLS_KEY_EVENTS) {
+                        throw IllegalStateException(
+                            "Too many HLS encryption key tags"
+                        )
+                    }
                     when {
                         method.equals("NONE", ignoreCase = true) -> {
                             keyEvents += KeyEvent(
