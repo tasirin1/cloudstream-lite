@@ -466,7 +466,7 @@ object VideoDownloadManager {
                 }
 
                 // ADD ACTIONS
-                for ((index, i) in actionTypes.withIndex()) {
+                for (i in actionTypes) {
                     val actionResultIntent = Intent(context, VideoDownloadService::class.java)
 
                     actionResultIntent.putExtra(
@@ -2565,9 +2565,10 @@ object VideoDownloadManager {
                 // accumulated for the process lifetime.
                 if (fileInfoCache.size >= 256) {
                     val now = System.currentTimeMillis()
-                    fileInfoCache.entries.removeIf {
-                        now - it.value.atMs >= FILE_INFO_CACHE_TTL_MS
-                    }
+                    // Collection.removeIf is API 24+; minSdk is 23.
+                    fileInfoCache.entries
+                        .filter { now - it.value.atMs >= FILE_INFO_CACHE_TTL_MS }
+                        .forEach { fileInfoCache.remove(it.key) }
                     if (fileInfoCache.size >= 256) {
                         fileInfoCache.keys.take(
                             fileInfoCache.size - 255
