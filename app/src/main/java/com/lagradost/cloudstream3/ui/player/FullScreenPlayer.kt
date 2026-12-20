@@ -683,6 +683,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     private fun showSpeedDialog() {
+        if (selectSpeedDialog?.isShowing == true) return
         val act = activity ?: return
         val isPlaying = player.getIsPlaying()
         player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
@@ -1204,7 +1205,27 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         playerHostView?.requestUpdateBrightnessOverlayOnNextLayout()
     }
 
-    private fun handleKeyDownEvent(keyCode: Int): Boolean? {
+    private fun handleKeyDownEvent(keyCode: Int, repeatCount: Int = 0): Boolean? {
+        // Audit-27: holding a dialog shortcut auto-repeats
+        // ACTION_DOWN and stacked a new dialog per repeat.
+        // Consume repeats for dialog/toggle shortcuts; seek
+        // keys keep repeating on purpose.
+        if (repeatCount > 0) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_NUMPAD_9, KeyEvent.KEYCODE_9,
+                KeyEvent.KEYCODE_O, KeyEvent.KEYCODE_NUMPAD_8, KeyEvent.KEYCODE_8,
+                KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_NUMPAD_3, KeyEvent.KEYCODE_3,
+                KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_NUMPAD_7, KeyEvent.KEYCODE_7,
+                KeyEvent.KEYCODE_H, KeyEvent.KEYCODE_M, KeyEvent.KEYCODE_VOLUME_MUTE,
+                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS,
+                KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_BUTTON_R1,
+                KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_NUMPAD_2, KeyEvent.KEYCODE_CHANNEL_UP,
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_BUTTON_L1,
+                KeyEvent.KEYCODE_B, KeyEvent.KEYCODE_NUMPAD_1, KeyEvent.KEYCODE_CHANNEL_DOWN,
+                -> return true
+                else -> Unit
+            }
+        }
         // adb shell input keyevent [INT]
         when (keyCode) {
             KeyEvent.KEYCODE_FORWARD, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
@@ -1352,7 +1373,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         val keyCode = event.keyCode
 
         if (event.action == KeyEvent.ACTION_DOWN) {
-            val value = handleKeyDownEvent(keyCode)
+            val value = handleKeyDownEvent(keyCode, event.repeatCount)
             if (value != null) {
                 return value
             }
