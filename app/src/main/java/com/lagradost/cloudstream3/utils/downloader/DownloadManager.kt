@@ -1033,6 +1033,25 @@ object VideoDownloadManager {
                 ?.trim()?.lowercase()
                 ?.removePrefix("bytes")?.trim()
                 ?.substringBefore('-')?.trim()?.toLongOrNull()
+            // Audit-25 #17: resuming a file that is already
+            // complete asks for Range: bytes=<total>- and the
+            // server answers 416 with Content-Range: bytes
+            // */<total>. That is proof of completion, not a
+            // failure — small complete files (single range)
+            // used to fail every resume this way, while large
+            // ones built an empty chunk table and succeeded.
+            if (request.code == 416 && startByte > 0) {
+                val rangeTotal = request.headers["Content-Range"]
+                    ?.substringAfter('/', "")?.trim()?.toLongOrNull()
+                request.body.close()
+                if (rangeTotal == startByte) {
+                    return@withContext startByte
+                }
+                throw IllegalStateException(
+                    "Chunk at byte $startByte answered with HTTP 416" +
+                        " (Content-Range total $rangeTotal)"
+                )
+            }
             if (request.code !in 200..299 ||
                 (startByte > 0 && request.code != 206) ||
                 (startByte > 0 && rangeStart != startByte) ||
