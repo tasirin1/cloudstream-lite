@@ -46,7 +46,6 @@ class RepoLinkGenerator(
         callback: (Pair<ExtractorLink?, ExtractorUri?>) -> Unit,
         subtitleCallback: (SubtitleData) -> Unit,
         offset: Int,
-        isCasting: Boolean,
     ): Boolean {
         val current = videos.getOrNull(offset) ?: return false
 
@@ -116,7 +115,6 @@ class RepoLinkGenerator(
             getApiFromNameNull(current.apiName) ?: throw Exception("This provider does not exist")
         ).loadLinks(
             current.data,
-            isCasting = isCasting,
             subtitleCallback = { file ->
                 Log.d(TAG, "Loaded SubtitleFile: $file")
                 val correctFile = PlayerSubtitleHelper.getSubtitleData(file)

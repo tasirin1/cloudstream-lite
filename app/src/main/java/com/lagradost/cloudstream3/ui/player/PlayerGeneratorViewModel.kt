@@ -302,7 +302,6 @@ class PlayerGeneratorViewModel : ViewModel() {
                         generator?.generateLinks(
                             sourceTypes = LOADTYPE_INAPP,
                             clearCache = false,
-                            isCasting = false,
                             callback = {},
                             subtitleCallback = {},
                             offset = episodeIndex + 1
@@ -491,7 +490,6 @@ class PlayerGeneratorViewModel : ViewModel() {
                                 add(link)
                             }
                     },
-                    isCasting = false,
                     offset = index,
                     subtitleCallback = { link ->
                         if (isActive && state.generatorState?.id == loadId && isValidSubtitle(link))

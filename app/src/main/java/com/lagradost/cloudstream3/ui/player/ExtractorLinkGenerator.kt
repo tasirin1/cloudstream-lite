@@ -13,7 +13,6 @@ class ExtractorLinkGenerator(
         callback: (Pair<ExtractorLink?, ExtractorUri?>) -> Unit,
         subtitleCallback: (SubtitleData) -> Unit,
         offset: Int,
-        isCasting: Boolean
     ): Boolean {
         subtitles.forEach(subtitleCallback)
         links.forEach {

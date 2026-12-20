@@ -552,23 +552,6 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
 
-    private fun resetDownloadProgress() {
-        activity?.runOnUiThread {
-            playerBinding?.downloadedProgress?.apply {
-                isIndeterminate = true
-            }
-            playerBinding?.downloadedProgressText.setText(
-                txt(
-                    R.string.download_size_format,
-                    android.text.format.Formatter.formatShortFileSize(context, 0),
-                    android.text.format.Formatter.formatShortFileSize(context, 0)
-                )
-            )
-            playerBinding?.downloadedProgressSpeedText?.text =
-                android.text.format.Formatter.formatShortFileSize(context, 0)
-            playerBinding?.downloadedProgressSpeedText?.isGone = false
-        }
-    }
 
     private fun loadLink(link: VideoLink?, sameEpisode: Boolean) {
         if (link == null) return
@@ -584,7 +567,6 @@ class GeneratorPlayer : FullScreenPlayer() {
             playerBinding?.downloadBothHeader?.isVisible = false
         }
 
-        resetDownloadProgress()
 
         // uiReset() // Removed due to UX
 

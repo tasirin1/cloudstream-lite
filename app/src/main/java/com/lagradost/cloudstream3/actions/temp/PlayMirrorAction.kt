@@ -47,7 +47,6 @@ class PlayMirrorAction : VideoClickAction() {
                 callback: (Pair<ExtractorLink?, ExtractorUri?>) -> Unit,
                 subtitleCallback: (SubtitleData) -> Unit,
                 offset: Int,
-                isCasting: Boolean
             ): Boolean {
                 index?.let { callback(link to null) }
                 result.subs.forEach { subtitle -> subtitleCallback(subtitle) }

@@ -1021,7 +1021,6 @@ class ResultViewModel2 : ViewModel() {
         isVisible: Boolean,
         sourceTypes: Set<ExtractorLinkType> = LOADTYPE_ALL,
         clearCache: Boolean = false,
-        isCasting: Boolean = false,
         work: suspend (CoroutineScope.(LinkLoadingResult) -> Unit)
     ) {
         currentLoadLinkJob?.cancel()
@@ -1033,7 +1032,6 @@ class ResultViewModel2 : ViewModel() {
                     isVisible = isVisible,
                     sourceTypes = sourceTypes,
                     clearCache = clearCache,
-                    isCasting = isCasting
                 )
                 // Cancel child = skip link loading
                 // Cancel parent = dismiss dialog
@@ -1050,11 +1048,10 @@ class ResultViewModel2 : ViewModel() {
         result: ResultEpisode,
         sourceTypes: Set<ExtractorLinkType>,
         text: UiText,
-        isCasting: Boolean = false,
         callback: (Pair<LinkLoadingResult, Int>) -> Unit
     ) {
         // TODO Add skip loading here
-        loadLinks(result, isVisible = true, sourceTypes, isCasting = isCasting) { links ->
+        loadLinks(result, isVisible = true, sourceTypes) { links ->
             // Could not find a better way to do this
             //val context = CloudStreamApp.context
             postPopup(
@@ -1095,7 +1092,6 @@ class ResultViewModel2 : ViewModel() {
         isVisible: Boolean,
         sourceTypes: Set<ExtractorLinkType> = LOADTYPE_ALL,
         clearCache: Boolean = false,
-        isCasting: Boolean = false
     ): LinkLoadingResult {
         val tempGenerator = RepoLinkGenerator(listOf(result))
 
@@ -1121,7 +1117,6 @@ class ResultViewModel2 : ViewModel() {
                     subs += sub
                     updatePage()
                 },
-                isCasting = isCasting,
                 offset = 0
             )
         } catch (_: CancellationException) {
@@ -1251,7 +1246,7 @@ class ResultViewModel2 : ViewModel() {
 
             /* not implemented, not used
             ACTION_DOWNLOAD_EPISODE_SUBTITLE -> {
-                loadLinks(click.data, isVisible =  false, isCasting = false) { links ->
+                loadLinks(click.data, isVisible =  false) { links ->
                     downloadSubtitle(activity,links.subs,)
                 }
             }*/
@@ -1374,7 +1369,6 @@ class ResultViewModel2 : ViewModel() {
                     generator.generateLinks(
                         offset = index,
                         clearCache = true,
-                        isCasting = false,
                         sourceTypes = LOADTYPE_ALL,
                         callback = {},
                         subtitleCallback = {})

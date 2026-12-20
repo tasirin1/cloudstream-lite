@@ -200,14 +200,15 @@ class APIRepository(val api: MainAPI) {
 
     suspend fun loadLinks(
         data: String,
-        isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ): Boolean {
         if (isInvalidData(data)) return false // this makes providers cleaner
         return try {
             withTimeout(getTimeout(api.loadLinksTimeoutMs)) {
-                api.loadLinks(data, isCasting, subtitleCallback, callback)
+                // Audit-25 #39: cast is gone; the plugin API keeps
+                // the parameter, always false now.
+                api.loadLinks(data, false, subtitleCallback, callback)
             }
         } catch (throwable: Throwable) {
             logError(throwable)

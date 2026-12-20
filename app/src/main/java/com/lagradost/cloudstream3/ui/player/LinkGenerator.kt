@@ -50,7 +50,6 @@ class LinkGenerator(
         callback: (Pair<ExtractorLink?, ExtractorUri?>) -> Unit,
         subtitleCallback: (SubtitleData) -> Unit,
         offset: Int,
-        isCasting: Boolean
     ): Boolean {
         links.amap { link ->
             if (!extract || link.isM3u8 || !loadExtractor(link.url, refererUrl, {
@@ -93,7 +92,6 @@ class MinimalLinkGenerator(
         callback: (Pair<ExtractorLink?, ExtractorUri?>) -> Unit,
         subtitleCallback: (SubtitleData) -> Unit,
         offset: Int,
-        isCasting: Boolean
     ): Boolean {
         for (link in links) {
             callback(link.toExtractorLink())
