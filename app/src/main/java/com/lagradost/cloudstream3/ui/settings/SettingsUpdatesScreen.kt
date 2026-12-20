@@ -53,15 +53,17 @@ object SettingsUpdatesScreen : SearchableSettings {
                     // store the actual URI instead of the path due to permissions.
                     // filePath should only be used for cosmetic purposes.
                     val visual = filePath ?: uri.toString()
+                    // Audit-27: save first, release after.
+                    val replacedBackupPath = settings.backup.path.get()
+                    settings.backup.path.set(uri.toString())
+                    settings.backup.visualPath.set(visual)
                     releaseReplacedUriPermission(
                         context,
-                        settings.backup.path.get(),
+                        replacedBackupPath,
                         uri,
                         flags,
                         keepUris = listOf(settings.general.downloadPath.get())
                     )
-                    settings.backup.path.set(uri.toString())
-                    settings.backup.visualPath.set(visual)
                 } catch (t: Throwable) {
                     logError(t)
                 }

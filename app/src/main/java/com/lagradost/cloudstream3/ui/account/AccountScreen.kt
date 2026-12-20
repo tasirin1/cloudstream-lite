@@ -341,13 +341,14 @@ object AccountScreen {
                         uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
+                    // Audit-27: save first, release after.
+                    onAction(AccountAction.EditAccount(account = account.copy(customImage = uri.toString())))
                     releaseReplacedUriPermission(
                         context,
                         account.customImage,
                         uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
-                    onAction(AccountAction.EditAccount(account = account.copy(customImage = uri.toString())))
                 } catch (t: Throwable) {
                     logError(t)
                 }
