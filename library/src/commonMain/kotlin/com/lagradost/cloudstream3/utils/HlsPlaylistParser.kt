@@ -28,43 +28,17 @@ import kotlin.uuid.Uuid
 
 @Suppress("unused")
 object HlsPlaylistParser {
-    private const val LOG_TAG: String = "HlsPlaylistParser"
-    private const val PLAYLIST_HEADER: String = "#EXTM3U"
     private const val TAG_PREFIX: String = "#EXT"
-    private const val TAG_VERSION: String = "#EXT-X-VERSION"
-    private const val TAG_PLAYLIST_TYPE: String = "#EXT-X-PLAYLIST-TYPE"
     private const val TAG_DEFINE: String = "#EXT-X-DEFINE"
-    private const val TAG_SERVER_CONTROL: String = "#EXT-X-SERVER-CONTROL"
     private const val TAG_STREAM_INF: String = "#EXT-X-STREAM-INF"
-    private const val TAG_PART_INF: String = "#EXT-X-PART-INF"
-    private const val TAG_PART: String = "#EXT-X-PART"
     private const val TAG_I_FRAME_STREAM_INF: String = "#EXT-X-I-FRAME-STREAM-INF"
-    private const val TAG_IFRAME: String = "#EXT-X-I-FRAMES-ONLY"
     private const val TAG_MEDIA: String = "#EXT-X-MEDIA"
-    private const val TAG_TARGET_DURATION: String = "#EXT-X-TARGETDURATION"
-    private const val TAG_DISCONTINUITY: String = "#EXT-X-DISCONTINUITY"
-    private const val TAG_DISCONTINUITY_SEQUENCE: String = "#EXT-X-DISCONTINUITY-SEQUENCE"
-    private const val TAG_PROGRAM_DATE_TIME: String = "#EXT-X-PROGRAM-DATE-TIME"
-    private const val TAG_INIT_SEGMENT: String = "#EXT-X-MAP"
     private const val TAG_INDEPENDENT_SEGMENTS: String = "#EXT-X-INDEPENDENT-SEGMENTS"
-    private const val TAG_MEDIA_DURATION: String = "#EXTINF"
-    private const val TAG_MEDIA_SEQUENCE: String = "#EXT-X-MEDIA-SEQUENCE"
-    private const val TAG_START: String = "#EXT-X-START"
-    private const val TAG_ENDLIST: String = "#EXT-X-ENDLIST"
-    private const val TAG_KEY: String = "#EXT-X-KEY"
     private const val TAG_SESSION_KEY: String = "#EXT-X-SESSION-KEY"
-    private const val TAG_BYTERANGE: String = "#EXT-X-BYTERANGE"
-    private const val TAG_GAP: String = "#EXT-X-GAP"
-    private const val TAG_SKIP: String = "#EXT-X-SKIP"
-    private const val TAG_PRELOAD_HINT: String = "#EXT-X-PRELOAD-HINT"
-    private const val TAG_RENDITION_REPORT: String = "#EXT-X-RENDITION-REPORT"
-    private const val TAG_DATERANGE: String = "#EXT-X-DATERANGE"
     private const val TYPE_AUDIO: String = "AUDIO"
     private const val TYPE_VIDEO: String = "VIDEO"
     private const val TYPE_SUBTITLES: String = "SUBTITLES"
     private const val TYPE_CLOSED_CAPTIONS: String = "CLOSED-CAPTIONS"
-    private const val TYPE_PART: String = "PART"
-    private const val TYPE_MAP: String = "MAP"
     private const val METHOD_NONE: String = "NONE"
     private const val METHOD_AES_128: String = "AES-128"
     private const val METHOD_SAMPLE_AES: String = "SAMPLE-AES"
@@ -92,28 +66,6 @@ object HlsPlaylistParser {
     private val REGEX_SUPPLEMENTAL_CODECS: Regex = Regex("SUPPLEMENTAL-CODECS=\"(.+?)\"")
     private val REGEX_RESOLUTION: Regex = Regex("RESOLUTION=(\\d+x\\d+)")
     private val REGEX_FRAME_RATE: Regex = Regex("FRAME-RATE=([\\d\\.]+)\\b")
-    private val REGEX_TARGET_DURATION: Regex = Regex("$TAG_TARGET_DURATION:(\\d+)\\b")
-    private val REGEX_ATTR_DURATION: Regex = Regex("DURATION=([\\d\\.]+)\\b")
-    private val REGEX_ATTR_DURATION_PREFIXED: Regex = Regex("[:,]DURATION=([\\d\\.]+)\\b")
-    private val REGEX_PART_TARGET_DURATION: Regex = Regex("PART-TARGET=([\\d\\.]+)\\b")
-    private val REGEX_VERSION: Regex = Regex("$TAG_VERSION:(\\d+)\\b")
-    private val REGEX_PLAYLIST_TYPE: Regex = Regex("$TAG_PLAYLIST_TYPE:(.+)\\b")
-    private val REGEX_CAN_SKIP_UNTIL: Regex = Regex("CAN-SKIP-UNTIL=([\\d\\.]+)\\b")
-    private val REGEX_CAN_SKIP_DATE_RANGES: Regex = compileBooleanAttrPattern("CAN-SKIP-DATERANGES")
-    private val REGEX_SKIPPED_SEGMENTS: Regex = Regex("SKIPPED-SEGMENTS=(\\d+)\\b")
-    private val REGEX_HOLD_BACK: Regex = Regex("[:|,]HOLD-BACK=([\\d\\.]+)\\b")
-    private val REGEX_PART_HOLD_BACK: Regex = Regex("PART-HOLD-BACK=([\\d\\.]+)\\b")
-    private val REGEX_CAN_BLOCK_RELOAD: Regex = compileBooleanAttrPattern("CAN-BLOCK-RELOAD")
-    private val REGEX_MEDIA_SEQUENCE: Regex = Regex("$TAG_MEDIA_SEQUENCE:(\\d+)\\b")
-    private val REGEX_MEDIA_DURATION: Regex = Regex("$TAG_MEDIA_DURATION:([\\d\\.]+)\\b")
-    private val REGEX_MEDIA_TITLE: Regex = Regex("$TAG_MEDIA_DURATION:[\\d\\.]+\\b,(.+)")
-    private val REGEX_LAST_MSN: Regex = Regex("LAST-MSN" + "=(\\d+)\\b")
-    private val REGEX_LAST_PART: Regex = Regex("LAST-PART" + "=(\\d+)\\b")
-    private val REGEX_TIME_OFFSET: Regex = Regex("TIME-OFFSET=(-?[\\d\\.]+)\\b")
-    private val REGEX_BYTERANGE: Regex = Regex("$TAG_BYTERANGE:(\\d+(?:@\\d+)?)\\b")
-    private val REGEX_ATTR_BYTERANGE: Regex = Regex("BYTERANGE=\"(\\d+(?:@\\d+)?)\\b\"")
-    private val REGEX_BYTERANGE_START: Regex = Regex("BYTERANGE-START=(\\d+)\\b")
-    private val REGEX_BYTERANGE_LENGTH: Regex = Regex("BYTERANGE-LENGTH=(\\d+)\\b")
     private val REGEX_METHOD: Regex = Regex(
         ("METHOD=("
                 + METHOD_NONE
@@ -131,7 +83,6 @@ object HlsPlaylistParser {
     private val REGEX_KEYFORMAT: Regex = Regex("KEYFORMAT=\"(.+?)\"")
     private val REGEX_KEYFORMATVERSIONS: Regex = Regex("KEYFORMATVERSIONS=\"(.+?)\"")
     private val REGEX_URI: Regex = Regex("URI=\"(.+?)\"")
-    private val REGEX_IV: Regex = Regex("IV=([^,.*]+)")
     private val REGEX_TYPE: Regex = Regex(
         ("TYPE=("
                 + TYPE_AUDIO
@@ -143,7 +94,6 @@ object HlsPlaylistParser {
                 + TYPE_CLOSED_CAPTIONS
                 + ")")
     )
-    private val REGEX_PRELOAD_HINT_TYPE: Regex = Regex("TYPE=($TYPE_PART|$TYPE_MAP)")
     private val REGEX_LANGUAGE: Regex = Regex("LANGUAGE=\"(.+?)\"")
     private val REGEX_NAME: Regex = Regex("NAME=\"(.+?)\"")
     private val REGEX_GROUP_ID: Regex = Regex("GROUP-ID=\"(.+?)\"")
@@ -152,39 +102,14 @@ object HlsPlaylistParser {
     private val REGEX_AUTOSELECT: Regex = compileBooleanAttrPattern("AUTOSELECT")
     private val REGEX_DEFAULT: Regex = compileBooleanAttrPattern("DEFAULT")
     private val REGEX_FORCED: Regex = compileBooleanAttrPattern("FORCED")
-    private val REGEX_INDEPENDENT: Regex = compileBooleanAttrPattern("INDEPENDENT")
-    private val REGEX_GAP: Regex = compileBooleanAttrPattern("GAP")
-    private val REGEX_PRECISE: Regex = compileBooleanAttrPattern("PRECISE")
     private val REGEX_VALUE: Regex = Regex("VALUE=\"(.+?)\"")
-    private val REGEX_IMPORT: Regex = Regex("IMPORT=\"(.+?)\"")
     private val REGEX_QUERYPARAM: Regex = Regex("QUERYPARAM=\"(.+?)\"")
-    private val REGEX_ID: Regex = Regex("[:,]ID=\"(.+?)\"")
-    private val REGEX_CLASS: Regex = Regex("CLASS=\"(.+?)\"")
-    private val REGEX_START_DATE: Regex = Regex("START-DATE=\"(.+?)\"")
-    private val REGEX_CUE: Regex = Regex("CUE=\"(.+?)\"")
-    private val REGEX_END_DATE: Regex = Regex("END-DATE=\"(.+?)\"")
-    private val REGEX_PLANNED_DURATION: Regex = Regex("PLANNED-DURATION=([\\d.]+)\\b")
-    private val REGEX_END_ON_NEXT: Regex = compileBooleanAttrPattern("END-ON-NEXT")
-    private val REGEX_ASSET_URI: Regex = Regex("X-ASSET-URI=\"(.+?)\"")
-    private val REGEX_ASSET_LIST_URI: Regex = Regex("X-ASSET-LIST=\"(.+?)\"")
-    private val REGEX_RESUME_OFFSET: Regex = Regex("X-RESUME-OFFSET=(-?[\\d.]+)\\b")
-    private val REGEX_PLAYOUT_LIMIT: Regex = Regex("X-PLAYOUT-LIMIT=([\\d.]+)\\b")
-    private val REGEX_SNAP: Regex = Regex("X-SNAP=\"(.+?)\"")
-    private val REGEX_RESTRICT: Regex = Regex("X-RESTRICT=\"(.+?)\"")
     private val REGEX_VARIABLE_REFERENCE: Regex = Regex("\\{\\$([a-zA-Z0-9\\-_]+)\\}")
-    private val REGEX_CLIENT_DEFINED_ATTRIBUTE_PREFIX: Regex = Regex("\\b(X-[A-Z0-9-]+)=")
 
     private fun compileBooleanAttrPattern(attribute: String): Regex {
         return Regex("$attribute=($BOOLEAN_FALSE|$BOOLEAN_TRUE)")
     }
 
-    @Throws(ParserException::class)
-    private fun parseIntAttr(line: String, pattern: Regex): Int {
-        // Audit-3 #19: a malformed numeric attribute from a server
-        // used to throw NumberFormatException out of parse(),
-        // killing every variant of the source. Treat it as 0.
-        return parseStringAttr(line, pattern, emptyMap()).toIntOrNull() ?: 0
-    }
 
     private fun parseOptionalIntAttr(line: String, pattern: Regex, defaultValue: Int): Int =
         pattern.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: defaultValue
@@ -549,13 +474,6 @@ object HlsPlaylistParser {
     }
 
     private object C {
-        /**
-         * [Uuid] for the ClearKey DRM scheme.
-         *
-         *
-         * ClearKey is supported on Android devices running Android 5.0 (API Level 21) and up.
-         */
-        val CLEARKEY_UUID = Uuid.fromLongs(-0x1d8e62a7567a4c37L, 0x781AB030AF78D30EL)
 
         /**
          * [Uuid] for the Widevine DRM scheme.
@@ -578,58 +496,21 @@ object HlsPlaylistParser {
         /** "cenc" scheme type name as defined in ISO/IEC 23001-7:2016.  */
         const val CENC_TYPE_cenc: String = "cenc"
 
-        /** "cbc1" scheme type name as defined in ISO/IEC 23001-7:2016.  */
-        const val CENC_TYPE_cbc1: String = "cbc1"
 
-        /** "cens" scheme type name as defined in ISO/IEC 23001-7:2016.  */
-        const val CENC_TYPE_cens: String = "cens"
 
         /** "cbcs" scheme type name as defined in ISO/IEC 23001-7:2016.  */
         const val CENC_TYPE_cbcs: String = "cbcs"
 
 
         // LINT.IfChange(role_flags)
-        /** Indicates a main track.  */
-        const val ROLE_FLAG_MAIN: Int = 1
 
-        /**
-         * Indicates an alternate track. For example a video track recorded from an different view point
-         * than the main track(s).
-         */
-        const val ROLE_FLAG_ALTERNATE: Int = 1 shl 1
 
-        /**
-         * Indicates a supplementary track, meaning the track has lower importance than the main track(s).
-         * For example a video track that provides a visual accompaniment to a main audio track.
-         */
-        const val ROLE_FLAG_SUPPLEMENTARY: Int = 1 shl 2
 
-        /** Indicates the track contains commentary, for example from the director.  */
-        const val ROLE_FLAG_COMMENTARY: Int = 1 shl 3
 
-        /**
-         * Indicates the track is in a different language from the original, for example dubbed audio or
-         * translated captions.
-         */
-        const val ROLE_FLAG_DUB: Int = 1 shl 4
 
-        /** Indicates the track contains information about a current emergency.  */
-        const val ROLE_FLAG_EMERGENCY: Int = 1 shl 5
 
-        /**
-         * Indicates the track contains captions. This flag may be set on video tracks to indicate the
-         * presence of burned in captions.
-         */
-        const val ROLE_FLAG_CAPTION: Int = 1 shl 6
 
-        /**
-         * Indicates the track contains subtitles. This flag may be set on video tracks to indicate the
-         * presence of burned in subtitles.
-         */
-        const val ROLE_FLAG_SUBTITLE: Int = 1 shl 7
 
-        /** Indicates the track contains a visual sign-language interpretation of an audio track.  */
-        const val ROLE_FLAG_SIGN: Int = 1 shl 8
 
         /** Indicates the track contains an audio or textual description of a video track.  */
         const val ROLE_FLAG_DESCRIBES_VIDEO: Int = 1 shl 9
@@ -637,8 +518,6 @@ object HlsPlaylistParser {
         /** Indicates the track contains a textual description of music and sound.  */
         const val ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND: Int = 1 shl 10
 
-        /** Indicates the track is designed for improved intelligibility of dialogue.  */
-        const val ROLE_FLAG_ENHANCED_DIALOG_INTELLIGIBILITY: Int = 1 shl 11
 
         /** Indicates the track contains a transcription of spoken dialog.  */
         const val ROLE_FLAG_TRANSCRIBES_DIALOG: Int = 1 shl 12
@@ -650,14 +529,10 @@ object HlsPlaylistParser {
         const val ROLE_FLAG_TRICK_PLAY: Int = 1 shl 14
 
 
-        /** A type constant for a fake or empty track.  */
-        const val TRACK_TYPE_NONE: Int = -2
 
         /** A type constant for tracks of unknown type.  */
         const val TRACK_TYPE_UNKNOWN: Int = -1
 
-        /** A type constant for tracks of some default type, where the type itself is unknown.  */
-        const val TRACK_TYPE_DEFAULT: Int = 0
 
         /** A type constant for audio tracks.  */
         const val TRACK_TYPE_AUDIO: Int = 1
@@ -2107,11 +1982,6 @@ object HlsPlaylistParser {
                                 name
                             )
                         )
-                    } else {
-                        /*Log.w(
-                            LOG_TAG,
-                            "EXT-X-MEDIA tag with missing mandatory URI attribute: skipping"
-                        )*/
                     }
                 }
 

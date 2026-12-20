@@ -237,16 +237,6 @@ object JwPlayerHelper {
         return findKeyArrays(script, "sources").isNotEmpty()
     }
 
-    private fun fixUrl(url: String, mainUrl: String): String {
-        return when {
-            url.startsWith("//") -> "https:$url"
-            url.startsWith("/") -> mainUrl.trimEnd('/') + url
-            url.startsWith("http://", true) ||
-                url.startsWith("https://", true) -> url
-            else -> "${mainUrl.trimEnd('/')}/$url"
-        }
-    }
-
     private fun String.addMarks(vararg strings: String): String {
         // Audit-7 #18: only quote the word where it appears as
         // an object KEY (after '{' or ',', before ':'). The old

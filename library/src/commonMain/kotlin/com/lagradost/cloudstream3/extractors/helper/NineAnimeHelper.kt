@@ -5,7 +5,6 @@ import com.lagradost.cloudstream3.utils.StringUtils.encodeUrl
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("""=+$""")
 private val hoistedRegex2 = Regex("""[\t\n\f\r]""")
 private val hoistedRegex3 = Regex("""==?$""")
 private val hoistedRegex4 = Regex("""[^+/0-9A-Za-z]""")
@@ -16,14 +15,13 @@ private val hoistedRegex4 = Regex("""[^+/0-9A-Za-z]""")
 object NineAnimeHelper {
     private const val nineAnimeKey =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    private const val cipherKey = "kMXzgyNzT3k5dYab"
 
     fun encodeVrf(text: String, mainKey: String): String {
         return encode(
             encrypt(
                 cipher(mainKey, encode(text)),
                 nineAnimeKey
-        )//.replace(hoistedRegex1, "")
+        )
         )
     }
 

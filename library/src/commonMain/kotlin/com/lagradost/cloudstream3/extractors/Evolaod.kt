@@ -5,7 +5,6 @@ import com.lagradost.cloudstream3.app
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.
-private val hoistedRegex1 = Regex("""video .*src="(.*)""""")
 private val hoistedRegex2 = Regex("src\":\"(.*?)\"")
 
 
@@ -16,7 +15,6 @@ class Evoload1 : Evoload() {
 open class Evoload : ExtractorApi() {
     override val name: String = "Evoload"
     override val mainUrl: String = "https://www.evoload.io"
-    //private val srcRegex = hoistedRegex1  // would be possible to use the parse and find src attribute
     override val requiresReferer = true
 
 
