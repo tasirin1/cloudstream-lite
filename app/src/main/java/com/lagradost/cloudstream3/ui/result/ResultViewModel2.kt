@@ -604,6 +604,31 @@ class ResultViewModel2 : ViewModel() {
             return name
         }
 
+        // Audit-28 #9: episode ids are derived from the episode
+        // NUMBER, so a second entry with the same number but
+        // different data (part 1/2, alternate cut) collided and
+        // was silently dropped. Keep it under a data-derived id
+        // (deterministic across loads, so watch state sticks);
+        // only an exact same-number+same-data dupe is dropped.
+        // The first entry keeps the canonical id for compat.
+        fun uniqueEpisodeId(
+            baseId: Int,
+            data: String,
+            seen: MutableMap<Int, String>,
+        ): Int? {
+            val existing = seen[baseId]
+            if (existing == null) {
+                seen[baseId] = data
+                return baseId
+            }
+            if (existing == data) return null
+            var derived = baseId * 31 + data.hashCode()
+            while (seen.containsKey(derived) && seen[derived] != data) derived++
+            if (seen[derived] == data) return null
+            seen[derived] = data
+            return derived
+        }
+
         fun singleMap(ep: ResultEpisode): Map<EpisodeIndexer, List<ResultEpisode>> =
             mapOf(
                 EpisodeIndexer(DubStatus.None, 0) to listOf(
@@ -2074,7 +2099,7 @@ class ResultViewModel2 : ViewModel() {
 
         val allEpisodes = when (loadResponse) {
             is AnimeLoadResponse -> {
-                val existingEpisodes = HashSet<Int>()
+                val existingEpisodes = HashMap<Int, String>()
                 val episodes: MutableMap<EpisodeIndexer, MutableList<ResultEpisode>> =
                     mutableMapOf()
                 loadResponse.episodes.map { ep ->
@@ -2088,9 +2113,12 @@ class ResultViewModel2 : ViewModel() {
                         (it.season?.times(10_000) ?: 0) + (it.episode ?: 0)
                     }.withIndex()) {
                         val episode = i.episode ?: (index + 1)
-                        val id =
+                        val id = uniqueEpisodeId(
                             mainId + episode + idIndex * 1_000_000 + (i.season?.times(10_000)
-                                ?: 0)
+                                ?: 0),
+                            i.data,
+                            existingEpisodes,
+                        ) ?: continue
 
                         val totalIndex =
                             i.season?.let { season ->
@@ -2100,8 +2128,7 @@ class ResultViewModel2 : ViewModel() {
                                 )
                             }
 
-                        if (!existingEpisodes.contains(id)) {
-                            existingEpisodes.add(id)
+                        run {
                             val seasonData = loadResponse.seasonNames.getSeason(i.season)
                             val eps =
                                 buildResultEpisode(
@@ -2140,15 +2167,17 @@ class ResultViewModel2 : ViewModel() {
             is TvSeriesLoadResponse -> {
                 val episodes: MutableMap<EpisodeIndexer, MutableList<ResultEpisode>> =
                     mutableMapOf()
-                val existingEpisodes = HashSet<Int>()
+                val existingEpisodes = HashMap<Int, String>()
                 for ((index, episode) in loadResponse.episodes.sortedBy {
                     (it.season?.times(10_000) ?: 0) + (it.episode ?: 0)
                 }.withIndex()) {
                     val episodeIndex = episode.episode ?: (index + 1)
-                    val id =
-                        mainId + (episode.season?.times(100_000) ?: 0) + episodeIndex + 1
-                    if (!existingEpisodes.contains(id)) {
-                        existingEpisodes.add(id)
+                    val id = uniqueEpisodeId(
+                        mainId + (episode.season?.times(100_000) ?: 0) + episodeIndex + 1,
+                        episode.data,
+                        existingEpisodes,
+                    ) ?: continue
+                    run {
                         val seasonData =
                             loadResponse.seasonNames.getSeason(episode.season)
 
