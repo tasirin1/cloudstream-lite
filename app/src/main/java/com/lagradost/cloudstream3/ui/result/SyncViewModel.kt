@@ -93,7 +93,8 @@ class SyncViewModel : ViewModel() {
             if (syncs[idPrefix] == id) return false
             syncs[idPrefix] = id
         }
-        Log.i(TAG, "addSync $idPrefix = $id")
+        // Audit-27: do not log ids/urls (may carry tokens).
+        Log.i(TAG, "addSync $idPrefix")
         //_syncIds.postValue(syncs)
         return true
     }
@@ -115,7 +116,7 @@ class SyncViewModel : ViewModel() {
         // shared url and sync them, but the external sync providers
         // were removed on 2026-11-20 (owner slimming pick 3), so
         // there is nothing left to add the ids to.
-        Log.i(TAG, "addFromUrl ignored (external sync removed) = $url")
+        Log.i(TAG, "addFromUrl ignored (external sync removed), present=${url != null}")
     }
 
     fun setEpisodesDelta(delta: Int) {
@@ -213,7 +214,7 @@ class SyncViewModel : ViewModel() {
                 repos.firstOrNull { it.idPrefix == prefix }?.let { repo ->
                     val result =
                         update(repo.status(id).getOrNull() ?: return@let null) ?: return@let null
-                    Log.i(TAG, "modifyData ${repo.name} => $result")
+                    Log.i(TAG, "modifyData ${repo.name}")
                     repo.updateStatus(id, result)
                 }
             }
