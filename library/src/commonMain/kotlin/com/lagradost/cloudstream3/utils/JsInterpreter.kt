@@ -173,7 +173,12 @@ private fun checkJsNativeSize(
 // small appends; what the cap exists to stop is growth
 // multiplication (s += s doubling). Allow results up to
 // the cap, or barely above the largest input.
-private fun checkJsGrowth(result: Long, largestInput: Long, what: String) {
+private fun checkJsGrowth(
+    result: Long,
+    largestInput: Long,
+    what: String,
+    secondLargestInput: Long = 0L,
+) {
     if (result > JS_MAX_NATIVE_SIZE &&
         result > largestInput + 1024
     ) {
@@ -185,13 +190,38 @@ private fun checkJsGrowth(result: Long, largestInput: Long, what: String) {
     // largest input, so appending small pieces to a legit
     // large string charges the pieces, not the whole
     // string again per append.
-    chargeJsAllocation(result - largestInput)
+    // Audit-28 #5: that undercharged big+big copies —
+    // `a.push(s + s)` retained a fresh 2|s| string per
+    // iteration while charging only |s|, and join/concat
+    // of two large strings likewise. When the second
+    // input is itself large, the result is a genuine
+    // full copy: charge all of it. The remaining
+    // big+small retained-copy shape (`a.push(s + "x")`)
+    // is charged at the push site below.
+    chargeJsAllocation(
+        if (secondLargestInput > 1024) result
+        else result - largestInput
+    )
+}
+
+// Audit-28 #5: string payload retained by storing values
+// into a list. Pushing the same string reference many
+// times overcharges (only references are retained), but
+// pushing fresh copies (`a.push(s + "x")` in a loop) was
+// previously charged 1 unit per retained megabyte.
+private fun jsStringPayload(values: Iterable<Any?>): Long {
+    var total = 0L
+    for (value in values) {
+        if (value is String) total += value.length
+    }
+    return total
 }
 
 private fun cappedConcat(a: String, b: String): String {
     checkJsGrowth(
         a.length.toLong() + b.length,
-        maxOf(a.length, b.length).toLong(), "string concat"
+        maxOf(a.length, b.length).toLong(), "string concat",
+        minOf(a.length, b.length).toLong(),
     )
     return a + b
 }
@@ -199,11 +229,17 @@ private fun cappedConcat(a: String, b: String): String {
 private fun cappedJoin(parts: List<String>, separator: String): String {
     var total = if (parts.size > 1) separator.length.toLong() * (parts.size - 1) else 0L
     var largest = 0L
+    var secondLargest = 0L
     for (part in parts) {
         total += part.length
-        if (part.length > largest) largest = part.length.toLong()
+        if (part.length > largest) {
+            secondLargest = largest
+            largest = part.length.toLong()
+        } else if (part.length > secondLargest) {
+            secondLargest = part.length.toLong()
+        }
     }
-    checkJsGrowth(total, largest, "string join")
+    checkJsGrowth(total, largest, "string join", secondLargest)
     return parts.joinToString(separator)
 }
 
@@ -3095,13 +3131,20 @@ private class JsInterpreter(
             }
             "reverse" -> nativeFn("reverse") { _ -> obj.elements.reverse(); obj }
             "push" -> nativeFn("push") { args ->
-                checkJsNativeSize(obj.elements.size.toLong() + args.size, "push", args.size.toLong())
+                // Audit-28 #5: charge retained string payload.
+                checkJsNativeSize(
+                    obj.elements.size.toLong() + args.size, "push",
+                    args.size.toLong() + jsStringPayload(args)
+                )
                 args.forEach { obj.elements.add(it) }; obj.elements.size.toDouble()
             }
             "pop" -> nativeFn("pop") { _ -> if (obj.elements.isEmpty()) Unit else obj.elements.removeAt(obj.elements.size - 1) }
             "shift" -> nativeFn("shift") { _ -> if (obj.elements.isEmpty()) Unit else obj.elements.removeAt(0) }
             "unshift" -> nativeFn("unshift") { args ->
-                checkJsNativeSize(obj.elements.size.toLong() + args.size, "unshift", args.size.toLong())
+                checkJsNativeSize(
+                    obj.elements.size.toLong() + args.size, "unshift",
+                    args.size.toLong() + jsStringPayload(args)
+                )
                 // Audit-26 #50: add(0) per arg shifted the
                 // whole list each time (O(n*k), no tick inside
                 // the native call, so the deadline never fired).
@@ -3125,7 +3168,9 @@ private class JsInterpreter(
                 val deleteCount = args.getOrNull(1)?.let { toNumber(it).toInt() }?.coerceIn(0, obj.elements.size - start) ?: (obj.elements.size - start)
                 checkJsNativeSize(
                     obj.elements.size.toLong() - deleteCount + maxOf(0, args.size - 2),
-                    "splice", maxOf(0, args.size - 2).toLong()
+                    "splice",
+                    maxOf(0, args.size - 2).toLong() +
+                        jsStringPayload(args.drop(2))
                 )
                 val removed = JsList(obj.elements.subList(start, start + deleteCount).toMutableList())
                 // Audit-26 #50: bulk clear/insert instead of
@@ -3171,8 +3216,18 @@ private class JsInterpreter(
                 // Audit-25 #4: `a = a.concat(a)` doubles per
                 // iteration; total the result before building it.
                 var total = obj.elements.size.toLong()
-                for (a in args) total += if (a is JsList) a.elements.size else 1
-                checkJsNativeSize(total, "concat")
+                var payload = 0L
+                for (a in args) {
+                    if (a is JsList) {
+                        total += a.elements.size
+                        payload += jsStringPayload(a.elements)
+                    } else {
+                        total += 1
+                        if (a is String) payload += a.length
+                    }
+                }
+                // Audit-28 #5: charge retained string payload.
+                checkJsNativeSize(total, "concat", total + payload)
                 val result = JsList(obj.elements.toMutableList())
                 args.forEach { a -> when (a) { is JsList -> result.elements.addAll(a.elements); else -> result.elements.add(a) } }
                 result
@@ -3223,8 +3278,17 @@ private class JsInterpreter(
             "toString" -> nativeFn("toString") { _ -> cappedArrayJoin(obj, ",") }
             "flat" -> nativeFn("flat") { _ ->
                 var total = 0L
-                for (it in obj.elements) total += if (it is JsList) it.elements.size else 1
-                checkJsNativeSize(total, "flat")
+                var payload = 0L
+                for (it in obj.elements) {
+                    if (it is JsList) {
+                        total += it.elements.size
+                        payload += jsStringPayload(it.elements)
+                    } else {
+                        total += 1
+                        if (it is String) payload += it.length
+                    }
+                }
+                checkJsNativeSize(total, "flat", total + payload)
                 val result = JsList()
                 obj.elements.forEach { if (it is JsList) result.elements.addAll(it.elements) else result.elements.add(it) }
                 result
