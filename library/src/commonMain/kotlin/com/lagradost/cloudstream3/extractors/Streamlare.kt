@@ -20,11 +20,14 @@ private val hoistedRegex1 = Regex("""/e/([^/]*)""")
 
 
 class Streamlare : Slmaxed() {
+    override val name = "Streamlare"
     override val mainUrl = "https://streamlare.com/"
 }
 
 open class Slmaxed : ExtractorApi() {
-    override val name = "Streamlare"
+    // Audit-25 #42: registered in v4.9.36 still labelled
+    // Streamlare, so its links showed the wrong source.
+    override val name = "Slmaxed"
     override val mainUrl = "https://slmaxed.com/"
     override val requiresReferer = true
 

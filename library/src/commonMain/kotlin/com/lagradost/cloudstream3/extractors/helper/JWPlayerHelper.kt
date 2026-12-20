@@ -161,7 +161,9 @@ object JwPlayerHelper {
                         name = sourceName,
                         url = cleanUrl,
                     ) {
-                        this.referer = url
+                        // Audit-25 #42: bare `url` here was
+                        // the link's own URL, not the page.
+                        this.referer = mainUrl
                         this.headers = headers
                     }
                 )
@@ -198,7 +200,7 @@ object JwPlayerHelper {
                     url = cleanUrl,
                     type = if (isM3u8) ExtractorLinkType.M3U8 else INFER_TYPE,
                 ) {
-                    this.referer = url
+                    this.referer = mainUrl
                     this.headers = headers
                 }
             }
