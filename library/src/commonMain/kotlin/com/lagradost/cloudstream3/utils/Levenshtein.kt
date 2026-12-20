@@ -28,15 +28,22 @@ import kotlin.math.round
 
 // Taken from https://github.com/terrakok/FuzzyKot/blob/f794d43/fuzzykot/src/commonMain/kotlin/com/github/terrakok/fuzzykot/Levenshtein.kt
 object Levenshtein {
+    // Audit-25 #40: the edit-distance matrix is O(n*m) — an
+    // unbounded input (a long tokenised URL, a page title)
+    // allocated gigabytes / overflowed the matrix size.
+    // Similarity past this prefix length is not meaningful
+    // for the mirror/title matching this serves.
+    private const val MAX_INPUT_LENGTH = 1024
+
     fun ratio(s1: String, s2: String, processor: (String) -> String = { it }): Int {
-        val p1 = processor(s1)
-        val p2 = processor(s2)
+        val p1 = processor(s1).take(MAX_INPUT_LENGTH)
+        val p2 = processor(s2).take(MAX_INPUT_LENGTH)
         return round(100 * basicRatio(p1, p2)).toInt()
     }
 
     fun partialRatio(s1: String, s2: String, processor: (String) -> String = { it }): Int {
-        val p1 = processor(s1)
-        val p2 = processor(s2)
+        val p1 = processor(s1).take(MAX_INPUT_LENGTH)
+        val p2 = processor(s2).take(MAX_INPUT_LENGTH)
 
         val shorter: String
         val longer: String

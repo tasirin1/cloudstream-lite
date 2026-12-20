@@ -58,4 +58,24 @@ class LibraryMiscTest {
     fun unpackerDetectNull() {
         assertFalse(JsUnpacker(null).detect())
     }
+
+    @Test
+    fun atomicListSnapshotAndEquality() {
+        val list = AtomicMutableList(mutableListOf(1, 2, 3))
+        val iterator = list.iterator()
+        list.add(4)
+        // Snapshot: the in-flight iterator neither throws nor
+        // sees the concurrent addition.
+        assertEquals(listOf(1, 2, 3), iterator.asSequence().toList())
+        assertEquals(AtomicList(listOf(1, 2, 3, 4)), list)
+        assertEquals(listOf(1, 2, 3, 4).hashCode(), list.hashCode())
+        assertEquals("[1, 2, 3, 4]", list.toString())
+    }
+
+    @Test
+    fun levenshteinBoundedInput() {
+        val long = "a".repeat(100_000)
+        assertEquals(100, Levenshtein.ratio(long, long))
+        assertEquals(100, Levenshtein.partialRatio(long, long))
+    }
 }

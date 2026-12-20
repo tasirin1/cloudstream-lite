@@ -26,11 +26,36 @@ open class AtomicList<T>(
     override fun indexOf(element: T): Int = synchronized(this) { delegate.indexOf(element) }
     override fun lastIndexOf(element: T): Int = synchronized(this) { delegate.lastIndexOf(element) }
 
-    // Iterators intentionally NOT synchronized, callers must use withLock { } for safe iteration.
-    override fun iterator(): Iterator<T> = delegate.iterator()
-    override fun listIterator(): ListIterator<T> = delegate.listIterator()
-    override fun listIterator(index: Int): ListIterator<T> = delegate.listIterator(index)
-    override fun subList(fromIndex: Int, toIndex: Int): List<T> = delegate.subList(fromIndex, toIndex)
+    // Audit-25 #40: iterators and subList used to expose the
+    // live delegate unsynchronized — a concurrent mutation
+    // during iteration threw ConcurrentModificationException
+    // despite the "thread-safe" contract, and a subList was a
+    // write-through view of the internals. All three now work
+    // on a snapshot taken under the lock.
+    override fun iterator(): Iterator<T> =
+        synchronized(this) { delegate.toList() }.iterator()
+    override fun listIterator(): ListIterator<T> =
+        synchronized(this) { delegate.toList() }.listIterator()
+    override fun listIterator(index: Int): ListIterator<T> =
+        synchronized(this) { delegate.toList() }.listIterator(index)
+    override fun subList(fromIndex: Int, toIndex: Int): List<T> =
+        synchronized(this) { delegate.subList(fromIndex, toIndex).toList() }
+
+    // Audit-25 #40: List equality/hashCode/toString were the
+    // identity defaults, so two AtomicLists with the same
+    // contents never compared equal.
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is List<*>) return false
+        val snapshot = synchronized(this) { delegate.toList() }
+        return snapshot == other.toList()
+    }
+
+    override fun hashCode(): Int =
+        synchronized(this) { delegate.toList() }.hashCode()
+
+    override fun toString(): String =
+        synchronized(this) { delegate.toList() }.toString()
 
     operator fun plus(element: T): AtomicList<T> = synchronized(this) { AtomicList(delegate + element) }
     operator fun plus(elements: Collection<T>): AtomicList<T> = synchronized(this) { AtomicList(delegate + elements) }
@@ -51,9 +76,17 @@ class AtomicMutableList<T>(
     override fun set(index: Int, element: T): T = synchronized(this) { mutableDelegate.set(index, element) }
     override fun clear() = synchronized(this) { mutableDelegate.clear() }
 
-    // Iterators intentionally NOT synchronized, callers must use withLock { } for safe iteration.
-    override fun iterator(): MutableIterator<T> = mutableDelegate.iterator()
-    override fun listIterator(): MutableListIterator<T> = mutableDelegate.listIterator()
-    override fun listIterator(index: Int): MutableListIterator<T> = mutableDelegate.listIterator(index)
-    override fun subList(fromIndex: Int, toIndex: Int): MutableList<T> = mutableDelegate.subList(fromIndex, toIndex)
+    // Audit-25 #40: snapshot semantics like the base class —
+    // mutating the returned iterator/subList does not write
+    // through to this list.
+    override fun iterator(): MutableIterator<T> =
+        synchronized(this) { mutableDelegate.toMutableList() }.iterator()
+    override fun listIterator(): MutableListIterator<T> =
+        synchronized(this) { mutableDelegate.toMutableList() }.listIterator()
+    override fun listIterator(index: Int): MutableListIterator<T> =
+        synchronized(this) { mutableDelegate.toMutableList() }.listIterator(index)
+    override fun subList(fromIndex: Int, toIndex: Int): MutableList<T> =
+        synchronized(this) {
+            mutableDelegate.subList(fromIndex, toIndex).toMutableList()
+        }
 }
