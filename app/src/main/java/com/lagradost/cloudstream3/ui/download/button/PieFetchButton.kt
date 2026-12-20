@@ -150,6 +150,14 @@ open class PieFetchButton(context: Context, attributeSet: AttributeSet) :
         setStatusInternal(currentStatus)
     }
 
+    override fun onDetachedFromWindow() {
+        // Audit-28 #7: a recycled view must not keep the
+        // waiting/progress animation running for the old item.
+        progressBar.clearAnimation()
+        progressBarBackground.clearAnimation()
+        super.onDetachedFromWindow()
+    }
+
     private var currentStatus: DownloadStatusTell? = null
     
 
@@ -291,12 +299,16 @@ open class PieFetchButton(context: Context, attributeSet: AttributeSet) :
     }
 
     override fun resetView() {
-        setStatus(null)
-        currentMetaData = DownloadMetadata(0, 0, 0, null)
-        isZeroBytes = true
-        isFileInfoLoaded = false
-        doSetProgress = true
+        // Audit-28 #7: full recycle reset — persistentId,
+        // progress text, animations and status icon all
+        // belonged to the previous item and leaked into the
+        // next bind (events for the old id still matched).
+        resetViewData()
+        progressBarBackground.clearAnimation()
+        progressBar.clearAnimation()
         progressBar.progress = 0
+        statusView.setImageDrawable(null)
+        setStatus(null)
     }
 
     override fun updateViewOnDownload(metadata: DownloadMetadata) {

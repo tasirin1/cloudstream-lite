@@ -21,6 +21,17 @@ class DownloadButton(context: Context, attributeSet: AttributeSet) :
         setStatus(null)
     }
 
+    override fun resetView() {
+        super.resetView()
+        // Audit-28 #7: resetViewData nulls progressText (it is
+        // per-item in lists); this button owns its text views,
+        // so restore them and the init label.
+        progressText = findViewById(R.id.result_movie_download_text_precentage)
+        progressText?.isVisible = false
+        mainText = findViewById(R.id.result_movie_download_text)
+        mainText?.setText(R.string.download)
+    }
+
     override fun setStatus(status: DownloadStatusTell?) {
         mainText?.post {
             val txt = when (status) {

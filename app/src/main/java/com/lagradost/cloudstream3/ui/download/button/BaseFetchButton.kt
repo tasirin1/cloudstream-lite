@@ -56,6 +56,13 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
     @Volatile
     protected var isFileInfoLoaded: Boolean = false
 
+    // Audit-28 #7: generation for posted progress updates; a
+    // recycle/reset invalidates progress posts queued for the
+    // previous item. Declared before init{} calls
+    // resetViewData().
+    protected val progressGeneration =
+        java.util.concurrent.atomic.AtomicInteger(0)
+
     fun inflate(@LayoutRes layout: Int) {
         inflate(context, layout, this)
     }
@@ -73,6 +80,12 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
         isFileInfoLoaded = false
         doSetProgress = true
         persistentId = null
+        currentMetaData = DownloadMetadata(0, 0, 0, null)
+        progressGeneration.incrementAndGet()
+        if (::progressBar.isInitialized) {
+            progressBar.clearAnimation()
+            progressBar.progress = 0
+        }
     }
 
     var currentMetaData: DownloadMetadata =
@@ -82,7 +95,24 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
         // Audit-26 #7: re-binding the same id (attach after
         // detach) keeps the already-loaded verdict; a new id
         // starts unloaded again.
-        if (persistentId != id) isFileInfoLoaded = false
+        // Audit-28 #7: a recycled view bound to a new id kept
+        // the previous item's status/progress until the async
+        // load landed (forever when no file info exists).
+        // Clear it synchronously on an id change.
+        if (persistentId != null && persistentId != id) {
+            isFileInfoLoaded = false
+            isZeroBytes = true
+            currentMetaData = DownloadMetadata(id, 0, 0, null)
+            progressGeneration.incrementAndGet()
+            if (::progressBar.isInitialized) {
+                progressBar.clearAnimation()
+                progressBar.progress = 0
+            }
+            progressText?.isVisible = false
+            setStatus(null)
+        } else if (persistentId != id) {
+            isFileInfoLoaded = false
+        }
         persistentId = id
         currentMetaData.id = id
 
@@ -120,6 +150,14 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
                     // call a partial HLS file done when its
                     // estimated total undershoots.
                     applyMetaData(id, downloadedBytes, totalBytes, savedData.isDownloadComplete)
+                } else {
+                    // Audit-28 #7: no file and not queued is the
+                    // init state, not whatever a recycled view
+                    // showed before.
+                    isZeroBytes = true
+                    currentMetaData = DownloadMetadata(id, 0, 0, null)
+                    setProgress(0, 0)
+                    setStatus(null)
                 }
             }
         }
@@ -177,7 +215,11 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
 
     open fun setProgress(downloadedBytes: Long, totalBytes: Long) {
         isZeroBytes = downloadedBytes == 0L
+        // Audit-28 #7: drop this post if the view is recycled
+        // or reset before it runs.
+        val generation = progressGeneration.get()
         progressBar.post {
+            if (generation != progressGeneration.get()) return@post
             val steps = 10000L
             progressBar.max = steps.toInt()
             // div by zero error and 1 byte off is ok impo
