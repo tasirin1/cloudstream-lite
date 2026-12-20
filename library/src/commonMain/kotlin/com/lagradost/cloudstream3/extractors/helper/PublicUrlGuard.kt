@@ -54,6 +54,25 @@ internal fun isPublicHttpUrl(url: String?): Boolean {
         if (first in 0xfc00..0xfdff) return false
         if (first in 0xff00..0xffff) return false
         if (first == 0x2001 && groups[1] == 0x0db8) return false
+        // Audit-26 #48: fec0::/10 site-local (deprecated but
+        // still routed on some LANs), 100::/64 discard-only,
+        // 2001:2::/48 benchmarking, 3fff::/20 documentation,
+        // 5f00::/16 SRv6 SIDs, and NAT64 local-use
+        // 64:ff9b:1::/48 (embeds an IPv4 like the well-known
+        // prefix below, but for local translation).
+        if (first in 0xfec0..0xfeff) return false
+        if (first == 0x0100 && groups[1] == 0 && groups[2] == 0 &&
+            groups[3] == 0
+        ) return false
+        if (first == 0x2001 && groups[1] == 0x0002) return false
+        if (first in 0x3fff..0x3fff && groups[1] < 0x1000) return false
+        if (first == 0x5f00) return false
+        if (first == 0x0064 && groups[1] == 0xff9b && groups[2] == 0x0001) {
+            return isPublicIpv4(
+                "${groups[6] shr 8}.${groups[6] and 0xff}." +
+                    "${groups[7] shr 8}.${groups[7] and 0xff}"
+            )
+        }
         // Audit-25 #42: Teredo 2001:0000::/32 and 6to4
         // 2002::/16 tunnel an embedded IPv4 (Teredo's is
         // XOR-obfuscated) — a LAN address in tunnel dress
