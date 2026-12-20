@@ -597,22 +597,33 @@ object DataStoreHelper {
     }
 
     fun migrateResumeWatching() {
-        // if (getKey<Boolean>(RESULT_RESUME_WATCHING_HAS_MIGRATED, false) != true) {
-        setKey(RESULT_RESUME_WATCHING_HAS_MIGRATED, true)
+        // Audit-26 #72: this ran on every MainActivity create,
+        // set the migrated flag BEFORE migrating (death lost
+        // the rest), and overwrote NEWER resume entries with
+        // the old snapshot. Migrate only missing/older entries
+        // and flag completion afterwards.
+        if (getKey<Boolean>(RESULT_RESUME_WATCHING_HAS_MIGRATED, false) == true &&
+            getAllResumeStateIdsOld().isNullOrEmpty()
+        ) return
         getAllResumeStateIdsOld()?.forEach { id ->
-            getLastWatchedOld(id)?.let {
-                setLastWatched(
-                    it.parentId,
-                    null,
-                    it.episode,
-                    it.season,
-                    it.isFromDownload,
-                    it.updateTime,
-                )
-                removeLastWatchedOld(it.parentId)
+            getLastWatchedOld(id)?.let { old ->
+                val current = getLastWatched(old.parentId)
+                if (current == null ||
+                    (old.updateTime ?: 0L) > (current.updateTime ?: 0L)
+                ) {
+                    setLastWatched(
+                        old.parentId,
+                        null,
+                        old.episode,
+                        old.season,
+                        old.isFromDownload,
+                        old.updateTime,
+                    )
+                }
+                removeLastWatchedOld(id)
             }
         }
-        // }
+        setKey(RESULT_RESUME_WATCHING_HAS_MIGRATED, true)
     }
 
     fun setLastWatched(
