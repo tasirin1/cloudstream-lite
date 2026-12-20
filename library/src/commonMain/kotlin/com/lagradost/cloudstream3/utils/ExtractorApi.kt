@@ -1024,7 +1024,7 @@ suspend fun loadExtractor(
     // a public page only public http(s) links (plus
     // magnet:, which is not fetched) pass; a deliberately
     // LAN-hosted embed keeps its LAN links.
-    val guardedCallback: (ExtractorLink) -> Unit = { link ->
+    val guardedCallback: (ExtractorLink) -> Unit = guardedCallback@{ link ->
         fun urlAllowed(raw: String): Boolean {
             val linkUrl = raw.trim()
             return when {
