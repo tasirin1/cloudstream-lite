@@ -1626,8 +1626,20 @@ object VideoDownloadManager {
                                     metadata.addBytesWritten(responseSize)
                                 } else {
                                     // otherwise append to queue, we need to clone the bytes as they will be overridden otherwise
+                                    // Audit-26 #17: clone only the
+                                    // response slice. clone() copied
+                                    // the whole reusable buffer
+                                    // (bufferSize) for every queued
+                                    // response, including the short
+                                    // tail read of each chunk — up to
+                                    // 16 MB of pending data carried
+                                    // the padding with it.
                                     pendingData[response.startByte] =
-                                        response.copy(bytes = response.bytes.clone())
+                                        response.copy(
+                                            bytes = response.bytes.copyOf(
+                                                responseSize.toInt()
+                                            )
+                                        )
                                 }
 
                                 while (true) {
