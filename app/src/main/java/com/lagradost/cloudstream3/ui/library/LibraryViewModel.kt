@@ -11,7 +11,7 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.throwAbleToResource
 import com.lagradost.cloudstream3.syncproviders.AccountManager
-import com.lagradost.cloudstream3.syncproviders.AuthRepo
+import com.lagradost.cloudstream3.syncproviders.SyncRepo
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
@@ -62,10 +62,10 @@ class LibraryViewModel : ViewModel() {
         allApis.firstOrNull { it.name == lastSelection } ?: allApis.firstOrNull()
     }
 
-    private var _currentSyncApi: AuthRepo? = resolveSyncApi()
+    private var _currentSyncApi: SyncRepo? = resolveSyncApi()
     val currentSyncApi get() = _currentSyncApi
 
-    private fun setCurrentSyncApi(api: AuthRepo?, persist: Boolean) {
+    private fun setCurrentSyncApi(api: SyncRepo?, persist: Boolean) {
         _currentSyncApi = api
         if (persist) {
             setKey("$currentAccount/$LAST_SYNC_API_KEY", api?.name)
