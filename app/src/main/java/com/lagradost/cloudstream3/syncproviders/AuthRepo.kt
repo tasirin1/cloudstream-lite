@@ -175,6 +175,38 @@ abstract class AuthRepo(open val api: AuthAPI) {
         }
 
 
+    private suspend fun setupLogin(token: AuthToken): Boolean {
+        val user = api.user(token) ?: return false
+
+        val newAccount = AuthData(
+            token = token,
+            user = user,
+        )
+
+        // Audit-10 #4: the duplicate check and the append must
+        // be atomic against logout/refresh writes.
+        synchronized(AccountManager.accountsWriteLock) {
+            val currentAccounts = AccountManager.accounts(idPrefix)
+            // Audit-13 #26: (id, name), see logout above — an
+            // id-only check refused a second, DIFFERENT account
+            // as a "duplicate" whenever the hashCodes collided.
+            if (currentAccounts.any {
+                    it.user.id == newAccount.user.id && it.user.name == newAccount.user.name
+                }) {
+                throw ErrorLoadingException("Already logged into this account")
+            }
+
+            val newAccounts = currentAccounts + newAccount
+            AccountManager.updateAccounts(idPrefix, newAccounts)
+            // Audit-14 #32: store the name with the id.
+            AccountManager.updateAccountsId(idPrefix, user.id, user.name)
+        }
+        if (this is SyncRepo) {
+            requireLibraryRefresh = true
+        }
+        return true
+    }
+
     @Throws
     suspend fun login(form: AuthLoginResponse): Boolean {
         return setupLogin(api.login(form) ?: return false)
