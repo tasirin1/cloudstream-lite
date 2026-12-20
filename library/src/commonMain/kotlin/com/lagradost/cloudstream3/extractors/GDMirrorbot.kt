@@ -20,6 +20,10 @@ import kotlinx.serialization.Serializable
 // they were recompiled on every call.
 private val hoistedRegex1 = Regex("""/tv/\d+/(\d+)/""")
 private val hoistedRegex2 = Regex("""/tv/\d+/\d+/(\d+)""")
+private val finalIdRegex = finalIdRegex
+private val myKeyRegex = myKeyRegex
+private val idTypeRegex = idTypeRegex
+private val baseUrlRegex = baseUrlRegex
 
 
 class Techinmind : GDMirrorbot() {
@@ -112,7 +116,11 @@ open class GDMirrorbot : ExtractorApi() {
             val fullUrl = "$base/$path"
             if (!isPublicHttpUrl(fullUrl)) null else key to fullUrl
         }.take(32)
-        mirrors.forEach { (key, fullUrl) ->
+        // Audit-27 (Sedang): up to 32 mirrors were
+        // extracted strictly sequentially — one slow
+        // mirror delayed every later source by its full
+        // timeout. Bounded-parallel instead.
+        mirrors.amapLimited(8) { (key, fullUrl) ->
             val friendlyName = siteFriendlyNames?.get(key) ?: key
             try {
                 when (friendlyName) {
@@ -127,7 +135,9 @@ open class GDMirrorbot : ExtractorApi() {
                 // a dead load (same class as Audit-12 #10).
                 throw e
             } catch (e: Exception) {
-                Log.e("GDMirrorbot", "Failed to extract from $friendlyName at $fullUrl: $e")
+                // Audit-27 (Rendah): mirror URL may carry
+                // tokens; log the name only.
+                Log.e("GDMirrorbot", "Failed to extract from $friendlyName: $e")
             }
         }
     }

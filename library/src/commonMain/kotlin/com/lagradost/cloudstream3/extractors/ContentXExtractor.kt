@@ -11,6 +11,8 @@ private val hoistedRegex1 = Regex("""window\.openPlayer\('([^']+)'""")
 private val hoistedRegex2 = Regex("""file\":\"([^\"]+)""")
 private val hoistedRegex3 = Regex(""",\"([^']+)\",\"Türkçe""")
 private val hoistedRegex4 = Regex("""file\":\"([^\"]+)""")
+private val subtitleFileRegex =
+    Regex("""\"file\":\"([^\"]+)\",\"label\":\"([^\"]+)\"""")
 
 
 open class ContentX : ExtractorApi() {
@@ -27,7 +29,7 @@ open class ContentX : ExtractorApi() {
         val iExtract = hoistedRegex1.find(iSource)?.groups?.get(1)?.value ?: throw ErrorLoadingException("iExtract is null")
 
         val subUrls = mutableSetOf<String>()
-        Regex("""\"file\":\"([^\"]+)\",\"label\":\"([^\"]+)\"""").findAll(iSource).forEach {
+        subtitleFileRegex.findAll(iSource).forEach {
             val (subUrl, subLang) = it.destructured
 
             if (subUrl in subUrls) { return@forEach }

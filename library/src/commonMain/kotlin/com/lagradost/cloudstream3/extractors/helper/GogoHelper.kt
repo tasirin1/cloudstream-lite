@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.extractors.helper
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.lagradost.cloudstream3.amapLimited
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.base64Decode
 import com.lagradost.cloudstream3.base64DecodeArray
@@ -161,10 +162,14 @@ object GogoHelper {
                 // skip this source
             }
         }
-        sources.source?.filter { !it.file.isNullOrBlank() }
-            ?.take(32)?.forEach { invokeSafe(it) }
-        sources.sourceBk?.filter { !it.file.isNullOrBlank() }
-            ?.take(32)?.forEach { invokeSafe(it) }
+        // Audit-27 (Sedang): 32 + 32 sources, each an m3u8
+        // fetch, ran strictly sequentially. Bounded-
+        // parallel across both lists.
+        val allSources = (sources.source.orEmpty() +
+            sources.sourceBk.orEmpty())
+            .filter { !it.file.isNullOrBlank() }
+            .take(64)
+        allSources.amapLimited(8) { invokeSafe(it) }
     }
 
     @Serializable
