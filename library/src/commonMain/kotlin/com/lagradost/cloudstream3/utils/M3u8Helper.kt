@@ -82,7 +82,36 @@ private suspend fun getGuarded(
     if (isPublicHttpUrl(url)) getPublic(url, headers = headers)
     else app.get(url, headers = headers)
 
-private fun okio.BufferedSource.readBytesBounded(maxBytes: Long, what: String): ByteArray {
+private fun okio.BufferedSource.readBytesBounded(
+    maxBytes: Long,
+    what: String,
+    contentLength: Long? = null,
+): ByteArray {
+    // Audit-26 #17: with a trustworthy Content-Length, read
+    // straight into the result array — the Buffer path held
+    // the segment twice (chunks + readByteArray copy), up
+    // to 64 MB extra per parallel segment on a low-RAM STB.
+    if (contentLength != null && contentLength in 0..maxBytes) {
+        val out = ByteArray(contentLength.toInt())
+        var offset = 0
+        while (offset < out.size) {
+            val read = read(out, offset, out.size - offset)
+            if (read < 0) break
+            offset += read
+        }
+        if (offset == out.size) {
+            // A body longer than declared must not slip past
+            // the cap silently.
+            if (!exhausted()) {
+                throw ErrorLoadingException("$what exceeds $maxBytes bytes")
+            }
+            return out
+        }
+        return out.copyOf(offset)
+    }
+    if (contentLength != null && contentLength > maxBytes) {
+        throw ErrorLoadingException("$what exceeds $maxBytes bytes")
+    }
     val buffer = okio.Buffer()
     var total = 0L
     while (true) {
@@ -607,7 +636,11 @@ object M3u8Helper2 {
                 ) {
                     body.source().readBytesPrefix(cap)
                 } else {
-                    body.source().readBytesBounded(cap, what)
+                    body.source().readBytesBounded(
+                        cap, what,
+                        response.headers["Content-Length"]
+                            ?.trim()?.toLongOrNull()
+                    )
                 }
                 if (rangeStart == null || rangeLength == null) {
                     if (response.code == 206)
@@ -627,6 +660,10 @@ object M3u8Helper2 {
                     throw ErrorLoadingException(
                         "$what range $rangeStart+$rangeLength outside ${data.size} bytes"
                     )
+                }
+                // Audit-26 #17: whole-body range needs no copy.
+                if (rangeStart == 0L && rangeLength == data.size.toLong()) {
+                    return data
                 }
                 return data.copyOfRange(
                     rangeStart.toInt(), (rangeStart + rangeLength).toInt()
