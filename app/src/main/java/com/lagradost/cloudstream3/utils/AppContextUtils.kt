@@ -201,19 +201,6 @@ object AppContextUtils {
         touchSlopField.set(recyclerView, touchSlop * f)       // "8" was obtained experimentally
     }
 
-    fun ContentLoadingProgressBar?.animateProgressTo(to: Int) {
-        if (this == null) return
-        val animation: ObjectAnimator = ObjectAnimator.ofInt(
-            this,
-            "progress",
-            this.progress,
-            to
-        )
-        animation.duration = 500
-        animation.setAutoCancel(true)
-        animation.interpolator = DecelerateInterpolator()
-        animation.start()
-    }
 
     fun Context.createNotificationChannel(
         channelId: String,
@@ -408,23 +395,6 @@ object AppContextUtils {
         return list.toHashSet()
     }
 
-    fun Context.getApiTypeSettings(): HashSet<TvType> {
-        val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
-        val hashSet = HashSet<TvType>()
-        hashSet.addAll(TvType.values())
-        val list = settingsManager.getStringSet(
-            this.getString(R.string.search_types_list_key),
-            hashSet.map { it.name }.toMutableSet()
-        )
-
-        if (list.isNullOrEmpty()) return hashSet
-
-        val names = TvType.values().map { it.name }.toHashSet()
-        val realSet = list.filter { names.contains(it) }.map { TvType.valueOf(it) }.toHashSet()
-        if (realSet.isEmpty()) return hashSet
-
-        return realSet
-    }
 
     fun Context.updateHasTrailers() {
         LoadResponse.isTrailersEnabled = getHasTrailers()
@@ -661,17 +631,6 @@ object AppContextUtils {
     }
 
     // Deprecate after next stable
-    /* @Deprecated(
-        message = "Use splitUrlParameters instead.",
-        replaceWith = ReplaceWith(
-            expression = "splitUrlParameters(url.toString())",
-            imports = ["com.lagradost.cloudstream3.splitUrlParameters"],
-        ),
-        level = DeprecationLevel.WARNING,
-    ) */
-    fun splitQuery(url: java.net.URL): Map<String, String> {
-        return com.lagradost.cloudstream3.splitUrlParameters(url.toString())
-    }
 
     /**| S1:E2 Hello World
      * | Episode 2. Hello world
@@ -815,20 +774,10 @@ object AppContextUtils {
 
     private var currentAudioFocusRequest: AudioFocusRequest? = null
     private var currentAudioFocusChangeListener: AudioManager.OnAudioFocusChangeListener? = null
-    var onAudioFocusEvent = Event<Boolean>()
 
     private fun getAudioListener(): AudioManager.OnAudioFocusChangeListener? {
         if (currentAudioFocusChangeListener != null) return currentAudioFocusChangeListener
-        currentAudioFocusChangeListener = AudioManager.OnAudioFocusChangeListener {
-            onAudioFocusEvent.invoke(
-                when (it) {
-                    AudioManager.AUDIOFOCUS_GAIN -> false
-                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE -> false
-                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT -> false
-                    else -> true
-                }
-            )
-        }
+        currentAudioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { }
         return currentAudioFocusChangeListener
     }
 

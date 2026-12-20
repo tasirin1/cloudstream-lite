@@ -122,21 +122,3 @@ private fun buildClientLocked(
     return baseClient
 }
 
-private val DEFAULT_HEADERS = mapOf("user-agent" to USER_AGENT)
-
-/**
- * Set headers > Set cookies > Default headers > Default Cookies
- * TODO REMOVE AND REPLACE WITH NICEHTTP
- */
-fun getHeaders(
-    headers: Map<String, String>,
-    cookie: Map<String, String>
-): Headers {
-    val cookieMap =
-        if (cookie.isNotEmpty()) mapOf(
-            "Cookie" to cookie.entries.joinToString(" ") {
-                "${it.key}=${it.value};"
-            }) else mapOf()
-    val tempHeaders = (DEFAULT_HEADERS + headers + cookieMap)
-    return tempHeaders.toHeaders()
-}

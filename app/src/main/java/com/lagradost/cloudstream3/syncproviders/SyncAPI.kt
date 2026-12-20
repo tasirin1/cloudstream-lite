@@ -26,9 +26,6 @@ abstract class SyncAPI : AuthAPI() {
     open var requireLibraryRefresh: Boolean = true
     open val mainUrl: String = "NONE"
 
-    /** Currently unused, but will be used to correctly render the UI.
-     * This should specify what sync watch types can be used with this service. */
-    open val supportedWatchTypes: Set<SyncWatchType> = SyncWatchType.entries.toSet()
     /**
      * Allows certain providers to open pages from
      * library links.
@@ -66,9 +63,6 @@ abstract class SyncAPI : AuthAPI() {
     @WorkerThread
     open suspend fun library(auth: AuthData?): LibraryMetadata? = throw NotImplementedError()
 
-    /** Helper function, may be used in the future */
-    @Throws
-    open fun urlToId(url: String): String? = null
 
     data class SyncSearchResult(
         override val name: String,

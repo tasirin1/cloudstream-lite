@@ -250,18 +250,6 @@ object BackupUtils {
         runBackup(context)
     }
 
-    /**
-     * Audit-4 #9: runs a backup and reports whether it actually
-     * succeeded. backup() swallows every failure into a toast, so
-     * BackupWorkManager — which joined backup()'s Job (Audit-3 #8)
-     * and then unconditionally reported success — recorded failed
-     * backups (revoked SAF permission, full storage, deleted
-     * target folder) as successful indefinitely.
-     */
-    suspend fun backupAndAwait(context: Context?): Boolean {
-        if (context == null) return false
-        return withContext(Dispatchers.IO) { runBackup(context) }
-    }
 
     // Audit-5 #28: backups are serialized. The filename has
     // one-second resolution (Audit-4 #40) and setupStream deletes

@@ -148,27 +148,7 @@ abstract class AuthAPI {
     open val inAppLoginRequirement: AuthLoginRequirement? = null
 
     companion object {
-        @Deprecated(
-            message = "Use APIHolder.unixTime instead",
-            replaceWith = ReplaceWith(
-                expression = "APIHolder.unixTime",
-                imports = ["com.lagradost.cloudstream3.APIHolder"]
-            ),
-            level = DeprecationLevel.WARNING,
-        )
-        val unixTime: Long
-            get() = APIHolder.unixTime
 
-        @Deprecated(
-            message = "Use APIHolder.unixTimeMS instead",
-            replaceWith = ReplaceWith(
-                expression = "unixTimeMS",
-                imports = ["com.lagradost.cloudstream3.APIHolder.unixTimeMS"]
-            ),
-            level = DeprecationLevel.WARNING,
-        )
-        val unixTimeMs: Long
-            get() = unixTimeMS
 
         fun splitRedirectUrl(redirectUrl: String): Map<String, String> {
             return splitUrlParameters(
@@ -230,36 +210,7 @@ abstract class AuthAPI {
     @Throws
     open suspend fun invalidateToken(token: AuthToken): Nothing = throw NotImplementedError()
 
-    @Throws
-    @Deprecated("Please use the new API for AuthAPI", level = DeprecationLevel.ERROR)
-    fun toRepo(): AuthRepo = when (this) {
-        is SubtitleAPI -> SubtitleRepo(this)
-        is SyncAPI -> SyncRepo(this)
-        else -> throw NotImplementedError("Unknown inheritance from AuthAPI")
-    }
 
-    @Suppress("DEPRECATION_ERROR")
-    @Deprecated("Please use the new API for AuthAPI", level = DeprecationLevel.ERROR)
-    fun loginInfo(): LoginInfo? {
-        return this.toRepo().authUser()?.let { user ->
-            LoginInfo(
-                profilePicture = user.profilePicture,
-                name = user.name,
-                accountIndex = -1,
-            )
-        }
-    }
 
-    @Deprecated("Please use the new API for AuthAPI", level = DeprecationLevel.ERROR)
-    suspend fun getPersonalLibrary(): SyncAPI.LibraryMetadata? {
-        @Suppress("DEPRECATION_ERROR")
-        return (this.toRepo() as? SyncRepo)?.library()?.getOrThrow()
-    }
 
-    @Deprecated("Please use the new API for AuthAPI", level = DeprecationLevel.ERROR)
-    class LoginInfo(
-        val profilePicture: String? = null,
-        val name: String?,
-        val accountIndex: Int,
-    )
 }

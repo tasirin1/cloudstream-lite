@@ -90,8 +90,6 @@ import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.enableBackPres
 object UIHelper {
     val Int.toPx: Int get() = (this * Resources.getSystem().displayMetrics.density).toInt()
     val Float.toPx: Float get() = (this * Resources.getSystem().displayMetrics.density)
-    val Int.toDp: Int get() = (this / Resources.getSystem().displayMetrics.density).toInt()
-    val Float.toDp: Float get() = (this / Resources.getSystem().displayMetrics.density)
 
     fun Context.checkWrite(): Boolean {
         return (ContextCompat.checkSelfPermission(
@@ -329,19 +327,6 @@ object UIHelper {
         return Color.argb(alpha, color.red, color.green, color.blue)
     }
 
-    var createPaletteAsyncCache: HashMap<String, Palette> = hashMapOf()
-    fun createPaletteAsync(url: String, bitmap: Bitmap, callback: (Palette) -> Unit) {
-        createPaletteAsyncCache[url]?.let { palette ->
-            callback.invoke(palette)
-            return
-        }
-        Palette.from(bitmap).generate { paletteNull ->
-            paletteNull?.let { palette ->
-                createPaletteAsyncCache[url] = palette
-                callback(palette)
-            }
-        }
-    }
 
     fun Activity.hideSystemUI() {
         // Enables regular immersive mode.
@@ -498,14 +483,6 @@ object UIHelper {
         }
     }
 
-    fun Context.getNavigationBarHeight(): Int {
-        var result = 0
-        val resourceId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
-        if (resourceId > 0) {
-            result = resources.getDimensionPixelSize(resourceId)
-        }
-        return result
-    }
 
     fun Context?.isBottomLayout(): Boolean {
         if (this == null) return true
