@@ -265,7 +265,11 @@ fun <T> MultiSelectDialog(
     confirm: (Set<T>) -> Unit,
     iconProvider: (@Composable (key: T, value: String) -> Unit)? = null
 ) {
-    val selected = remember {
+    // Audit-25 #42: unkeyed remember kept the FIRST
+    // selectedKeys/entries for the dialog's whole life —
+    // reopening with a changed filter (or entries loading
+    // in) showed and confirmed the stale selection.
+    val selected = remember(entries.keys, selectedKeys) {
         entries.keys
             .filter { selectedKeys.contains(it) }
             .toMutableStateList()

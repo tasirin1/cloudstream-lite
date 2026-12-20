@@ -214,7 +214,11 @@ class SearchViewModel : ViewModel() {
             if (next is Resource.Success) {
                 val nextValue = next.value
                 expandableSearches[name]?.apply {
-                    this.hasNext = nextValue.hasNext
+                    // Audit-25 #42: an empty page that still
+                    // claims hasNext made load-more fetch
+                    // pages forever on every scroll.
+                    this.hasNext = nextValue.hasNext &&
+                        nextValue.items.isNotEmpty()
                     this.currentPage = nextPage
 
                     debugWarning({ nextValue.items.any { outer -> this.list.any { it.url == outer.url } } }) {
@@ -269,7 +273,9 @@ class SearchViewModel : ViewModel() {
             index++
         }
 
-        return ExpandableSearchList(list, 1, false)
+        return ExpandableSearchList(
+            list, 1, lists.values.any { it.hasNext }
+        )
     }
 
     private fun search(
@@ -322,7 +328,11 @@ class SearchViewModel : ViewModel() {
                     if (search is Resource.Success) {
                         val searchValue = search.value
                         expandableSearches[a.name] =
-                            ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
+                            ExpandableSearchList(
+                                searchValue.items, 1,
+                                searchValue.hasNext &&
+                                    searchValue.items.isNotEmpty()
+                            )
                     }
 
                     _currentSearch.postValue(expandableSearchesSnapshot())
