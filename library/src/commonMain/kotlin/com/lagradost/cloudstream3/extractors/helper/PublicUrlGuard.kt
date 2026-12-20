@@ -185,15 +185,19 @@ private fun isPublicIpv4(host: String): Boolean {
 // against the page they came from. Resolve, then vet.
 internal fun resolvePublicHttpUrl(candidate: String?, base: String): String? {
     val raw = candidate?.trim()?.takeIf { it.isNotBlank() } ?: return null
-    val resolved = when {
-        raw.startsWith("http://", ignoreCase = true) ||
-            raw.startsWith("https://", ignoreCase = true) -> raw
-        raw.startsWith("//") -> "https:$raw"
-        raw.startsWith("/") ->
-            base.substringBefore("/", base) + "//" +
-                base.substringAfter("//").substringBefore("/") + raw
-        raw.contains("://") -> return null
-        else -> base.substringBeforeLast("/") + "/" + raw
+    if (raw.contains("://") &&
+        !raw.startsWith("http://", ignoreCase = true) &&
+        !raw.startsWith("https://", ignoreCase = true)
+    ) return null
+    // Audit-26 #85: dot segments, query-only and
+    // protocol-relative references were concatenated raw
+    // ("../x" stayed in the path, "?q" appended after the
+    // file name, "//host" forced https). RFC 3986 resolve.
+    val resolved = try {
+        com.lagradost.cloudstream3.utils.HlsPlaylistParser.UrlUtil
+            .resolveToUrl(base, raw).toString()
+    } catch (e: Exception) {
+        return null
     }
     return resolved.takeIf { isPublicHttpUrl(it) }
 }
@@ -245,15 +249,20 @@ internal suspend fun getPublic(
             allowRedirects = false,
         )
         if (response.code !in 300..399) return response
-        val location = response.headers["Location"] ?: return response
+        val location = response.headers["Location"]?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: return response
+        // Fragment-only Location = same resource; following
+        // it would loop until the hop cap.
+        if (location.startsWith("#")) return response
         val previous = current
-        current = when {
-            location.startsWith("http://") || location.startsWith("https://") -> location
-            location.startsWith("//") -> "https:$location"
-            location.startsWith("/") ->
-                current.substringBefore("/", current) + "//" +
-                    current.substringAfter("//").substringBefore("/") + location
-            else -> current.substringBeforeLast("/") + "/" + location
+        // Audit-26 #85: RFC 3986 relative resolution (see
+        // resolvePublicHttpUrl) — ../, ./, ?query, //host
+        // inheriting the scheme, uppercase scheme/host.
+        current = try {
+            com.lagradost.cloudstream3.utils.HlsPlaylistParser.UrlUtil
+                .resolveToUrl(current, location).toString()
+        } catch (e: Exception) {
+            return null
         }
         currentHeaders = headersForTarget(currentHeaders, previous, current)
     }
