@@ -43,6 +43,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
+import com.lagradost.cloudstream3.ui.settings.normalizeAppLocale
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRtl
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator.isAuthEnabled
 import com.lagradost.cloudstream3.utils.Event
@@ -224,7 +225,15 @@ object CommonActivity {
 
     fun Context.updateLocale() {
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
-        val localeCode = settingsManager.getString(getString(R.string.locale_key), null)
+        val stored = settingsManager.getString(getString(R.string.locale_key), null)
+        // Audit-25 #5: migrate a legacy app_locale (old picker
+        // offered languages whose resources were removed) to a
+        // shipped value instead of freezing a phantom locale.
+        // No stored choice yet: keep the system locale.
+        val localeCode = stored?.let { normalizeAppLocale(it) }
+        if (stored != null && stored != localeCode) {
+            settingsManager.edit().putString(getString(R.string.locale_key), localeCode).apply()
+        }
         setLocale(this, localeCode)
     }
 

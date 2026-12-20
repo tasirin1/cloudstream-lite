@@ -49,73 +49,22 @@ fun getCurrentLocale(context: Context): String {
  * https://android.googlesource.com/platform/frameworks/base/+/android-16.0.0_r2/core/res/res/values/locale_config.xml
  * https://iso639-3.sil.org/code_tables/639/data/all
 */
+// Audit-25 #5: only en/in resources ship (values + values-b+in);
+// offering 62 languages left the UI in English while claiming
+// otherwise. Keep the picker honest.
 val appLanguages = arrayListOf(
-    /* begin language list */
-    Pair("Afrikaans", "af"),
-    Pair("Azərbaycan dili", "az"),
     Pair("Bahasa Indonesia", "in"),
-    Pair("Bahasa Melayu", "ms"),
-    Pair("català", "ca"),
-    Pair("Deutsch", "de"),
     Pair("English", "en"),
-    Pair("Español", "es"),
-    Pair("Esperanto", "eo"),
-    Pair("Français", "fr"),
-    Pair("Galego", "gl"),
-    Pair("hrvatski", "hr"),
-    Pair("Italiano", "it"),
-    Pair("Latviešu valoda", "lv"),
-    Pair("Lietuvių kalba", "lt"),
-    Pair("Magyar", "hu"),
-    Pair("Malti", "mt"),
-    Pair("mmmm... monke", "qt"),
-    Pair("Nederlands", "nl"),
-    Pair("Norsk bokmål", "no"),
-    Pair("Norsk nynorsk", "nn"),
-    Pair("Polski", "pl"),
-    Pair("Português", "pt"),
-    Pair("Português (Brasil)", "pt-BR"),
-    Pair("Română", "ro"),
-    Pair("Shqip мова", "sq"),
-    Pair("Slovenčina", "sk"),
-    Pair("Soomaaliga", "so"),
-    Pair("Svenska", "sv"),
-    Pair("Tagalog", "tl"),
-    Pair("Tiếng Việt", "vi"),
-    Pair("Türkçe", "tr"),
-    Pair("Wikang Filipino", "fil"),
-    Pair("Čeština", "cs"),
-    Pair("Ελληνικά", "el"),
-    Pair("беларуская мова", "be"),
-    Pair("български", "bg"),
-    Pair("македонски", "mk"),
-    Pair("русский", "ru"),
-    Pair("українська", "uk"),
-    Pair("עברית", "iw"),
-    Pair("اردو", "ur"),
-    Pair("العربية", "ar"),
-    Pair("اللهجة النجدية", "ars"),
-    Pair("عربي شامي", "apc"),
-    Pair("فارسی", "fa"),
-    Pair("کوردیی ناوەندی", "ckb"),
-    Pair("नेपाली", "ne"),
-    Pair("हिन्दी", "hi"),
-    Pair("অসমীয়া", "as"),
-    Pair("বাংলা", "bn"),
-    Pair("ଓଡ଼ିଆ", "or"),
-    Pair("தமிழ்", "ta"),
-    Pair("ಕನ್ನಡ", "kn"),
-    Pair("മലയാളം", "ml"),
-    Pair("ພາສາລາວ", "lo"),
-    Pair("ဗမာစာ", "my"),
-    Pair("ትግርኛ", "ti"),
-    Pair("አማርኛ", "am"),
-    Pair("中文", "zh"),
-    Pair("日本語 (にほんご)", "ja"),
-    Pair("正體中文(臺灣)", "zh-TW"),
-    Pair("한국어", "ko"),
-/* end language list */
-).sortedBy { it.first.lowercase(Locale.ROOT) } // ye, we go alphabetical, so ppl don't put their lang on top
+).sortedBy { it.first.lowercase(Locale.ROOT) }
+
+/** Map a stored app_locale (possibly from the old 62-language
+ * picker) to a shipped value: Indonesian variants -> "in",
+ * everything else -> "en". */
+fun normalizeAppLocale(tag: String?): String {
+    val lang = tag?.trim()?.lowercase(Locale.ROOT)
+        ?.replace('_', '-')?.substringBefore('-') ?: return "en"
+    return if (lang == "in" || lang == "id") "in" else "en"
+}
 
 fun Pair<String, String>.nameNextToFlagEmoji(): String {
     // fallback to [A][A] -> [?] question mak flag
