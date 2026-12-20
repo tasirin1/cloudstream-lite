@@ -30,18 +30,22 @@ class HubCloud : ExtractorApi() {
             try { Url(it); true } catch (e: Exception) { Log.e(tag, "Invalid URL: ${e::class.simpleName}"); false }
         } ?: return
 
-        val baseUrl=getBaseUrl(realUrl)
-
+        // Audit-28 #4: the #download href is second-order
+        // page content and was followed unchecked — an
+        // absolute LAN href made the device fetch its own
+        // router/STB. Resolve it against the page and vet
+        // it with the public guard before following, like
+        // every button href below. The entry URL itself
+        // must be public too (this extractor only matches
+        // public hubcloud hosts).
+        if (!isPublicHttpUrl(realUrl)) return
         val href = try {
             if ("hubcloud.php" in realUrl) {
                 realUrl
             } else {
-                val rawHref = app.get(realUrl).document.select("#download").attr("href")
-                if (rawHref.startsWith("http", ignoreCase = true)) {
-                    rawHref
-                } else {
-                    baseUrl.trimEnd('/') + "/" + rawHref.trimStart('/')
-                }
+                val rawHref = app.get(realUrl).document
+                    .select("#download").attr("href")
+                resolvePublicHttpUrl(rawHref, realUrl) ?: ""
             }
         } catch (e: Exception) {
             Log.e(tag, "Failed to extract href: ${e::class.simpleName}")
@@ -132,6 +136,10 @@ class HubCloud : ExtractorApi() {
                     val baseUrlLink = getBaseUrl(link)
                     val finalURL = if (link.contains("download", true)) link
                     else "$baseUrlLink/api/file/${link.substringAfterLast("/")}?download"
+                    // Audit-28 #4: the constructed API URL is
+                    // published unchecked; vet it like the
+                    // href it was built from.
+                    if (!isPublicHttpUrl(finalURL)) return@amap
 
                     callback(
                         newExtractorLink(
@@ -181,7 +189,13 @@ class HubCloud : ExtractorApi() {
 
     private fun getBaseUrl(url: String): String {
         return try {
-            Url(url).let { "${it.protocol.name}://${it.host}" }
+            Url(url).let {
+                // Audit-28 #4: keep an explicit port — the
+                // pixeldrain API URL built from this base
+                // silently lost it.
+                val port = if (it.port > 0) ":${it.port}" else ""
+                "${it.protocol.name}://${it.host}$port"
+            }
         } catch (_: Exception) {
             ""
         }
