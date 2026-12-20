@@ -231,7 +231,11 @@ object DownloadUtils {
             // tiny subtitle (a one-cue forced track can be
             // ~50 bytes) was deleted and reported invalid.
             // Any non-empty file is a valid subtitle.
-            minimumSize = 1
+            minimumSize = 1,
+            // Audit-27: subtitles are text; 10 MiB is far
+            // above any real track (the backup above caps at
+            // 5 MB) and stops a wrong-URL blob filling disk.
+            maximumSize = 10L * 1024 * 1024
         )
 
         if (!status.success && backup != null) {

@@ -1526,7 +1526,11 @@ object VideoDownloadManager {
         parallelConnections: Int = 3,
         /** how many bytes a valid file must be in bytes,
          * this should be different for subtitles and video */
-        minimumSize: Long = 100
+        minimumSize: Long = 100,
+        // Audit-27: hard byte cap (subtitles). Without it a
+        // subtitle URL serving a video/error blob filled the
+        // disk; minimumSize alone never stops a download.
+        maximumSize: Long? = null
     ): DownloadStatus = withContext(Dispatchers.IO) {
         if (parallelConnections < 1) {
             return@withContext DOWNLOAD_INVALID_INPUT
@@ -1578,6 +1582,20 @@ object VideoDownloadManager {
             if (declaredType == "text/html" ||
                 declaredType == "application/xhtml+xml" ||
                 (extension == "mp4" && declaredType == "application/json")
+            ) {
+                fileStream.closeQuietly()
+                if (stream.startAt <= 0) {
+                    metadata.onDelete()
+                    stream.delete()
+                }
+                return@withContext DOWNLOAD_INVALID_INPUT
+            }
+
+            // Audit-27: declared total over the cap — do not
+            // download the body at all. Same partial-file
+            // protection as the too-short branch below.
+            if (maximumSize != null && items.totalLength != null &&
+                items.totalLength > maximumSize
             ) {
                 fileStream.closeQuietly()
                 if (stream.startAt <= 0) {
@@ -1710,6 +1728,18 @@ object VideoDownloadManager {
                     val callback: (suspend CoroutineScope.(LazyStreamDownloadResponse) -> Unit) =
                         callback@{ response ->
                             if (!isActive) return@callback
+                            // Audit-27: enforce the cap mid-stream
+                            // too — a lying/absent Content-Length
+                            // must not write past it. Throwing
+                            // here fails the chunk via resolve()'s
+                            // write-failure path.
+                            if (maximumSize != null &&
+                                response.endByte > maximumSize
+                            ) {
+                                throw IOException(
+                                    "Download exceeds maximum size $maximumSize"
+                                )
+                            }
                             // Audit-14 #12: wait out the pause
                             // BEFORE taking fileMutex — holding it
                             // for the whole pause starved the
@@ -1869,6 +1899,17 @@ object VideoDownloadManager {
             // jobs are finished so we don't want to stop them anymore
             metadata.removeStopListener()
             if (!stream.exists) metadata.type = DownloadType.IsStopped
+
+            // Audit-27: final cap verdict before the failure
+            // return — the mid-stream cap throw lands here as
+            // IsFailed, and the over-cap file must not remain
+            // behind as a "subtitle".
+            if (maximumSize != null && metadata.bytesWritten > maximumSize) {
+                fileStream.closeQuietly()
+                metadata.onDelete()
+                stream.delete()
+                return@withContext DOWNLOAD_INVALID_INPUT
+            }
 
             if (metadata.type == DownloadType.IsFailed) {
                 return@withContext metadata.failedStatus()
