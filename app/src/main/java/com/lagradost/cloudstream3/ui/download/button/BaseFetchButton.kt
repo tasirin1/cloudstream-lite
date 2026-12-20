@@ -39,6 +39,16 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
     
     protected var isZeroBytes: Boolean = true
 
+    // Audit-26 #7: isZeroBytes starts true and the real file
+    // info arrives asynchronously in setPersistentId. A fast
+    // tap in that window read "zero bytes", removed the
+    // resume package and started a FRESH download over an
+    // existing partial file. Until the info for the current
+    // id has loaded, the click handler must not act on the
+    // zero-bytes guess.
+    @Volatile
+    protected var isFileInfoLoaded: Boolean = false
+
     fun inflate(@LayoutRes layout: Int) {
         inflate(context, layout, this)
     }
@@ -54,6 +64,7 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
         // lastRequest = null
         progressText = null
         isZeroBytes = true
+        isFileInfoLoaded = false
         doSetProgress = true
         persistentId = null
     }
@@ -62,10 +73,19 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
         DownloadMetadata(0, 0, 0, null)
 
     fun setPersistentId(id: Int) {
+        // Audit-26 #7: re-binding the same id (attach after
+        // detach) keeps the already-loaded verdict; a new id
+        // starts unloaded again.
+        if (persistentId != id) isFileInfoLoaded = false
         persistentId = id
         currentMetaData.id = id
 
-        if (!doSetProgress) return
+        if (!doSetProgress) {
+            // The caller manages progress itself (done state
+            // applied via applyMetaData); nothing to load.
+            isFileInfoLoaded = true
+            return
+        }
         val appContext = context.applicationContext
 
         ioSafe {
@@ -76,6 +96,7 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
                 // loading; applying the old id's progress/status
                 // painted the wrong download state on it.
                 if (persistentId != id) return@mainWork
+                isFileInfoLoaded = true
                 if (savedData != null) {
                     val downloadedBytes = savedData.fileLength
                     val totalBytes = savedData.totalBytes
@@ -125,6 +146,12 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
             this.downloadedLength = downloadedBytes
             this.totalLength = totalBytes
             this.status = status
+        }
+        // Audit-26 #7: the caller supplied real byte counts,
+        // so the zero-bytes verdict is trustworthy now.
+        if (persistentId == id) {
+            isZeroBytes = downloadedBytes == 0L
+            isFileInfoLoaded = true
         }
         setStatus(status)
     }

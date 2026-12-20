@@ -161,6 +161,13 @@ open class PieFetchButton(context: Context, attributeSet: AttributeSet) :
         this.progressText = textView
         this.setPersistentId(card.id)
         view.setOnClickListener {
+            // Audit-26 #7: do not act on the initial
+            // zero-bytes guess before the file info for this
+            // id has loaded — that path removes the resume
+            // package and restarts over a partial file. The
+            // load is a single cached lookup; the next tap
+            // (a fraction later) sees the real state.
+            if (!isFileInfoLoaded) return@setOnClickListener
             if (isZeroBytes) {
                 val localQueue = queue.value
                 val localInstances = downloadInstances.value
@@ -285,6 +292,7 @@ open class PieFetchButton(context: Context, attributeSet: AttributeSet) :
         setStatus(null)
         currentMetaData = DownloadMetadata(0, 0, 0, null)
         isZeroBytes = true
+        isFileInfoLoaded = false
         doSetProgress = true
         progressBar.progress = 0
     }
