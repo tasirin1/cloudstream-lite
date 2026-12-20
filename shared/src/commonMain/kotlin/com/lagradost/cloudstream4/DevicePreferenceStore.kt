@@ -77,7 +77,7 @@ class UIPreferences(preferences: PreferenceStore) {
         "advanced_search", true
     )
     val searchSuggestions = preferences.getBoolean(
-        "search_suggestions_enabled", true
+        "search_suggestions_enabled", false
     )
     val kitsuPostersEnabled = preferences.getBoolean(
         "show_kitsu_posters_key", true
