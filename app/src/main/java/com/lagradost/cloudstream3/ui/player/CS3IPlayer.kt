@@ -640,7 +640,10 @@ class CS3IPlayer : IPlayer {
 
     override fun getAspectRatio(): Rational? {
         return exoPlayer?.videoFormat?.let { format ->
-            Rational(format.width, format.height)
+            // Audit-26 #89: width/height can be 0/NO_VALUE before
+            // the first frame; Rational(w, 0) is NaN downstream.
+            if (format.width <= 0 || format.height <= 0) null
+            else Rational(format.width, format.height)
         }
     }
 
@@ -1310,7 +1313,10 @@ class CS3IPlayer : IPlayer {
                     }
 
                     CSPlayerEvent.PlayPauseToggle -> {
-                        if (isPlaying) {
+                        // Audit-26 #89: isPlaying is false while
+                        // buffering (playWhenReady=true), so the
+                        // toggle sent Play instead of Pause.
+                        if (playWhenReady) {
                             handleEvent(CSPlayerEvent.Pause, source)
                         } else {
                             handleEvent(CSPlayerEvent.Play, source)

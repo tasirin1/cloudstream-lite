@@ -171,7 +171,8 @@ object PlayerPipHelper {
         // java.lang.IllegalArgumentException: setPictureInPictureParams: Aspect ratio is too extreme
         // (must be between 0.418410 and 2.390000)
         val fixedRational =
-            aspectRatio?.toFloat()?.coerceIn(mixAspectRatio, maxAspectRatio)?.let {
+            aspectRatio?.toFloat()?.takeIf { it.isFinite() && it > 0f }
+                ?.coerceIn(mixAspectRatio, maxAspectRatio)?.let {
                 Rational((it * ratioAccuracy).roundToInt(), ratioAccuracy)
             }
 

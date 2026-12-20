@@ -88,6 +88,15 @@ class EpisodeAdapter(
             return VideoClickActionHolder.uniqueIdToId(playerPref) ?: ACTION_PLAY_EPISODE_IN_PLAYER
         }
 
+        // Audit-26 #89: SimpleDateFormat is expensive and was
+        // allocated per bind; bind runs on the main thread, and
+        // the synchronized block keeps it safe regardless.
+        private val airDateFormat: DateFormat =
+            SimpleDateFormat.getDateInstance(DateFormat.LONG, Locale.getDefault())
+
+        fun formatAirDate(timeMs: Long): String =
+            synchronized(airDateFormat) { airDateFormat.format(Date(timeMs)) }
+
         val sharedPool =
             newSharedPool {
                 setMaxRecycledViews(HAS_POSTER or CONTENT, 10)
@@ -321,11 +330,7 @@ class EpisodeAdapter(
                             episodePlayIcon.isVisible = true
                             episodeUpcomingIcon.isVisible = false
 
-                            val formattedAirDate = SimpleDateFormat.getDateInstance(
-                                DateFormat.LONG,
-                                Locale.getDefault()
-                            ).apply {
-                            }.format(Date(item.airDate))
+                            val formattedAirDate = formatAirDate(item.airDate)
 
                             episodeDate.setText(txt(formattedAirDate))
                         }

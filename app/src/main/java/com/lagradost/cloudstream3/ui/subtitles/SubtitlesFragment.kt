@@ -220,6 +220,15 @@ class SubtitlesFragment : BaseDialogFragment<SubtitleSettingsBinding>(
             setTextSize(Cue.DIMEN_UNSET, Cue.TYPE_UNSET)
 
             text?.let { text ->
+                // Audit-26 #89: no span work requested — skip the
+                // per-cue SpannableStringBuilder allocation/copy.
+                val radius0 = style.backgroundRadius ?: 0.0f
+                if (edgeSize <= 0.0f && !style.bold && !style.italic &&
+                    !(radius0 > 0.0f && style.backgroundColor != Color.TRANSPARENT) &&
+                    !style.removeCaptions
+                ) {
+                    return@let
+                }
                 val textSpanBuilder = SpannableStringBuilder(text)
 
                 // 2. apply edge

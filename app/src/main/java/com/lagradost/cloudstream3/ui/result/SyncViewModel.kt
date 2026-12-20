@@ -96,7 +96,8 @@ class SyncViewModel : ViewModel() {
         return isValid
     }
 
-    var hasAddedFromUrl: HashSet<String> = hashSetOf()
+    // Audit-26 #89: hasAddedFromUrl was dead since external
+    // sync removal; removed.
 
     fun addFromUrl(url: String?) {
         // Fork change: this used to extract MAL/AniList ids from a

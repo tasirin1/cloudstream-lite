@@ -140,8 +140,12 @@ class PreviewGenerator : IPreviewGenerator {
     }
 
     override fun getPreviewImage(fraction: Float): Bitmap? {
+        // Audit-26 #89: scrub with max=0 produced a NaN fraction;
+        // every diff comparison against NaN is false.
+        if (!fraction.isFinite()) return null
+        val safeFraction = fraction.coerceIn(0f, 1f)
         return try {
-            currentGenerator.getPreviewImage(fraction) ?: backupGenerator.getPreviewImage(fraction)
+            currentGenerator.getPreviewImage(safeFraction) ?: backupGenerator.getPreviewImage(safeFraction)
         } catch (t: Throwable) {
             logError(t)
             null
