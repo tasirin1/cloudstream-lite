@@ -121,19 +121,33 @@ private const val JS_MAX_STRINGIFY_DEPTH: Int = 128
 // budget (50M) is far too coarse to trip first. Every
 // allocation site now also charges its result (or, for
 // incremental growth, its increment) against this total.
-// The counter is process-wide and reset (save/restore) by
-// each top-level eval: concurrent evals share the budget,
-// which only makes the bound stricter, never looser in a
-// way that risks the heap — and 32M units is far above a
-// real deobfuscation script's total churn.
+// 32M units is far above a real deobfuscation script's
+// total churn.
+//
+// Audit-28 (Sedang): the counter used to be one
+// process-wide var reset by every top-level eval, so
+// concurrent evals reset each other's budget mid-flight
+// (a hostile script could retain multiples of the cap
+// whenever another extractor evaluated JS) and the
+// non-atomic += lost charges under contention. Eval is
+// synchronous on the calling thread, so the counter is
+// thread-local: [total, depth]. Depth 0 means host code
+// outside any eval, which is not charged. A re-entrant
+// host eval on the same thread save/restores the outer
+// total; nested JS eval() shares the outer budget.
 private const val JS_MAX_CUMULATIVE_ALLOCATION: Long = 32_000_000L
 
-private var jsCumulativeAllocation: Long = 0L
+private val jsAllocationState =
+    object : ThreadLocal<LongArray>() {
+        override fun initialValue(): LongArray = longArrayOf(0L, 0L)
+    }
 
 private fun chargeJsAllocation(units: Long) {
     if (units <= 0) return
-    jsCumulativeAllocation += units
-    if (jsCumulativeAllocation > JS_MAX_CUMULATIVE_ALLOCATION) {
+    val state = jsAllocationState.get() ?: return
+    if (state[1] == 0L) return
+    state[0] += units
+    if (state[0] > JS_MAX_CUMULATIVE_ALLOCATION) {
         throw JsExecutionLimitExceeded(
             "cumulative JS allocation exceeds $JS_MAX_CUMULATIVE_ALLOCATION"
         )
@@ -2199,17 +2213,35 @@ private class JsInterpreter(
     private fun nativeFn(name: String, fn: (List<Any?>) -> Any?): Any? = NativeFn(fn, name)
 
     fun eval(code: String): Any? {
-        instructionCount = 0
-        startMark = TimeSource.Monotonic.markNow()
-        // Audit-27 #2: fresh cumulative budget per top-level
-        // eval; save/restore so a re-entrant eval does not
-        // reset (or inherit) the outer script's total.
-        val outerAllocation = jsCumulativeAllocation
-        jsCumulativeAllocation = 0
-        try {
-            return evalInternal(code)
-        } finally {
-            jsCumulativeAllocation = outerAllocation
+        // Audit-28 (Sedang): one interpreter (one
+        // JsContext) evaluated from two threads raced the
+        // instruction count, deadline and scope. Serialize
+        // evals of the same context; distinct contexts
+        // still run in parallel, each with its own
+        // thread-local allocation budget. The monitor is
+        // re-entrant, so a host callback re-entering eval
+        // on the same thread cannot deadlock itself.
+        return synchronized(this) {
+            instructionCount = 0
+            startMark = TimeSource.Monotonic.markNow()
+            // Audit-27 #2 / Audit-28: fresh cumulative
+            // budget per top-level eval; save/restore so a
+            // re-entrant eval does not reset (or inherit)
+            // the outer script's total.
+            val state = jsAllocationState.get()
+            val outerAllocation = state?.get(0) ?: 0L
+            if (state != null) {
+                state[0] = 0L
+                state[1]++
+            }
+            try {
+                evalInternal(code)
+            } finally {
+                if (state != null) {
+                    state[1]--
+                    state[0] = outerAllocation
+                }
+            }
         }
     }
 
