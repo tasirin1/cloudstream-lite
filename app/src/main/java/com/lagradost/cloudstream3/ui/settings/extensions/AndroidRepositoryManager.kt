@@ -93,7 +93,7 @@ object AndroidRepositoryManager : RepositoryManager {
                 com.lagradost.cloudstream3.plugins.RepositoryManager.readTextBounded(
                     app.get(
                         url = convertRawGitUrl(url),
-                        cacheTime = 15,
+                        cacheTime = 0, // owner: no silent stale repo config
                         cacheUnit = TimeUnit.MINUTES
                     )
                 ) ?: throw ErrorLoadingException("Repository manifest too large"),
@@ -125,7 +125,7 @@ object AndroidRepositoryManager : RepositoryManager {
                             // manifest get the same HTTPS upgrade as the
                             // repository entry URL (Audit-3 #11).
                             url = convertRawGitUrl(upgradeToHttps(url)),
-                            cacheTime = 15,
+                            cacheTime = 0, // owner: no silent stale repo config
                             cacheUnit = TimeUnit.MINUTES
                         )
                     ) ?: throw ErrorLoadingException("Plugin list too large"),

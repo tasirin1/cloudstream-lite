@@ -141,10 +141,10 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
         // Fork change: install the crash handler here instead of
         // onCreate. attachBaseContext runs before ContentProviders and
         // Application.onCreate, so even a crash during provider/startup
-        // initialization gets logged. The log is mirrored to the
-        // app-specific external folder (no storage permission needed,
-        // readable with any file manager) and to public Downloads
-        // (best effort, needs the storage permission on Android 6).
+        // initialization gets logged. The log is mirrored only
+        // to the app-specific external folder (deleted with the
+        // app); owner order: nothing written silently to shared
+        // storage (public Downloads mirror removed).
         if (base != null) {
             try {
                 val extras = mutableListOf<File>()
@@ -154,11 +154,6 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
                     }
                 } catch (_: Exception) {
                 }
-                @Suppress("DEPRECATION")
-                extras += File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                    "cloudstream_last_error.txt"
-                )
                 ExceptionHandler(
                     File(base.filesDir, "last_error"),
                     extraErrorFiles = extras

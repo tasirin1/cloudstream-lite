@@ -288,7 +288,7 @@ object RepositoryManager {
                 // the HTTPS upgrade every other repo path has.
                 app.get(
                     convertRawGitUrl(upgradeToHttps(url)),
-                    cacheTime = 15,
+                    cacheTime = 0, // owner: no silent stale repo config
                     cacheUnit = TimeUnit.MINUTES
                 )
             )
@@ -316,7 +316,7 @@ object RepositoryManager {
             val text = readTextBounded(
                 app.get(
                     convertRawGitUrl(upgradeToHttps(pluginUrls)),
-                    cacheTime = 15,
+                    cacheTime = 0, // owner: no silent stale repo config
                     cacheUnit = TimeUnit.MINUTES
                 )
             ) ?: return emptyList()

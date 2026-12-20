@@ -1145,10 +1145,13 @@ object PluginManager {
 
         Log.d(TAG, "Files in '${LOCAL_PLUGINS_PATH}' folder: ${sortedPlugins?.size}")
 
-        // Use app-specific external files directory and copy the file there.
-        // We have to do this because on Android 14+, it otherwise gives SecurityException
-        // due to dex files and setReadOnly seems to have no effect unless it it here.
-        val pluginDirectory = File(context.getExternalFilesDir(null), "plugins")
+        // Owner order: no config silently surviving uninstall.
+        // Copies used to live in getExternalFilesDir, which on
+        // some STB/SD setups outlives uninstall and resurrects
+        // old plugins on reinstall. Internal filesDir is
+        // deleted with the app and satisfies the Android 14+
+        // dex read-only requirement the same way.
+        val pluginDirectory = File(context.filesDir, "plugins_local")
         if (!pluginDirectory.exists()) {
             pluginDirectory.mkdirs() // Ensure the plugins directory exists
         }
