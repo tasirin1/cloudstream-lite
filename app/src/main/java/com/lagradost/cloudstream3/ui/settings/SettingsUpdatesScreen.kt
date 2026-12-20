@@ -13,6 +13,7 @@ import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
+import com.lagradost.cloudstream3.ui.settings.utils.releaseReplacedUriPermission
 import com.lagradost.cloudstream3.utils.BackupUtils
 import com.lagradost.cloudstream3.utils.BackupUtils.restorePrompt
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
@@ -48,11 +49,17 @@ object SettingsUpdatesScreen : SearchableSettings {
                     context.contentResolver.takePersistableUriPermission(uri, flags)
 
                     val filePath = SafeFile.fromUri(context, uri)?.filePath()
-                    println("Selected URI path: $uri - Full path: $filePath")
 
                     // store the actual URI instead of the path due to permissions.
                     // filePath should only be used for cosmetic purposes.
                     val visual = filePath ?: uri.toString()
+                    releaseReplacedUriPermission(
+                        context,
+                        settings.backup.path.get(),
+                        uri,
+                        flags,
+                        keepUris = listOf(settings.general.downloadPath.get())
+                    )
                     settings.backup.path.set(uri.toString())
                     settings.backup.visualPath.set(visual)
                 } catch (t: Throwable) {

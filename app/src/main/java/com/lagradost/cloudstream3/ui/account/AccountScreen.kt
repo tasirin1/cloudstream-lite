@@ -70,6 +70,7 @@ import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
+import com.lagradost.cloudstream3.ui.settings.utils.releaseReplacedUriPermission
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.Account
@@ -323,6 +324,12 @@ object AccountScreen {
 
                 try {
                     context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                    releaseReplacedUriPermission(
+                        context,
+                        account.customImage,
                         uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
