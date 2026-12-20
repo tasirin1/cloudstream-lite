@@ -46,7 +46,7 @@ open class GDMirrorbot : ExtractorApi() {
             val myKey = Regex("""myKey\s*=\s*"([^"]+)"""").find(pageText)?.groupValues?.get(1)
             val idType = Regex("""idType\s*=\s*"([^"]+)"""").find(pageText)?.groupValues?.get(1) ?: "imdbid"
             val baseUrl = Regex("""let\s+baseUrl\s*=\s*"([^"]+)"""").find(pageText)?.groupValues?.get(1)
-            val hostUrl = baseUrl?.let { getBaseUrl(it) }
+            val hostUrl = baseUrl?.let { runCatching { getBaseUrl(it) }.getOrNull() }
             if (finalId != null && myKey != null) {
                 val apiUrl = if (url.contains("/tv/")) {
                     val season = hoistedRegex1.find(url)?.groupValues?.get(1) ?: "1"
@@ -63,8 +63,14 @@ open class GDMirrorbot : ExtractorApi() {
             Pair(sidValue, hostUrl)
         }
 
+        // Audit-26 #9: host comes from the remote page
+        // (baseUrl / final redirect) — never POST the sid to
+        // a LAN/internal address it names, and a missing
+        // baseUrl used to POST to the literal "null/...".
+        val postUrl = host?.let { "$it/embedhelper.php" }
+            ?.takeIf { isPublicHttpUrl(it) } ?: return
         val postData = mapOf("sid" to sid)
-        val responseText = app.post("$host/embedhelper.php", data = postData).text
+        val responseText = app.post(postUrl, data = postData).text
 
         val root = tryParseJson<EmbedHelper>(responseText) ?: return
         val siteUrls = root.siteUrls ?: return
