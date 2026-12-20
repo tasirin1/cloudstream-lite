@@ -316,12 +316,14 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
         return subtitleParser
     }
 
-    // Audit-5 #16: CopyOnWriteArrayList — parse() appends on the
-    // decoder thread while the UI thread copies the list for the
-    // sync-subs dialog; a plain ArrayList could throw
-    // ConcurrentModificationException there. Cue counts are small,
-    // so the copy-on-write cost is irrelevant.
-    val currentSubtitleCues = java.util.concurrent.CopyOnWriteArrayList<SubtitleCue>()
+    // Audit-26 #33: a whole subtitle file is thousands of cues;
+    // CopyOnWriteArrayList copied the backing array on EVERY add
+    // (O(n^2) per file). A lock-guarded ArrayList appends in O(1)
+    // and readers take a snapshot under the same lock.
+    private val cuesLock = Any()
+    private val currentSubtitleCues = ArrayList<SubtitleCue>()
+
+    fun snapshotCues(): List<SubtitleCue> = synchronized(cuesLock) { ArrayList(currentSubtitleCues) }
 
 
     override fun parse(
@@ -337,12 +339,14 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
                 CuesWithTiming(cue.cues, cue.startTimeUs, cue.durationUs)
 
             // Do not apply the offset to the currentSubtitleCues as those are then used for sync subs
-            currentSubtitleCues.add(
-                SubtitleCue(
-                    newCue.startTimeUs / 1000,
-                    newCue.durationUs / 1000,
-                    newCue.cues.map { it.text.toString() })
-            )
+            synchronized(cuesLock) {
+                currentSubtitleCues.add(
+                    SubtitleCue(
+                        newCue.startTimeUs / 1000,
+                        newCue.durationUs / 1000,
+                        newCue.cues.map { it.text.toString() })
+                )
+            }
 
             // offset timing for the final
             // Audit-7 #39: floor at zero — a positive offset
@@ -511,7 +515,7 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
     }
 
     override fun reset() {
-        currentSubtitleCues.clear()
+        synchronized(cuesLock) { currentSubtitleCues.clear() }
         // Audit-6 #18: detectedEncodingName is deliberately NOT
         // cleared here. reset() is a flush within the same file
         // (e.g. after a seek), and the parser (realDecoder) is
@@ -548,7 +552,7 @@ class CustomSubtitleDecoderFactory : SubtitleDecoderFactory {
     private var latestDecoder: WeakReference<CustomDecoder>? = null
 
     fun getSubtitleCues(): List<SubtitleCue>? {
-        return latestDecoder?.get()?.currentSubtitleCues
+        return latestDecoder?.get()?.snapshotCues()
     }
 
     /**
