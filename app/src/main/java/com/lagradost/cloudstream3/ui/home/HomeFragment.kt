@@ -702,6 +702,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     private var homeRowsFull: List<HomeViewModel.ExpandableHomepageList> = emptyList()
     private var homeRowsRevealed = HOME_INITIAL_ROWS_TV
     private var homeRowsRevealPending = false
+    // Audit-26 #81: signature of the last submitted rows;
+    // identical re-emissions (expand of another row, resume
+    // reload) used to re-submit and rebind every row.
+    private var lastHomeRowsSignature: Int? = null
 
     /** Perf2 #3: store the full home rows, submit only the revealed wave on TV. */
     private fun submitHomeRows(
@@ -712,6 +716,15 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         // applies, so a wave never shows an empty row while a
         // non-empty row is still hidden below it.
         val sorted = rows.sortedBy { it.list.list.isEmpty() }
+        val signature = sorted.fold(1) { acc, row ->
+            var h = acc * 31 + row.list.name.hashCode()
+            for (item in row.list.list) h = h * 31 + item.url.hashCode()
+            h
+        }
+        if (signature == lastHomeRowsSignature && homeRowsFull.isNotEmpty()) {
+            return
+        }
+        lastHomeRowsSignature = signature
         val isNewHome = homeRowsFull.isEmpty()
         homeRowsFull = sorted
         homeRowsRevealed = when {
@@ -1078,6 +1091,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         homeRowsFull = emptyList()
                         homeRowsRevealed = HOME_INITIAL_ROWS_TV
                         homeRowsRevealPending = false
+                        lastHomeRowsSignature = null
                         (homeMasterRecycler.adapter as? ParentItemAdapter)?.apply {
                             submitList(null)
                             clearState()
@@ -1094,6 +1108,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         homeRowsFull = emptyList()
                         homeRowsRevealed = HOME_INITIAL_ROWS_TV
                         homeRowsRevealPending = false
+                        lastHomeRowsSignature = null
                         (homeMasterRecycler.adapter as? ParentItemAdapter)?.apply {
                             submitList(null)
                             clearState()

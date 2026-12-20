@@ -396,7 +396,7 @@ class HomeViewModel : ViewModel() {
         addJob = ioSafe {
             updatePreviewResponses(previewResponses, previewResponsesAdded, currentShuffledList, 1)
             if (loadIndex == homeLoadIndex) {
-                _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
+                _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses.toList()))
             }
         }
     }
@@ -506,7 +506,7 @@ class HomeViewModel : ViewModel() {
                                 )
                             )
                         } else {
-                            _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses))
+                            _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses.toList()))
                         }
                     }
                 } catch (e: Exception) {
