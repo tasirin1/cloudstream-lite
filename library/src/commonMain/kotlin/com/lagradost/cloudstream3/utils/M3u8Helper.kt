@@ -907,6 +907,16 @@ object M3u8Helper2 {
                             ) throw IllegalStateException(
                                 "Encryption key URL leaves the public internet"
                             )
+                            // Audit-26 #45: each distinct key URL
+                            // is a fetch; a playlist naming 100k
+                            // of them hung hslLazy fetching keys
+                            // sequentially. Cap distinct fetches
+                            // (rotation reuses the cache).
+                            if (resolvedKeyUrl !in keyCache &&
+                                keyCache.size >= 256
+                            ) throw IllegalStateException(
+                                "Too many distinct HLS encryption keys"
+                            )
                             val key = keyCache.getOrPut(resolvedKeyUrl) {
                                 val keyResponse = getGuarded(
                                     resolvedKeyUrl,

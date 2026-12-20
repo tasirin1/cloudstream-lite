@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 // 1. Put a download on the queue
 // 2. The queue manager starts a foreground service to handle the queue
@@ -37,6 +39,17 @@ object DownloadQueueManager {
     // recreated; the persistence collector must only ever start once.
     private val queuePersistenceStarted =
         java.util.concurrent.atomic.AtomicBoolean(false)
+
+    // Audit-26 #6: init() is called from MainActivity AND from
+    // DownloadQueueService (onCreate + the onStartCommand
+    // revive path), and each call launched its own merge. Two
+    // merges racing read the same pre-resume ids, both removed
+    // the resume keys, and both started the service — the
+    // distinctBy hid the duplicate queue entries but not the
+    // key-removal race against a download starting in between.
+    // Serialize the merges; a queued second init simply finds
+    // nothing left to merge.
+    private val initMutex = Mutex()
 
     /** Flow of all active queued download, no active downloads.
      * This flow may see many changes, do not place expensive observers.
@@ -64,6 +77,7 @@ object DownloadQueueManager {
         }
 
         ioSafe startQueue@{
+            initMutex.withLock {
             // Do not automatically start the queue if safe mode is activated.
             if (PluginManager.isSafeMode()) {
                 // Prevent misleading UI
@@ -121,6 +135,7 @@ object DownloadQueueManager {
 
             if (newQueue.any()) {
                 startQueueService(context)
+            }
             }
         }
     }
