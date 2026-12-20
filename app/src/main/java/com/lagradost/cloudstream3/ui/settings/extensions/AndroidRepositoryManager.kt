@@ -35,6 +35,7 @@ import com.lagradost.cloudstream4.viewmodels.RepositoryManager
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
@@ -285,45 +286,102 @@ object AndroidRepositoryManager : RepositoryManager {
      * adopt the fresh size/digest/url for this internalName.
      * Any failure falls back to the source as given.
      */
+    // Audit-27: update-all downloads many plugins from one
+    // repository in parallel; each refreshSource re-fetched
+    // the manifest + every plugin list uncached. Cache the
+    // fresh lists per repository for a minute, fetched once
+    // under a mutex.
+    private val refreshCacheMutex = kotlinx.coroutines.sync.Mutex()
+    private val refreshCache =
+        mutableMapOf<String, Pair<Long, List<SitePlugin>>>()
+
+    private suspend fun freshPluginList(
+        repoUrl: String
+    ): List<SitePlugin>? {
+        val now = System.currentTimeMillis()
+        synchronized(refreshCache) {
+            refreshCache[repoUrl]?.let { (at, plugins) ->
+                if (now - at < 60_000) return plugins
+            }
+        }
+        return refreshCacheMutex.withLock {
+            // Re-check: a parallel download may have fetched.
+            synchronized(refreshCache) {
+                refreshCache[repoUrl]?.let { (at, plugins) ->
+                    if (System.currentTimeMillis() - at < 60_000) {
+                        return@withLock plugins
+                    }
+                }
+            }
+            val repo = com.lagradost.cloudstream3.utils.AppUtils.parseJson(
+                com.lagradost.cloudstream3.plugins.RepositoryManager
+                    .readTextBounded(
+                        app.get(url = convertRawGitUrl(repoUrl), cacheTime = 0)
+                    ) ?: return@withLock null,
+                com.lagradost.cloudstream3.plugins.Repository::class
+            )
+            val all = mutableListOf<SitePlugin>()
+            for (listUrl in repo.pluginLists.take(10)) {
+                val plugins = com.lagradost.cloudstream3.utils.AppUtils
+                    .parseJson(
+                        com.lagradost.cloudstream3.plugins.RepositoryManager
+                            .readTextBounded(
+                                app.get(
+                                    url = convertRawGitUrl(
+                                        upgradeToHttps(listUrl)
+                                    ),
+                                    cacheTime = 0
+                                )
+                            ) ?: continue,
+                        Array<SitePlugin>::class
+                    )
+                all += plugins
+            }
+            synchronized(refreshCache) {
+                refreshCache[repoUrl] =
+                    System.currentTimeMillis() to all
+            }
+            all
+        }
+    }
+
     private suspend fun refreshSource(
         source: PluginDownloadSource
-    ): PluginDownloadSource = runCatching {
-        val repoUrl = parseRepoUrl(source.repositoryUrl)
-            ?.takeIf { it.isNotBlank() } ?: return source
-        val repo = com.lagradost.cloudstream3.utils.AppUtils.parseJson(
-            com.lagradost.cloudstream3.plugins.RepositoryManager
-                .readTextBounded(
-                    app.get(url = convertRawGitUrl(repoUrl), cacheTime = 0)
-                ) ?: return source,
-            com.lagradost.cloudstream3.plugins.Repository::class
-        )
-        for (listUrl in repo.pluginLists.take(10)) {
-            val plugins = com.lagradost.cloudstream3.utils.AppUtils
-                .parseJson(
-                    com.lagradost.cloudstream3.plugins.RepositoryManager
-                        .readTextBounded(
-                            app.get(
-                                url = convertRawGitUrl(
-                                    upgradeToHttps(listUrl)
-                                ),
-                                cacheTime = 0
-                            )
-                        ) ?: continue,
-                    Array<SitePlugin>::class
-                )
-            val fresh = plugins.firstOrNull {
-                it.internalName == source.internalName &&
-                    it.url.isNotBlank()
-            } ?: continue
-            return source.copy(
+    ): PluginDownloadSource {
+        return try {
+            val repoUrl = parseRepoUrl(source.repositoryUrl)
+                ?.takeIf { it.isNotBlank() } ?: return source
+            val candidates = freshPluginList(repoUrl)
+                ?.filter {
+                    it.internalName == source.internalName &&
+                        it.url.isNotBlank()
+                }
+                ?.takeIf { it.isNotEmpty() } ?: return source
+            // Audit-27: pick the right entry when several
+            // lists carry the same internalName — the one
+            // whose URL matches what the user tapped, else
+            // the highest version. firstOrNull took whatever
+            // list came first, possibly an older twin.
+            val fresh = candidates.firstOrNull {
+                upgradeToHttps(it.url) == upgradeToHttps(source.pluginUrl)
+            } ?: candidates.maxWithOrNull(
+                compareBy({ it.version }, { it.fileSize ?: 0L })
+            ) ?: return source
+            source.copy(
                 size = fresh.fileSize,
                 pluginUrl = upgradeToHttps(fresh.url),
+                // Audit-27: no stale-digest fallback. If the
+                // fresh entry has no (parseable) hash, keeping
+                // the old digest against the new file just
+                // guaranteed a mismatch failure.
                 digest = fresh.fileHash?.let { DigestPair.parse(it) }
-                    ?: source.digest
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            source
         }
-        source
-    }.getOrDefault(source)
+    }
 
     private suspend fun downloadPluginLocked(
         givenSource: PluginDownloadSource,
