@@ -156,7 +156,7 @@ object JwPlayerHelper {
                     // remaining source for a dead load.
                     throw e
                 } catch (e: Exception) {
-                    Log.d("JW_PLAYER_HELPER", "Error generating M3U8 links: ${e.message}")
+                    Log.d("JW_PLAYER_HELPER", "Error generating M3U8 links: ${e::class.simpleName}")
                     emptyList()
                 }
             } else {

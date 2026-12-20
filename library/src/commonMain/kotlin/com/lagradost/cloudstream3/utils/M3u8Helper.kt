@@ -551,7 +551,8 @@ object M3u8Helper2 {
             ) {
                 list += m3u8
             } else {
-                Log.i(TAG, "M3u8 Playlist is not a \"Master Playlist\" nor a \"Media Playlist\". Removing this link as it is invalid and will not open in player: ${m3u8.streamUrl}")
+                // Audit-27 (Rendah): stream URL may carry a token.
+                Log.i(TAG, "M3u8 Playlist is not a \"Master Playlist\" nor a \"Media Playlist\". Removing this link as it is invalid and will not open in player.")
             }
         }
 
