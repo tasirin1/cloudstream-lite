@@ -1099,17 +1099,25 @@ suspend fun loadExtractor(
                 }
             }
         }
-        val headerTarget = if (link is ExtractorLinkPlayList) {
-            link.playlist.firstOrNull()?.url
+        // Audit-28 (Sedang): playlist headers were vetted
+        // against the FIRST item only — credential headers
+        // minted for the embed host rode to every later
+        // item on another host. Fold the strip over every
+        // item URL (and the link URL itself), so a header
+        // survives only if it is safe for all of them.
+        val headerTargets = if (link is ExtractorLinkPlayList) {
+            link.playlist.map { it.url }
         } else {
-            link.url
+            listOf(link.url)
         }
-        if (!headerTarget.isNullOrBlank() &&
-            !headerTarget.startsWith("magnet:", ignoreCase = true)
-        ) {
-            link.headers = headersForTarget(
-                link.headers, currentUrl, headerTarget
-            )
+        for (headerTarget in headerTargets) {
+            if (headerTarget.isNotBlank() &&
+                !headerTarget.startsWith("magnet:", ignoreCase = true)
+            ) {
+                link.headers = headersForTarget(
+                    link.headers, currentUrl, headerTarget
+                )
+            }
         }
         callback(link)
     }
