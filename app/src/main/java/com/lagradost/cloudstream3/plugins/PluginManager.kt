@@ -196,6 +196,48 @@ object PluginManager {
     private val inFlightStagingFiles =
         java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    // Audit-27: in-flight plugin download jobs by file path.
+    // Removing a repository used to delete its folder/records
+    // while a download for it kept running; the download then
+    // finished, recreated the file and re-registered the
+    // plugin — a ghost of a deleted repository. removeRepository
+    // cancels and joins these first.
+    private val inFlightDownloads =
+        java.util.concurrent.ConcurrentHashMap<String, MutableSet<kotlinx.coroutines.Job>>()
+
+    suspend fun <T> trackPluginDownload(
+        filePath: String,
+        block: suspend () -> T
+    ): T {
+        val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+            ?: return block()
+        val jobs = inFlightDownloads.getOrPut(filePath) {
+            java.util.Collections.synchronizedSet(mutableSetOf())
+        }
+        jobs.add(job)
+        try {
+            return block()
+        } finally {
+            jobs.remove(job)
+            if (jobs.isEmpty()) inFlightDownloads.remove(filePath, jobs)
+        }
+    }
+
+    suspend fun cancelDownloadsUnder(folderPath: String) {
+        val prefix = folderPath + File.separator
+        val jobs = inFlightDownloads.entries
+            .filter { it.key.startsWith(prefix) }
+            .flatMap { synchronized(it.value) { it.value.toList() } }
+        if (jobs.isEmpty()) return
+        Log.i(TAG, "Cancelling ${jobs.size} download(s) under $folderPath")
+        jobs.forEach { it.cancel() }
+        // Bounded join: a wedged transfer must not hang repo
+        // removal forever; the delete below still runs.
+        kotlinx.coroutines.withTimeoutOrNull(15_000) {
+            jobs.forEach { it.join() }
+        }
+    }
+
     const val TAG = "PluginManager"
 
     private var hasCreatedNotChanel = false
@@ -1625,8 +1667,10 @@ object PluginManager {
         file: File,
         loadPlugin: Boolean,
     ): Boolean = try {
-        withPluginFileLock(file.absolutePath) {
-            downloadPluginLocked(activity, pluginUrl, pluginHash, internalName, file, loadPlugin)
+        trackPluginDownload(file.absolutePath) {
+            withPluginFileLock(file.absolutePath) {
+                downloadPluginLocked(activity, pluginUrl, pluginHash, internalName, file, loadPlugin)
+            }
         }
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e

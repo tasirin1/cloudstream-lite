@@ -536,6 +536,13 @@ object RepositoryManager {
             getPluginSanitizedFileName(repository.url)
         )
 
+        // Audit-27: cancel downloads still running for this
+        // repository and wait for them to unwind (their
+        // rollback may reload) BEFORE unloading/deleting, or
+        // a finishing download resurrects the removed repo's
+        // plugin after the delete.
+        PluginManager.cancelDownloadsUnder(file.absolutePath)
+
         // Unload all plugins, not using deletePlugin since we
         // delete all data and files in deleteRepositoryData
         safe {

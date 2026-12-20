@@ -267,8 +267,10 @@ object AndroidRepositoryManager : RepositoryManager {
             internalName = source.internalName,
             repositoryUrl = source.repositoryUrl
         )
-        return PluginManager.withPluginFileLock(lockFile.absolutePath) {
-            downloadPluginLocked(source, downloadProgress)
+        return PluginManager.trackPluginDownload(lockFile.absolutePath) {
+            PluginManager.withPluginFileLock(lockFile.absolutePath) {
+                downloadPluginLocked(source, downloadProgress)
+            }
         }
     }
 
