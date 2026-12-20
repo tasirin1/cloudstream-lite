@@ -195,7 +195,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         // process, so reloads can remove deleted ones and
         // never stack duplicates.
         val customSiteCloneKeys = mutableSetOf<String>()
-        const val ANIMATED_OUTLINE: Boolean = false
         var lastError: String? = null
 
         /** Update lastError variable based on error file, to check if app crashed.
@@ -454,7 +453,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 val dy = screenHeight / 2
                 val r2 = Rect(x - dx, y - dy, x + dx, y + dy)
                 view.requestRectangleOnScreen(r2, false)
-                // TvFocus.current =TvFocus.current.copy(y=y.toFloat())
             } catch (_: Throwable) {
             }
         }
@@ -522,7 +520,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             R.id.navigation_download_child,
             R.id.navigation_download_queue,
             R.id.navigation_subtitles,
-            R.id.navigation_chrome_subtitles,
             R.id.navigation_settings_player,
             R.id.navigation_settings_updates,
             R.id.navigation_settings_ui,
@@ -597,7 +594,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 in listOf(
                     R.id.navigation_settings,
                     R.id.navigation_subtitles,
-                    R.id.navigation_chrome_subtitles,
                     R.id.navigation_settings_player,
                     R.id.navigation_settings_updates,
                     R.id.navigation_settings_ui,
@@ -934,280 +930,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     var binding: ActivityMainBinding? = null
 
-    object TvFocus {
-        data class FocusTarget(
-            val width: Int,
-            val height: Int,
-            val x: Float,
-            val y: Float,
-        ) {
-            companion object {
-                fun lerp(a: FocusTarget, b: FocusTarget, lerp: Float): FocusTarget {
-                    val ilerp = 1 - lerp
-                    return FocusTarget(
-                        width = (a.width * ilerp + b.width * lerp).toInt(),
-                        height = (a.height * ilerp + b.height * lerp).toInt(),
-                        x = a.x * ilerp + b.x * lerp,
-                        y = a.y * ilerp + b.y * lerp
-                    )
-                }
-            }
-        }
-
-        var last: FocusTarget = FocusTarget(0, 0, 0.0f, 0.0f)
-        var current: FocusTarget = FocusTarget(0, 0, 0.0f, 0.0f)
-
-        var focusOutline: WeakReference<View> = WeakReference(null)
-        var lastFocus: WeakReference<View> = WeakReference(null)
-        private val layoutListener: View.OnLayoutChangeListener =
-            View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                // shitty fix for layouts
-                lastFocus.get()?.apply {
-                    updateFocusView(
-                        this, same = true
-                    )
-                    postDelayed({
-                        updateFocusView(
-                            lastFocus.get(), same = false
-                        )
-                    }, 300)
-                }
-            }
-        private val attachListener: View.OnAttachStateChangeListener =
-            object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) {
-                    updateFocusView(v)
-                }
-
-                override fun onViewDetachedFromWindow(v: View) {
-                    // removes the focus view but not the listener as updateFocusView(null) will remove the listener
-                    focusOutline.get()?.isVisible = false
-                }
-            }
-        /*private val scrollListener = object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                super.onScrolled(recyclerView, dx, dy)
-                current = current.copy(x = current.x + dx, y = current.y + dy)
-                setTargetPosition(current)
-            }
-        }*/
-
-        private fun setTargetPosition(target: FocusTarget) {
-            focusOutline.get()?.apply {
-                layoutParams = layoutParams?.apply {
-                    width = target.width
-                    height = target.height
-                }
-
-                translationX = target.x
-                translationY = target.y
-                bringToFront()
-            }
-        }
-
-        private var animator: ValueAnimator? = null
-
-        /** if this is enabled it will keep the focus unmoving
-         *  during listview move */
-        private const val NO_MOVE_LIST: Boolean = false
-
-        /** If this is enabled then it will try to move the
-         * listview focus to the left instead of center */
-        private const val LEFTMOST_MOVE_LIST: Boolean = true
-
-        private val reflectedScroll by lazy {
-            try {
-                RecyclerView::class.java.declaredMethods.firstOrNull {
-                    it.name == "scrollStep"
-                }?.also { it.isAccessible = true }
-            } catch (t: Throwable) {
-                null
-            }
-        }
-
-        @MainThread
-        fun updateFocusView(newFocus: View?, same: Boolean = false) {
-            val focusOutline = focusOutline.get() ?: return
-            val lastView = lastFocus.get()
-            val exactlyTheSame = lastView == newFocus && newFocus != null
-            if (!exactlyTheSame) {
-                lastView?.removeOnLayoutChangeListener(layoutListener)
-                lastView?.removeOnAttachStateChangeListener(attachListener)
-                (lastView?.parent as? RecyclerView)?.apply {
-                    removeOnLayoutChangeListener(layoutListener)
-                    //removeOnScrollListener(scrollListener)
-                }
-            }
-
-            val wasGone = focusOutline.isGone
-
-            val visible =
-                newFocus != null && newFocus.measuredHeight > 0 && newFocus.measuredWidth > 0 && newFocus.isShown && newFocus.tag != "tv_no_focus_tag"
-            focusOutline.isVisible = visible
-
-            if (newFocus != null) {
-                lastFocus = WeakReference(newFocus)
-                val parent = newFocus.parent
-                var targetDx = 0
-                if (parent is RecyclerView) {
-                    val layoutManager = parent.layoutManager
-                    if (layoutManager is LinearListLayout && layoutManager.orientation == LinearLayoutManager.HORIZONTAL) {
-                        val dx =
-                            LinearSnapHelper().calculateDistanceToFinalSnap(layoutManager, newFocus)
-                                ?.get(0)
-
-                        if (dx != null) {
-                            val rdx = if (LEFTMOST_MOVE_LIST) {
-                                // this makes the item the leftmost in ltr, instead of center
-                                val diff =
-                                    ((layoutManager.width - layoutManager.paddingStart - newFocus.measuredWidth) / 2) - newFocus.marginStart
-                                dx + if (parent.isRtl()) {
-                                    -diff
-                                } else {
-                                    diff
-                                }
-                            } else {
-                                if (dx > 0) dx else 0
-                            }
-
-                            if (!NO_MOVE_LIST) {
-                                parent.smoothScrollBy(rdx, 0)
-                            } else {
-                                val smoothScroll = reflectedScroll
-                                if (smoothScroll == null) {
-                                    parent.smoothScrollBy(rdx, 0)
-                                } else {
-                                    try {
-                                        // this is very fucked but because it is a protected method to
-                                        // be able to compute the scroll I use reflection, scroll, then
-                                        // scroll back, then smooth scroll and set the no move
-                                        val out = IntArray(2)
-                                        smoothScroll.invoke(parent, rdx, 0, out)
-                                        val scrolledX = out[0]
-                                        if (abs(scrolledX) <= 0) { // newFocus.measuredWidth*2
-                                            smoothScroll.invoke(parent, -rdx, 0, out)
-                                            parent.smoothScrollBy(scrolledX, 0)
-                                            if (NO_MOVE_LIST) targetDx = scrolledX
-                                        }
-                                    } catch (t: Throwable) {
-                                        parent.smoothScrollBy(rdx, 0)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val out = IntArray(2)
-                newFocus.getLocationInWindow(out)
-                val (screenX, screenY) = out
-                var (x, y) = screenX.toFloat() to screenY.toFloat()
-                val (currentX, currentY) = focusOutline.translationX to focusOutline.translationY
-
-                if (!newFocus.isLtr()) {
-                    x = x - focusOutline.rootView.width + newFocus.measuredWidth
-                }
-                x -= targetDx
-
-                // out of bounds = 0,0
-                if (screenX == 0 && screenY == 0) {
-                    focusOutline.isVisible = false
-                }
-                if (!exactlyTheSame) {
-                    (newFocus.parent as? RecyclerView)?.apply {
-                        addOnLayoutChangeListener(layoutListener)
-                        //addOnScrollListener(scrollListener)
-                    }
-                    newFocus.addOnLayoutChangeListener(layoutListener)
-                    newFocus.addOnAttachStateChangeListener(attachListener)
-                }
-                val start = FocusTarget(
-                    x = currentX,
-                    y = currentY,
-                    width = focusOutline.measuredWidth,
-                    height = focusOutline.measuredHeight
-                )
-                val end = FocusTarget(
-                    x = x,
-                    y = y,
-                    width = newFocus.measuredWidth,
-                    height = newFocus.measuredHeight
-                )
-
-                // if they are the same within then snap, aka scrolling
-                val deltaMinX = min(end.width / 2, 60.toPx)
-                val deltaMinY = min(end.height / 2, 60.toPx)
-                if (start.width == end.width && start.height == end.height && (start.x - end.x).absoluteValue < deltaMinX && (start.y - end.y).absoluteValue < deltaMinY) {
-                    animator?.cancel()
-                    last = start
-                    current = end
-                    setTargetPosition(end)
-                    return
-                }
-
-                // if running then "reuse"
-                if (animator?.isRunning == true) {
-                    current = end
-                    return
-                } else {
-                    animator?.cancel()
-                }
-
-
-                last = start
-                current = end
-
-                // if previously gone, then tp
-                if (wasGone) {
-                    setTargetPosition(current)
-                    return
-                }
-
-                // animate between a and b
-                animator = ValueAnimator.ofFloat(0.0f, 1.0f).apply {
-                    startDelay = 0
-                    duration = 200
-                    addUpdateListener { animation ->
-                        val animatedValue = animation.animatedValue as Float
-                        val target = FocusTarget.lerp(last, current, minOf(animatedValue, 1.0f))
-                        setTargetPosition(target)
-                    }
-                    start()
-                }
-
-                // post check
-                if (!same) {
-                    newFocus.postDelayed({
-                        updateFocusView(lastFocus.get(), same = true)
-                    }, 200)
-                }
-
-                /*
-
-                the following is working, but somewhat bad code code
-
-                if (!wasGone) {
-                    (focusOutline.parent as? ViewGroup)?.let {
-                        TransitionManager.endTransitions(it)
-                        TransitionManager.beginDelayedTransition(
-                            it,
-                            TransitionSet().addTransition(ChangeBounds())
-                                .addTransition(ChangeTransform())
-                                .setDuration(100)
-                        )
-                    }
-                }
-
-                focusOutline.layoutParams = focusOutline.layoutParams?.apply {
-                    width = newFocus.measuredWidth
-                    height = newFocus.measuredHeight
-                }
-                focusOutline.translationX = x.toFloat()
-                focusOutline.translationY = y.toFloat()*/
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         app.initClient(this, ignoreSSL = false)
         @OptIn(UnsafeSSL::class)
@@ -1258,18 +980,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             if (isLayout(TV or EMULATOR)) {
                 val newLocalBinding = ActivityMainTvBinding.inflate(layoutInflater, null, false)
                 setContentView(newLocalBinding.root)
-
-                if (isLayout(TV) && ANIMATED_OUTLINE) {
-                    TvFocus.focusOutline = WeakReference(newLocalBinding.focusOutline)
-                    newLocalBinding.root.viewTreeObserver.addOnScrollChangedListener {
-                        TvFocus.updateFocusView(TvFocus.lastFocus.get(), same = true)
-                    }
-                    newLocalBinding.root.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
-                        TvFocus.updateFocusView(newFocus)
-                    }
-                } else {
-                    newLocalBinding.focusOutline.isVisible = false
-                }
 
                 if (isLayout(TV)) {
                     // Put here any button you don't want focusing it to center the view
