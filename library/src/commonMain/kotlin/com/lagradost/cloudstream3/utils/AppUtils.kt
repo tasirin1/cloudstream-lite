@@ -41,18 +41,56 @@ object AppUtils {
         }
     }
 
+    // Audit-27 (Sedang): deeply nested JSON ([[[...]]])
+    // recursed kotlinx/Jackson into StackOverflowError,
+    // which tryParseJson (catching only Exception) let
+    // crash the caller. Bound nesting up front with a
+    // string-aware scan, and convert any residual
+    // overflow into a parse failure.
+    private fun checkJsonDepth(value: String) {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (c in value) {
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    c == '\\' -> escaped = true
+                    c == '"' -> inString = false
+                }
+            } else when (c) {
+                '"' -> inString = true
+                '[', '{' -> {
+                    if (++depth > 512) {
+                        throw SerializationException(
+                            "JSON nesting exceeds 512"
+                        )
+                    }
+                }
+                ']', '}' -> depth--
+            }
+        }
+    }
+
     @InternalAPI
     fun <T : Any> parseJson(value: String, kClass: KClass<T>): T {
+        checkJsonDepth(value)
         val serializer = kClass.serializerOrNull() ?: json.serializersModule.getContextual(kClass)
         if (serializer != null) {
             try {
                 return json.decodeFromString(serializer, value)
             } catch (e: SerializationException) {
                 logError(e)
+            } catch (e: StackOverflowError) {
+                throw SerializationException("JSON nesting too deep", e)
             }
         }
 
-        return mapper.readValue(value, kClass.java)
+        return try {
+            mapper.readValue(value, kClass.java)
+        } catch (e: StackOverflowError) {
+            throw SerializationException("JSON nesting too deep", e)
+        }
     }
 
     // This is inlined code and can easily cause breakage in extensions!
@@ -70,12 +108,21 @@ object AppUtils {
                 return json.decodeFromString(serializer, value)
             } catch (e: SerializationException) {
                 logError(e)
+            } catch (e: StackOverflowError) {
+                // Audit-27 (Sedang): nested-JSON overflow is
+                // a parse failure, not a crash. (Inline-safe:
+                // no new library calls from inlined code.)
+                throw SerializationException("JSON nesting too deep", e)
             } catch (e: Error) { throw e } catch (_: Throwable) {
                 // Pass, the above code will trigger a NoSuchMethodError on stable due to our previously undefined json variable
             }
         }
 
-        return mapper.readValue(value)
+        return try {
+            mapper.readValue(value)
+        } catch (e: StackOverflowError) {
+            throw SerializationException("JSON nesting too deep", e)
+        }
     }
 
     @Deprecated(
@@ -93,6 +140,9 @@ object AppUtils {
         return try {
             parseJson(value ?: return null)
         } catch (_: Exception) {
+            null
+        } catch (_: StackOverflowError) {
+            // Audit-27 (Sedang): see parseJson.
             null
         }
     }
