@@ -474,6 +474,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         // Only stop loading after 300ms to hide the fade effect the viewpager produces when updating
                         // Without this there would be a flashing effect:
                         // loading -> show old viewpager -> black screen -> show new viewpager
+                        handler.removeCallbacks(stopLoading)
                         handler.postDelayed(stopLoading, 300)
 
                         savedInstanceState?.getInt(VIEWPAGER_ITEM_KEY)?.let { currentPos ->
@@ -552,11 +553,23 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 }
 
                 is Resource.Loading -> {
+                    // Audit-28: a stop scheduled by the previous
+                    // Success must not hide this load, and
+                    // repeated Loading emissions must not stack
+                    // starts.
+                    handler.removeCallbacks(stopLoading)
+                    handler.removeCallbacks(startLoading)
                     // Only start loading after 200ms to prevent loading cached lists
                     handler.postDelayed(startLoading, 200)
                 }
 
                 is Resource.Failure -> {
+                    // Audit-28: a fast failure (<200ms) ran
+                    // stopLoading while startLoading was still
+                    // queued — the start then showed the overlay
+                    // with nothing left to hide it.
+                    handler.removeCallbacks(startLoading)
+                    handler.removeCallbacks(stopLoading)
                     stopLoading.run()
                     // No user indication it failed :(
                     // TODO
