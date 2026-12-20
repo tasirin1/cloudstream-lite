@@ -104,11 +104,17 @@ class PlayerSubtitleHelper {
             // to SUBRIP, and .ass/.ssa files were declared SUBRIP
             // too, so the wrong parser silently garbled them.
             val path = substringBefore('?').substringBefore('#')
+            // Audit-28 #11: match a real ".ext" suffix — a name
+            // merely ending in the letters (".../ass", "filevtt")
+            // used to pick that parser; .dfxp (TTML) and .sup
+            // (PGS) fell through to SubRip and garbled.
             return when {
-                path.endsWith("vtt", true) -> MimeTypes.TEXT_VTT
-                path.endsWith("srt", true) -> MimeTypes.APPLICATION_SUBRIP
-                path.endsWith("xml", true) || path.endsWith("ttml", true) -> MimeTypes.APPLICATION_TTML
-                path.endsWith("ass", true) || path.endsWith("ssa", true) -> MimeTypes.TEXT_SSA
+                path.endsWith(".vtt", true) -> MimeTypes.TEXT_VTT
+                path.endsWith(".srt", true) -> MimeTypes.APPLICATION_SUBRIP
+                path.endsWith(".xml", true) || path.endsWith(".ttml", true) ||
+                    path.endsWith(".dfxp", true) -> MimeTypes.APPLICATION_TTML
+                path.endsWith(".ass", true) || path.endsWith(".ssa", true) -> MimeTypes.TEXT_SSA
+                path.endsWith(".sup", true) -> MimeTypes.APPLICATION_PGS
                 else -> MimeTypes.APPLICATION_SUBRIP
             }
         }
