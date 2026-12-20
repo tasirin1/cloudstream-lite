@@ -234,9 +234,10 @@ class SearchViewModel : ViewModel() {
                 } ?: debugWarning {
                     "Expanded an item not in search load named $name, current list is ${expandableSearches.keys}"
                 }
-            } else {
-                current.hasNext = false
             }
+            // Audit-28: on failure keep hasNext/page so
+            // load-more can retry instead of dying for the
+            // session after one transient error.
 
             _searchResponse.postValue(Resource.Success(bundleSearch(expandableSearchesSnapshot())))
             _currentSearch.postValue(expandableSearchesSnapshot())

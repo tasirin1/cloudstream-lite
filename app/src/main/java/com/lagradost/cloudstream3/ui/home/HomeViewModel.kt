@@ -308,17 +308,33 @@ class HomeViewModel : ViewModel() {
                     "Expand called when not needed"
                 }
 
+                // Audit-28: exact section name only. A name
+                // not in mainPage (synthetic/renamed section)
+                // used to pass index -1 to the provider; a
+                // response list with a different name used to
+                // advance THAT section's page counter with
+                // this section's page.
+                val sectionIndex = mainPage.indexOfFirst { it.name == name }
+                if (sectionIndex < 0) {
+                    current.hasNext = false
+                    if (loadIndex == homeLoadIndex) {
+                        _page.postValue(Resource.Success(expandableSnapshot()))
+                    }
+                    return expandable[name]
+                }
                 val nextPage = current.currentPage + 1
-                val next = getMainPage(nextPage, mainPage.indexOfFirst { it.name == name })
+                val next = getMainPage(nextPage, sectionIndex)
                 // Audit-8 #7: home was reloaded while this page
                 // was loading — drop the stale page entirely.
                 if (loadIndex != homeLoadIndex) return null
                 if (next is Resource.Success) {
                     next.value.filterNotNull().forEach { main ->
-                        main.items.forEach { newList ->
-                            val key = newList.name
-                            expandable[key]?.apply {
-                                hasNext = main.hasNext
+                        main.items.filter { it.name == name }.forEach { newList ->
+                            expandable[name]?.apply {
+                                // An empty page claiming hasNext
+                                // would fetch pages forever.
+                                hasNext = main.hasNext &&
+                                    newList.list.isNotEmpty()
                                 currentPage = nextPage
 
                                 debugWarning({ newList.list.any { outer -> this.list.list.any { it.url == outer.url } } }) {
@@ -332,14 +348,15 @@ class HomeViewModel : ViewModel() {
                                 // nothing and overlapping pages
                                 // accumulated duplicate posters.
                                 this.list.list = this.list.list.distinctBy { it.url }
-                            } ?: debugWarning {
-                                "Expanded an item not in main load named $key, current list is ${expandable.keys}"
                             }
                         }
                     }
-                } else {
-                    current.hasNext = false
                 }
+                // Audit-28: on failure keep hasNext and the
+                // page counter untouched so load-more can
+                // retry; it used to set hasNext = false,
+                // killing the section for the session after
+                // one transient error.
             }
             if (loadIndex == homeLoadIndex) {
                 _page.postValue(Resource.Success(expandableSnapshot()))

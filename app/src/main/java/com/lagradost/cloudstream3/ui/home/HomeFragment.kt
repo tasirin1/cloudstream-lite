@@ -217,10 +217,19 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     if (!recyclerView.isRecyclerScrollable() && currentHasNext && expandCount != count) {
                         expandCount = count
                         ioSafe {
-                            expandCallback?.invoke(name)?.let { newExpand ->
+                            val newExpand = expandCallback?.invoke(name)
+                            if (newExpand == null ||
+                                newExpand.list.list.size == count
+                            ) {
+                                // Audit-28: failed/no-op expand
+                                // must not block the next scroll
+                                // from retrying load-more.
+                                expandCount = 0
+                            }
+                            newExpand?.let {
                                 (recyclerView.adapter as? SearchAdapter?)?.apply {
-                                    hasNext = newExpand.hasNext
-                                    submitList(newExpand.list.list)
+                                    hasNext = it.hasNext
+                                    submitList(it.list.list)
                                 }
                             }
                         }
