@@ -185,7 +185,7 @@ object DownloadObjects {
          * must never be read as completion. Only the explicit
          * marker, or a full byte count against an exact total,
          * means done. */
-        @JsonIgnore
+        @get:JsonIgnore
         val isDownloadComplete: Boolean
             get() = isComplete ||
                 (!totalIsEstimate && totalBytes > 0 && fileLength >= totalBytes)
