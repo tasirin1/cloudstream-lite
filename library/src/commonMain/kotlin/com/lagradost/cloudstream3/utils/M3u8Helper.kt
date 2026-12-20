@@ -1164,8 +1164,17 @@ object M3u8Helper2 {
             this.mediaSequence = mediaSequence
             this.keyRanges = keyRanges
             // Audit-25 #23: see LazyHlsDownloadData.isLive.
-            this.isLive = playlistText.lineSequence()
-                .none { it.trim() == "#EXT-X-ENDLIST" }
+            // Audit-26 #84: a VOD playlist that omits
+            // ENDLIST (common sloppy-server shape) was marked
+            // live, so its download failed forever after
+            // fetching every segment. PLAYLIST-TYPE:VOD is
+            // definitive: the playlist will not change.
+            val lines = playlistText.lineSequence()
+                .map { it.trim().trimStart('\uFEFF') }.toList()
+            this.isLive = lines.none { it == "#EXT-X-ENDLIST" } &&
+                lines.none {
+                    it.equals("#EXT-X-PLAYLIST-TYPE:VOD", ignoreCase = true)
+                }
         }
     }
 

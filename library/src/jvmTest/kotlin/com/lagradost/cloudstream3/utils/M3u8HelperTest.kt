@@ -54,6 +54,13 @@ class M3u8HelperTest {
                     "#EXTM3U\n#EXTINF:10.0,\nflaky.ts\n#EXT-X-ENDLIST\n"
                     ).encodeToByteArray()
                 "/a/b/flaky.ts" -> segment
+                "/a/b/vod.m3u8" -> (
+                    "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n" +
+                        "#EXTINF:10.0,\nseg0.ts\n"
+                    ).encodeToByteArray()
+                "/a/b/live.m3u8" -> (
+                    "#EXTM3U\n#EXTINF:10.0,\nseg0.ts\n"
+                    ).encodeToByteArray()
                 "/a/b/big.m3u8" -> (
                     "#EXTM3U\n#EXTINF:10.0,\n" +
                         "#EXT-X-BYTERANGE:256@67108864\nbig.mp4\n" +
@@ -133,6 +140,21 @@ class M3u8HelperTest {
             )
         }
         Unit
+    }
+
+    // Audit-26 #84
+    @Test
+    fun vodWithoutEndlistIsNotLive() = runBlocking {
+        val vod = M3u8Helper2.hslLazy(
+            M3u8Helper.M3u8Stream("http://$host/a/b/vod.m3u8"),
+            requireAudio = false,
+        )
+        assertTrue(!vod.isLive)
+        val live = M3u8Helper2.hslLazy(
+            M3u8Helper.M3u8Stream("http://$host/a/b/live.m3u8"),
+            requireAudio = false,
+        )
+        assertTrue(live.isLive)
     }
 
     @Test
