@@ -842,6 +842,18 @@ object VideoDownloadManager {
         var type
             get() = internalType
             set(value) {
+                // Audit-27: first terminal state wins. The
+                // check-then-act at call sites let a late
+                // IsStopped/IsFailed/IsDownloading overwrite
+                // Done (or Failed overwrite Stopped) when the
+                // file checker, a job failure and the finish
+                // path raced.
+                val current = internalType
+                if (current != value &&
+                    (current == DownloadType.IsDone ||
+                        current == DownloadType.IsFailed ||
+                        current == DownloadType.IsStopped)
+                ) return
                 // Audit-25 #3: IsDone is only assigned after
                 // the completeness checks pass.
                 if (value == DownloadType.IsDone) downloadCompleted = true
@@ -2880,7 +2892,12 @@ object VideoDownloadManager {
             private set
 
         private val pauseEventListener = { event: Pair<Int, DownloadActionType> ->
-            if (event.first == downloadQueueWrapper.id) {
+            // Audit-27: a Pause/Resume landing after a
+            // terminal state must not overwrite Done/Failed
+            // status with Paused/Pending.
+            if (event.first == downloadQueueWrapper.id &&
+                !isCompleted && !isFailed && !isCancelled
+            ) {
                 when (event.second) {
                     DownloadActionType.Pause -> {
                         isPaused = true
@@ -2945,6 +2962,11 @@ object VideoDownloadManager {
         var isCompleted = false
             set(value) {
                 synchronized(terminalStateLock) {
+                    // Audit-27: first terminal transition wins,
+                    // atomically — the old check-then-set let
+                    // completed+cancelled (or failed+cancelled)
+                    // both land, running two cleanups.
+                    if (!value || field || isFailed || isCancelled) return
                     field = value
                     if (value) {
                         removePauseListener()
@@ -2966,14 +2988,20 @@ object VideoDownloadManager {
             // terminal state (it deleted the finished
             // download's subtitles and overwrote Done/Failed
             // with Stopped). Already-cancelled is a no-op too.
-            if (isCompleted || isFailed || isCancelled) return
+            // Audit-27: claim the terminal state inside the
+            // lock BEFORE cancelling jobs — checking outside
+            // let completion land in between, after which
+            // isCancelled=true ran the stopped cleanup over
+            // the finished download.
+            synchronized(terminalStateLock) {
+                if (isCompleted || isFailed || isCancelled) return
+                isCancelled = true
+            }
             val cause = "Cancel call from cancelDownload"
             this.subtitleDownloadJob?.cancel(cause)
             this.linkLoadingJob?.cancel(cause)
-
             // Should not cancel the download job, it may need to clean up itself.
             // Better to send a status event using isStopped and let it cancel itself.
-            isCancelled = true
         }
 
         // Run to cancel ongoing work, delete partial work and refresh queue
@@ -3023,13 +3051,10 @@ object VideoDownloadManager {
         var isCancelled = false
             set(value) {
                 synchronized(terminalStateLock) {
-                    val oldField = field
+                    // Audit-27: first terminal transition wins.
+                    if (!value || field || isCompleted || isFailed) return
                     field = value
-
-                    // Clean up cancelled work, but only once
-                    if (value && !oldField) {
-                        cleanup(DownloadType.IsStopped)
-                    }
+                    cleanup(DownloadType.IsStopped)
                 }
             }
 
@@ -3040,13 +3065,14 @@ object VideoDownloadManager {
         var isFailed = false
             set(value) {
                 synchronized(terminalStateLock) {
-                    val oldField = field
+                    // Audit-27: first terminal transition wins.
+                    // This also makes the finally-block
+                    // check-then-act (isFailed = !completed &&
+                    // !cancelled) harmless when a cancel lands
+                    // between the check and the set.
+                    if (!value || field || isCompleted || isCancelled) return
                     field = value
-
-                    // Clean up failed work, but only once
-                    if (value && !oldField) {
-                        cleanup(DownloadType.IsFailed)
-                    }
+                    cleanup(DownloadType.IsFailed)
                 }
             }
 
