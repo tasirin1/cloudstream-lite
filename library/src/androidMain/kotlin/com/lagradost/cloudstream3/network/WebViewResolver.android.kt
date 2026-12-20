@@ -164,6 +164,108 @@ actual class WebViewResolver actual constructor(
                 }
 
                 webView?.webViewClient = object : WebViewClient() {
+
+                    // Audit-28 (Sedang): WebSocket handshakes
+                    // bypass shouldInterceptRequest entirely,
+                    // so a public page could open ws:// to
+                    // the LAN (router/STB services) despite
+                    // the veto above. Wrap the constructor
+                    // with the same public-host rule. This
+                    // is defence in depth, not a hard wall:
+                    // a script that captured the original
+                    // constructor before injection, or runs
+                    // in a subframe that loads first, can
+                    // still reach it — there is no WebView
+                    // API to disable WebSockets outright.
+                    private fun injectWebSocketGuard(view: WebView?) {
+                        if (!originIsPublic || view == null) return
+                        view.evaluateJavascript(
+                            "(function(){if(window.__csWsGuard)return;" +
+                            "window.__csWsGuard=true;" +
+                            "var Orig=window.WebSocket;" +
+                            "function blocked(u){try{" +
+                            "var url=new URL(u,location.href);" +
+                            "var h=url.hostname.toLowerCase().replace(/\\.$/,'');" +
+                            "if(!h)return true;" +
+                            "if(h==='localhost'||h.endsWith('.localhost')||" +
+                            "h.endsWith('.local')||h.endsWith('.lan')||" +
+                            "h.endsWith('.home')||h.endsWith('.internal')||" +
+                            "h.endsWith('.intranet')||h.endsWith('.corp'))return true;" +
+                            "if(h.indexOf('.')<0&&h.indexOf(':')<0)return true;" +
+                            "var m=h.match(/^(\\d+)\\.(\\d+)\\.(\\d+)\\.(\\d+)$/);" +
+                            "if(m){var a=+m[1],b=+m[2];" +
+                            "if(a===0||a===10||a===127||a>=224||" +
+                            "(a===169&&b===254)||(a===172&&b>=16&&b<=31)||" +
+                            "(a===192&&(b===168||b===0))||" +
+                            "(a===100&&b>=64&&b<=127)||" +
+                            "(a===198&&(b===18||b===19||b===51))||" +
+                            "(a===203&&b===0))return true;}" +
+                            "if(h.indexOf(':')>=0){" +
+                            "if(h==='::1'||h==='::'||/^fe[89ab]/.test(h)||" +
+                            "/^f[cd]/.test(h)||/^ff/.test(h)||" +
+                            "/^fe[c-f]/.test(h))return true;}" +
+                            "return false;}catch(e){return true;}}" +
+                            "function Guarded(url,protocols){" +
+                            "if(blocked(url))throw new DOMException(" +
+                            "'WebSocket to non-public host blocked','SecurityError');" +
+                            "return protocols===undefined?" +
+                            "new Orig(url):new Orig(url,protocols);}" +
+                            "Guarded.prototype=Orig.prototype;" +
+                            "Guarded.CONNECTING=Orig.CONNECTING;" +
+                            "Guarded.OPEN=Orig.OPEN;" +
+                            "Guarded.CLOSING=Orig.CLOSING;" +
+                            "Guarded.CLOSED=Orig.CLOSED;" +
+                            "window.WebSocket=Guarded;})()",
+                            null
+                        )
+                    }
+
+                    override fun onPageStarted(
+                        view: WebView?,
+                        url: String?,
+                        favicon: android.graphics.Bitmap?
+                    ) {
+                        super.onPageStarted(view, url, favicon)
+                        injectWebSocketGuard(view)
+                    }
+
+                    override fun onPageFinished(
+                        view: WebView?,
+                        url: String?
+                    ) {
+                        super.onPageFinished(view, url)
+                        injectWebSocketGuard(view)
+                    }
+
+                    // Audit-28 (Sedang): navigations and
+                    // client redirects do not reliably pass
+                    // through shouldInterceptRequest on
+                    // every WebView version; veto a
+                    // public-to-LAN navigation here too.
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean {
+                        val target = request?.url?.toString()
+                        if (target != null && blockedAsLan(target)) {
+                            Log.i(TAG, "Blocked non-public WebView navigation from public origin")
+                            return true
+                        }
+                        return false
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        url: String?
+                    ): Boolean {
+                        if (url != null && blockedAsLan(url)) {
+                            Log.i(TAG, "Blocked non-public WebView navigation from public origin")
+                            return true
+                        }
+                        return false
+                    }
+
                     override fun shouldInterceptRequest(
                         view: WebView,
                         request: WebResourceRequest
