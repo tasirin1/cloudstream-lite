@@ -2686,7 +2686,13 @@ private class JsInterpreter(
                     val protoObj = getMember(r, "prototype")
                     var p = (l as? JsObject)?.proto
                     var found = false
-                    while (p != null && !found) {
+                    // Audit-26 #1: __proto__ is script-writable, so
+                    // a cycle (a.__proto__=b; b.__proto__=a) made
+                    // every chain walk hang past the eval budget
+                    // (no tick inside). Visited set + tick.
+                    val seen = mutableSetOf<JsObject>()
+                    while (p != null && !found && seen.add(p)) {
+                        checkBudget()
                         if (p === protoObj) found = true else p = p.proto
                     }
                     found
@@ -2698,7 +2704,9 @@ private class JsInterpreter(
                     val key = toJsString(l)
                     var p: JsObject? = r
                     var found = key == "__proto__"
-                    while (p != null && !found) {
+                    val seen = mutableSetOf<JsObject>() // Audit-26 #1
+                    while (p != null && !found && seen.add(p)) {
+                        checkBudget()
                         if (key in p.props) found = true else p = p.proto
                     }
                     found
@@ -2865,7 +2873,9 @@ private class JsInterpreter(
             else -> {
                 var p = obj.proto
                 var result: Any? = Unit
-                while (p != null) {
+                val seen = mutableSetOf<JsObject>() // Audit-26 #1
+                while (p != null && seen.add(p)) {
+                    checkBudget()
                     if (p.props.containsKey(key)) {
                         result = p.props[key]
                         break

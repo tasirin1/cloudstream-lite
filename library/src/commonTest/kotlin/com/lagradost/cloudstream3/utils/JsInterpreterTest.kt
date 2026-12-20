@@ -2620,6 +2620,15 @@ class JsInterpreterTest {
         assertEquals(true, ctx.bool("var a = [1]; a[-1] = 9; (-1) in a"))
     }
 
+    // Audit-26 #1: cyclic __proto__ must terminate.
+    @Test
+    fun protoCycleTerminates() {
+        assertEquals("undefined", str("var a={}; var b={x:1}; a.__proto__=b; b.__proto__=a; a.missing"))
+        assertEquals(1.0, num("var a={}; var b={x:1}; a.__proto__=b; b.__proto__=a; a.x"))
+        assertFalse(bool("var a={}; var b={}; a.__proto__=b; b.__proto__=a; 'missing' in a"))
+        assertFalse(bool("function F(){}; var a={}; var b={}; a.__proto__=b; b.__proto__=a; a instanceof F"))
+    }
+
     @Test
     fun jsContextSequentialIndependentComputations() = runTest {
         val ctx = newJsContext()
