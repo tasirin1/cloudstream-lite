@@ -1607,6 +1607,13 @@ object PluginManager {
                             previousAnchor,
                             data
                         )
+                    } else {
+                        // Audit-26 #63: first install that cannot
+                        // load left the file + anchor behind —
+                        // it looked installed (exists check) but
+                        // could never load. Remove both.
+                        file.delete()
+                        removePluginHash(file.absolutePath)
                     }
                     false
                 }
