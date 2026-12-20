@@ -1090,11 +1090,17 @@ class GeneratorPlayer : FullScreenPlayer() {
 
 
     override fun showMirrorsDialogue() {
+        // Audit-26 #41: captured outside the try so the catch can
+        // resume — it used to ask getIsPlaying() AFTER pausing,
+        // which is always false, so a dialog-build failure left
+        // playback frozen.
+        var wasPlaying = false
         try {
             currentSelectedSubtitles = player.getCurrentPreferredSubtitle()
             //println("CURRENT SELECTED :$currentSelectedSubtitles of $currentSubs")
             context?.let { ctx ->
                 val isPlaying = player.getIsPlaying()
+                wasPlaying = isPlaying
                 player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
                 val currentSubtitles = sortSubs(viewModel.state.subtitles)
 
@@ -1508,19 +1514,21 @@ class GeneratorPlayer : FullScreenPlayer() {
             // could show, its dismiss listener (the only resume
             // path) never runs — resume here so playback is not
             // left silently frozen.
-            if (player.getIsPlaying()) {
+            if (wasPlaying) {
                 player.handleEvent(CSPlayerEvent.Play)
             }
         }
     }
 
     override fun showTracksDialogue() {
+        var wasPlaying = false
         try {
             //println("CURRENT SELECTED :$currentSelectedSubtitles of $currentSubs")
             context?.let { ctx ->
                 val tracks = player.getVideoTracks()
 
                 val isPlaying = player.getIsPlaying()
+                wasPlaying = isPlaying
                 player.handleEvent(CSPlayerEvent.Pause)
 
                 val currentVideoTracks = tracks.allVideoTracks.sortedBy {
@@ -1676,7 +1684,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             // could show, its dismiss listener (the only resume
             // path) never runs — resume here so playback is not
             // left silently frozen.
-            if (player.getIsPlaying()) {
+            if (wasPlaying) {
                 player.handleEvent(CSPlayerEvent.Play)
             }
         }
