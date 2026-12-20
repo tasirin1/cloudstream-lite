@@ -867,8 +867,7 @@ suspend fun getRhinoContext(): org.mozilla.javascript.Context {
         rhino.setInstructionObserverThreshold(10_000)
         rhino.putThreadLocal(
             RHINO_DEADLINE_KEY,
-            kotlin.time.TimeSource.Monotonic.markNow()
-                .elapsedNow().inWholeMilliseconds +
+            rhinoStartMark.elapsedNow().inWholeMilliseconds +
                 RHINO_DEADLINE_MS
         )
         rhino
