@@ -1807,7 +1807,9 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     override fun prevEpisode() {
         if (viewModel.hasPrevEpisode() == true) {
-            isNextEpisode = true
+            // Audit-26 #34: prev must resume the saved position
+            // (getPos), not restart at 0 like nextEpisode.
+            isNextEpisode = false
             releasePlayer()
             viewModel.loadLinksPrev()
         }
