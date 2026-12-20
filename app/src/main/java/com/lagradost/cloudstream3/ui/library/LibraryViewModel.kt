@@ -99,7 +99,24 @@ class LibraryViewModel : ViewModel() {
         reloadPages(true)
     }
 
-    fun sort(method: ListSorting, query: String? = null) {
+    /**
+     * Audit-28: library search used to call
+     * sort(ListSorting.Query, query), which persisted Query
+     * as the sorting mode — the user's chosen sorting was
+     * overwritten by every search and never restored when
+     * the query cleared. Search by relevance without
+     * touching the persisted/current sorting; clearing the
+     * query re-applies the chosen sorting.
+     */
+    fun search(query: String?) {
+        if (query.isNullOrBlank()) {
+            sort(currentSortingMethod ?: ListSorting.Query, null, persist = false)
+        } else {
+            sort(ListSorting.Query, query, persist = false)
+        }
+    }
+
+    fun sort(method: ListSorting, query: String? = null, persist: Boolean = true) {
         // Audit-11 #8: capture the reload generation — sort()
         // used to post unconditionally, so a sort of the OLD
         // list finishing after an account/API switch overwrote
@@ -115,7 +132,7 @@ class LibraryViewModel : ViewModel() {
         ioSafe {
             val value = _pages.value ?: return@ioSafe
             if (value is Resource.Success) {
-                sort(method, query, value.value, sortGeneration, reloadGeneration)
+                sort(method, query, value.value, sortGeneration, reloadGeneration, persist)
             }
         }
     }
@@ -131,7 +148,8 @@ class LibraryViewModel : ViewModel() {
         query: String? = null,
         items: List<SyncAPI.Page>,
         generation: Int? = null,
-        reloadGeneration: Int? = null
+        reloadGeneration: Int? = null,
+        persist: Boolean = true
     ) {
         if (generation != null && generation != librarySortIndex) return
         if (reloadGeneration != null && reloadGeneration != libraryLoadIndex) return
@@ -143,8 +161,10 @@ class LibraryViewModel : ViewModel() {
         // Audit-24 #34: recheck BEFORE persisting the method.
         if (reloadGeneration != null && reloadGeneration != libraryLoadIndex) return
         if (generation != null && generation != librarySortIndex) return
-        currentSortingMethod = method
-        DataStoreHelper.librarySortingMode = method.ordinal
+        if (persist) {
+            currentSortingMethod = method
+            DataStoreHelper.librarySortingMode = method.ordinal
+        }
         _pages.postValue(Resource.Success(items))
     }
 
@@ -226,10 +246,13 @@ class LibraryViewModel : ViewModel() {
                         ++librarySortIndex, loadIndex
                     )
                 } else {
-                    // null query = no sorting
+                    // null query = no sorting; do not persist
+                    // Query over the user's chosen mode just
+                    // because this API does not support it.
+                    currentSortingMethod = ListSorting.Query
                     sort(
                         ListSorting.Query, null, pages,
-                        ++librarySortIndex, loadIndex
+                        ++librarySortIndex, loadIndex, persist = false
                     )
                 }
             }

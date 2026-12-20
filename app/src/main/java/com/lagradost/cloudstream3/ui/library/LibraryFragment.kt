@@ -178,12 +178,12 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
         val searchCallback = Runnable {
             val newText = binding.mainSearch.query.toString()
-            libraryViewModel.sort(ListSorting.Query, newText)
+            libraryViewModel.search(newText)
         }
 
         binding.mainSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String?): Boolean {
-                libraryViewModel.sort(ListSorting.Query, query)
+                libraryViewModel.search(query)
                 return true
             }
 
