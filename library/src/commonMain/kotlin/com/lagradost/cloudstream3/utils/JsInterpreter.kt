@@ -88,8 +88,35 @@ private const val JS_DEFAULT_MAX_INSTRUCTIONS: Long = 50_000_000L
  * without this a single expression like Array(1e9) or
  * "x".repeat(2_000_000_000) attempts a multi-GB allocation on
  * the device heap before any budget check can fire.
+ *
+ * Audit-25 #4: the cap applies to the RESULT of an operation,
+ * not only to a literal/input size — `s += s` or
+ * `a = a.concat(a)` in a loop doubles the allocation every
+ * iteration while spending almost no instruction budget, so
+ * every string/list-building operation below checks its
+ * result size before allocating it.
  */
 private const val JS_MAX_NATIVE_SIZE: Int = 1_000_000
+
+private fun checkJsNativeSize(size: Long, what: String) {
+    if (size > JS_MAX_NATIVE_SIZE) {
+        throw JsExecutionLimitExceeded(
+            "$what result exceeds max native size of $JS_MAX_NATIVE_SIZE"
+        )
+    }
+}
+
+private fun cappedConcat(a: String, b: String): String {
+    checkJsNativeSize(a.length.toLong() + b.length, "string concat")
+    return a + b
+}
+
+private fun cappedJoin(parts: List<String>, separator: String): String {
+    var total = if (parts.size > 1) separator.length.toLong() * (parts.size - 1) else 0L
+    for (part in parts) total += part.length
+    checkJsNativeSize(total, "string join")
+    return parts.joinToString(separator)
+}
 
 /**
  * Convert any JS runtime value to its JavaScript string representation.
@@ -1502,20 +1529,39 @@ private fun toBoolean(v: Any?): Boolean = when (v) {
     else -> true
 }
 
-/** Array.prototype.join/toString treats holes/null/undefined elements as the empty string. */
-private fun joinElement(e: Any?): String = if (e == null || e is Unit) "" else toJsString(e)
+private fun toJsString(v: Any?): String = toJsString(v, mutableSetOf())
 
-private fun toJsString(v: Any?): String = when (v) {
+private fun toJsString(v: Any?, seen: MutableSet<Any>): String = when (v) {
     null -> "null"
     is Unit -> "undefined"
     is Boolean -> v.toString()
     is Double -> if (v == floor(v) && !v.isInfinite()) integralDoubleToJsString(v) else nonIntegralDoubleToJsString(v)
     is String -> v
-    is JsList -> v.elements.joinToString(",") { joinElement(it) }
+    // Audit-25 #4: joining a list is a result allocation like
+    // any other (a list of capped strings joins to far more),
+    // and a self-referential list must not recurse forever —
+    // JS renders the cyclic element as the empty string.
+    is JsList -> if (!seen.add(v)) "" else try {
+        cappedJoin(
+            v.elements.map { if (it == null || it is Unit) "" else toJsString(it, seen) },
+            ","
+        )
+    } finally {
+        seen.remove(v)
+    }
     is JsObject -> "[object Object]"
     is NativeFn -> v.toString()
     is JsFunction -> "function ${v.name ?: ""}() { [native code] }"
     else -> v.toString()
+}
+
+/** Array.prototype.join/toString: holes/null/undefined/cyclic elements are "". */
+private fun cappedArrayJoin(list: JsList, separator: String): String {
+    val seen = mutableSetOf<Any>(list)
+    return cappedJoin(
+        list.elements.map { if (it == null || it is Unit) "" else toJsString(it, seen) },
+        separator
+    )
 }
 
 // Audit-19 #6: JS Number-to-String for non-integers —
@@ -1549,20 +1595,27 @@ private fun expandDollarReplacement(
     prefix: String,
     suffix: String,
 ): String {
+    // Audit-25 #4: $`/$' expansion copies the whole prefix or
+    // suffix per match — check before each append, not after
+    // the allocation has already happened.
     val sb = StringBuilder()
+    fun appendCapped(s: String) {
+        checkJsNativeSize(sb.length.toLong() + s.length, "replace expansion")
+        sb.append(s)
+    }
     var i = 0
     while (i < replacement.length) {
         val c = replacement[i]
         if (c == '$' && i + 1 < replacement.length) {
             when (replacement[i + 1]) {
-                '$' -> { sb.append('$'); i += 2 }
-                '&' -> { sb.append(match); i += 2 }
-                '`' -> { sb.append(prefix); i += 2 }
-                '\'' -> { sb.append(suffix); i += 2 }
-                else -> { sb.append(c); i++ }
+                '$' -> { appendCapped("$"); i += 2 }
+                '&' -> { appendCapped(match); i += 2 }
+                '`' -> { appendCapped(prefix); i += 2 }
+                '\'' -> { appendCapped(suffix); i += 2 }
+                else -> { appendCapped(c.toString()); i++ }
             }
         } else {
-            sb.append(c); i++
+            appendCapped(c.toString()); i++
         }
     }
     return sb.toString()
@@ -1575,6 +1628,9 @@ private fun jsReplaceFirst(source: String, pattern: String, replacement: String)
         replacement, pattern,
         source.substring(0, idx), source.substring(idx + pattern.length)
     )
+    checkJsNativeSize(
+        source.length.toLong() - pattern.length + expanded.length, "replace"
+    )
     return source.substring(0, idx) + expanded + source.substring(idx + pattern.length)
 }
 
@@ -1583,29 +1639,34 @@ private fun jsReplaceAll(source: String, pattern: String, replacement: String): 
     // expansion entirely; JS inserts the (expanded)
     // replacement at both ends and between every char,
     // with $& bound to the empty match.
+    // Audit-25 #4: replaceAll multiplies the replacement by
+    // the match count; cap the accumulated result as it grows.
+    val sb = StringBuilder()
+    fun appendCapped(s: String) {
+        checkJsNativeSize(sb.length.toLong() + s.length, "replaceAll")
+        sb.append(s)
+    }
     if (pattern.isEmpty()) {
-        val sb = StringBuilder()
         for (idx in 0..source.length) {
-            sb.append(
+            appendCapped(
                 expandDollarReplacement(
                     replacement, "",
                     source.substring(0, idx), source.substring(idx)
                 )
             )
-            if (idx < source.length) sb.append(source[idx])
+            if (idx < source.length) appendCapped(source[idx].toString())
         }
         return sb.toString()
     }
-    val sb = StringBuilder()
     var i = 0
     while (true) {
         val idx = source.indexOf(pattern, i)
         if (idx == -1) {
-            sb.append(source.substring(i))
+            appendCapped(source.substring(i))
             break
         }
-        sb.append(source.substring(i, idx))
-        sb.append(
+        appendCapped(source.substring(i, idx))
+        appendCapped(
             expandDollarReplacement(
                 replacement, pattern,
                 source.substring(0, idx), source.substring(idx + pattern.length)
@@ -1640,6 +1701,13 @@ private fun looseEq(a: Any?, b: Any?): Boolean {
 }
 
 private class JsList(val elements: MutableList<Any?> = mutableListOf()) {
+    init {
+        // Audit-25 #4: no construction path may smuggle in a
+        // list past the cap (concat/flat/spread build through
+        // here; in-place growth checks at the mutation site).
+        checkJsNativeSize(elements.size.toLong(), "list")
+    }
+
     // Audit-21 #7: negative indices are ordinary named
     // properties in JS (`a[-1] = 5` sets property "-1",
     // length unchanged) — kept apart from the elements.
@@ -1666,6 +1734,9 @@ private class JsList(val elements: MutableList<Any?> = mutableListOf()) {
         // Audit-21 #7: a negative index used to throw here
         // and abort the whole eval; it is a named property.
         if (idx < 0) {
+            if (!negProps.containsKey(idx)) {
+                checkJsNativeSize(negProps.size.toLong() + 1, "object")
+            }
             negProps[idx] = v
             return
         }
@@ -1679,7 +1750,11 @@ private class JsList(val elements: MutableList<Any?> = mutableListOf()) {
     }
 }
 
-private class JsObject(val props: MutableMap<String, Any?> = mutableMapOf(), var constructor: JsFunction? = null)
+private class JsObject(val props: MutableMap<String, Any?> = mutableMapOf(), var constructor: JsFunction? = null) {
+    init {
+        checkJsNativeSize(props.size.toLong(), "object")
+    }
+}
 
 private class JsFunction(
     val name: String?,
@@ -1712,12 +1787,19 @@ private class Scope(val parent: Scope? = null, val isFunctionRoot: Boolean = fal
         // fallback defined it in the CURRENT scope, so a
         // global created inside a function vanished when
         // the function returned.
-        if (scope != null) scope.vars[name] = value else rootScope().vars[name] = value
+        if (scope != null) scope.vars[name] = value else rootScope().define(name, value)
     }
 
     private fun rootScope(): Scope = parent?.rootScope() ?: this
 
-    fun define(name: String, value: Any?) { vars[name] = value }
+    fun define(name: String, value: Any?) {
+        // Audit-25 #4: generated names (eval in a loop) grow
+        // this map without any single big allocation.
+        if (!vars.containsKey(name)) {
+            checkJsNativeSize(vars.size.toLong() + 1, "scope")
+        }
+        vars[name] = value
+    }
 
     private fun findOwner(name: String): Scope? =
         if (vars.containsKey(name)) this else parent?.findOwner(name)
@@ -1800,7 +1882,10 @@ private class JsInterpreter(
 
         // For String.fromCharCode
         val stringObj = JsObject(mutableMapOf(
-            "fromCharCode" to nativeFn("fromCharCode") { args -> args.joinToString("") { toNumber(it).toInt().toChar().toString() } }
+            "fromCharCode" to nativeFn("fromCharCode") { args ->
+                checkJsNativeSize(args.size.toLong(), "fromCharCode")
+                args.joinToString("") { toNumber(it).toInt().toChar().toString() }
+            }
         ))
         globalScope.define("String", stringObj)
 
@@ -1841,10 +1926,18 @@ private class JsInterpreter(
         })
         globalScope.define("isNaN", nativeFn("isNaN") { args -> toNumber(args.getOrNull(0)).isNaN() })
         globalScope.define("isFinite", nativeFn("isFinite") { args -> toNumber(args.getOrNull(0)).isFinite() })
-        globalScope.define("decodeURIComponent", nativeFn("decodeURIComponent") { args -> toJsString(args.getOrNull(0)).decodeUrl() })
-        globalScope.define("encodeURIComponent", nativeFn("encodeURIComponent") { args -> toJsString(args.getOrNull(0)).encodeUrl() })
-        globalScope.define("escape", nativeFn("escape") { args -> toJsString(args.getOrNull(0)).encodeUrl() })
-        globalScope.define("unescape", nativeFn("unescape") { args -> toJsString(args.getOrNull(0)).decodeUrl() })
+        // Audit-25 #4: encoding expands (up to 3x), so the
+        // result is capped like any other built string; the
+        // allocation before the check is bounded by the
+        // already-capped input.
+        fun cappedUrlResult(s: String): String {
+            checkJsNativeSize(s.length.toLong(), "url codec")
+            return s
+        }
+        globalScope.define("decodeURIComponent", nativeFn("decodeURIComponent") { args -> cappedUrlResult(toJsString(args.getOrNull(0)).decodeUrl()) })
+        globalScope.define("encodeURIComponent", nativeFn("encodeURIComponent") { args -> cappedUrlResult(toJsString(args.getOrNull(0)).encodeUrl()) })
+        globalScope.define("escape", nativeFn("escape") { args -> cappedUrlResult(toJsString(args.getOrNull(0)).encodeUrl()) })
+        globalScope.define("unescape", nativeFn("unescape") { args -> cappedUrlResult(toJsString(args.getOrNull(0)).decodeUrl()) })
         // Nested eval() reuses the current budget rather than resetting it, otherwise a
         // script could keep itself alive forever via `while(true){ eval("1") }`.
         globalScope.define("eval", nativeFn("eval") { args -> evalInternal(toJsString(args.getOrNull(0))) })
@@ -2166,10 +2259,13 @@ private class JsInterpreter(
                             is JsList -> JsList(
                                 value.elements.drop(entry.key.toIntOrNull() ?: 0).toMutableList()
                             )
-                            is String -> JsList(
-                                value.drop(entry.key.toIntOrNull() ?: 0)
-                                    .map { it.toString() as Any? }.toMutableList()
-                            )
+                            is String -> {
+                                checkJsNativeSize(value.length.toLong(), "rest destructuring")
+                                JsList(
+                                    value.drop(entry.key.toIntOrNull() ?: 0)
+                                        .map { it.toString() as Any? }.toMutableList()
+                                )
+                            }
                             else -> if (target.isArray) JsList() else JsObject()
                         }
                     } else when (value) {
@@ -2191,7 +2287,7 @@ private class JsInterpreter(
     private fun evalExpr(node: Node, scope: Scope): Any? = when (node) {
         is NumLit -> node.v
         is StrLit -> node.v
-        is TemplateExpr -> node.parts.joinToString("") { toJsString(evalExpr(it, scope)) }
+        is TemplateExpr -> cappedJoin(node.parts.map { toJsString(evalExpr(it, scope)) }, "")
         is BoolLit -> node.v
         NullLit -> null
         UndefinedLit -> Unit
@@ -2201,8 +2297,18 @@ private class JsInterpreter(
             for (elem in node.elems) {
                 if (elem is SpreadExpr) {
                     when (val v = evalExpr(elem.expr, scope)) {
-                        is JsList -> out.addAll(v.elements)
-                        is String -> v.forEach { out.add(it.toString()) }
+                        is JsList -> {
+                            checkJsNativeSize(
+                                out.size.toLong() + v.elements.size, "array spread"
+                            )
+                            out.addAll(v.elements)
+                        }
+                        is String -> {
+                            checkJsNativeSize(
+                                out.size.toLong() + v.length, "array spread"
+                            )
+                            v.forEach { out.add(it.toString()) }
+                        }
                         else -> {}
                     }
                 } else {
@@ -2216,9 +2322,19 @@ private class JsInterpreter(
             for ((keyNode, valueNode) in node.pairs) {
                 if (keyNode == null) {
                     when (val v = evalExpr(valueNode, scope)) {
-                        is JsObject -> props.putAll(v.props)
-                        is JsList -> v.elements.forEachIndexed { i, e ->
-                            props[i.toString()] = e
+                        is JsObject -> {
+                            checkJsNativeSize(
+                                props.size.toLong() + v.props.size, "object spread"
+                            )
+                            props.putAll(v.props)
+                        }
+                        is JsList -> {
+                            checkJsNativeSize(
+                                props.size.toLong() + v.elements.size, "object spread"
+                            )
+                            v.elements.forEachIndexed { i, e ->
+                                props[i.toString()] = e
+                            }
                         }
                         else -> {}
                     }
@@ -2286,15 +2402,23 @@ private class JsInterpreter(
         }
 
     private fun assignMember(obj: Any?, key: String, value: Any?) {
+        // Audit-25 #4: generated property names grow these maps
+        // one entry per statement; cap new keys like any list.
+        fun putCapped(props: MutableMap<String, Any?>) {
+            if (!props.containsKey(key)) {
+                checkJsNativeSize(props.size.toLong() + 1, "object")
+            }
+            props[key] = value
+        }
         when (obj) {
-            is JsObject -> obj.props[key] = value
+            is JsObject -> putCapped(obj.props)
             is JsList -> {
                 val idx = key.toIntOrNull()?.takeIf { it.toString() == key }
                 if (idx != null) obj[idx] = value
                 else if (key == "length") obj.length = toNumber(value).toInt()
-                else obj.props[key] = value
+                else putCapped(obj.props)
             }
-            is NativeFn -> obj.props[key] = value
+            is NativeFn -> putCapped(obj.props)
             else -> {}
         }
     }
@@ -2334,7 +2458,7 @@ private class JsInterpreter(
             "+" -> {
                 val lp = if (l is JsList || l is JsObject || l is NativeFn || l is JsFunction) toJsString(l) else l
                 val rp = if (r is JsList || r is JsObject || r is NativeFn || r is JsFunction) toJsString(r) else r
-                if (lp is String || rp is String) toJsString(lp) + toJsString(rp)
+                if (lp is String || rp is String) cappedConcat(toJsString(lp), toJsString(rp))
                 else toNumber(lp) + toNumber(rp)
             }
             "-" -> toNumber(l) - toNumber(r)
@@ -2446,7 +2570,7 @@ private class JsInterpreter(
                 "+=" -> {
                     val lp = if (left is JsList || left is JsObject || left is NativeFn || left is JsFunction) toJsString(left) else left
                     val rp = if (right is JsList || right is JsObject || right is NativeFn || right is JsFunction) toJsString(right) else right
-                    if (lp is String || rp is String) toJsString(lp) + toJsString(rp)
+                    if (lp is String || rp is String) cappedConcat(toJsString(lp), toJsString(rp))
                     else toNumber(lp) + toNumber(rp)
                 }
                 "-=" -> toNumber(left) - toNumber(right)
@@ -2503,7 +2627,12 @@ private class JsInterpreter(
         // Audit-24 #36: Function.prototype bind/call/apply.
         is JsFunction, is NativeFn -> when (key) {
             "bind" -> nativeFn("bind") { args ->
-                nativeFn("bound") { a2 -> callAny(obj, args.drop(1) + a2, args.getOrNull(0)) }
+                nativeFn("bound") { a2 ->
+                    checkJsNativeSize(
+                        maxOf(0, args.size - 1).toLong() + a2.size, "bound args"
+                    )
+                    callAny(obj, args.drop(1) + a2, args.getOrNull(0))
+                }
             }
             "call" -> nativeFn("call") { args ->
                 callAny(obj, args.drop(1), args.getOrNull(0))
@@ -2527,13 +2656,19 @@ private class JsInterpreter(
             "length" -> obj.length.toDouble()
             "join" -> nativeFn("join") { args ->
                 val sep = args.getOrNull(0)?.let { toJsString(it) } ?: ","
-                obj.elements.joinToString(sep) { joinElement(it) }
+                cappedArrayJoin(obj, sep)
             }
             "reverse" -> nativeFn("reverse") { _ -> obj.elements.reverse(); obj }
-            "push" -> nativeFn("push") { args -> args.forEach { obj.elements.add(it) }; obj.elements.size.toDouble() }
+            "push" -> nativeFn("push") { args ->
+                checkJsNativeSize(obj.elements.size.toLong() + args.size, "push")
+                args.forEach { obj.elements.add(it) }; obj.elements.size.toDouble()
+            }
             "pop" -> nativeFn("pop") { _ -> if (obj.elements.isEmpty()) Unit else obj.elements.removeAt(obj.elements.size - 1) }
             "shift" -> nativeFn("shift") { _ -> if (obj.elements.isEmpty()) Unit else obj.elements.removeAt(0) }
-            "unshift" -> nativeFn("unshift") { args -> args.reversed().forEach { obj.elements.add(0, it) }; obj.elements.size.toDouble() }
+            "unshift" -> nativeFn("unshift") { args ->
+                checkJsNativeSize(obj.elements.size.toLong() + args.size, "unshift")
+                args.reversed().forEach { obj.elements.add(0, it) }; obj.elements.size.toDouble()
+            }
             "slice" -> nativeFn("slice") { args ->
                 val start = args.getOrNull(0)?.let { toNumber(it).toInt() } ?: 0
                 val end = args.getOrNull(1)?.let { toNumber(it).toInt() } ?: obj.elements.size
@@ -2548,6 +2683,10 @@ private class JsInterpreter(
                 if (args.isEmpty()) return@nativeFn JsList(mutableListOf())
                 val start = args.getOrNull(0)?.let { toNumber(it).toInt() }?.let { if (it < 0) maxOf(0, obj.elements.size + it) else minOf(it, obj.elements.size) } ?: 0
                 val deleteCount = args.getOrNull(1)?.let { toNumber(it).toInt() }?.coerceIn(0, obj.elements.size - start) ?: (obj.elements.size - start)
+                checkJsNativeSize(
+                    obj.elements.size.toLong() - deleteCount + maxOf(0, args.size - 2),
+                    "splice"
+                )
                 val removed = JsList(obj.elements.subList(start, start + deleteCount).toMutableList())
                 repeat(deleteCount) { obj.elements.removeAt(start) }
                 args.drop(2).forEachIndexed { i, v -> obj.elements.add(start + i, v) }
@@ -2586,6 +2725,11 @@ private class JsInterpreter(
                 acc
             }
             "concat" -> nativeFn("concat") { args ->
+                // Audit-25 #4: `a = a.concat(a)` doubles per
+                // iteration; total the result before building it.
+                var total = obj.elements.size.toLong()
+                for (a in args) total += if (a is JsList) a.elements.size else 1
+                checkJsNativeSize(total, "concat")
                 val result = JsList(obj.elements.toMutableList())
                 args.forEach { a -> when (a) { is JsList -> result.elements.addAll(a.elements); else -> result.elements.add(a) } }
                 result
@@ -2619,8 +2763,11 @@ private class JsInterpreter(
                         (it is Double && target is Double && it.isNaN() && target.isNaN())
                 }
             }
-            "toString" -> nativeFn("toString") { _ -> obj.elements.joinToString(",") { joinElement(it) } }
+            "toString" -> nativeFn("toString") { _ -> cappedArrayJoin(obj, ",") }
             "flat" -> nativeFn("flat") { _ ->
+                var total = 0L
+                for (it in obj.elements) total += if (it is JsList) it.elements.size else 1
+                checkJsNativeSize(total, "flat")
                 val result = JsList()
                 obj.elements.forEach { if (it is JsList) result.elements.addAll(it.elements) else result.elements.add(it) }
                 result
@@ -2635,12 +2782,16 @@ private class JsInterpreter(
                 // Audit-19 #9: the limit argument caps the
                 // result count (0 -> [], negative -> no cap).
                 val limit = args.getOrNull(1)?.let { toNumber(it).toInt() }
+                if (sep is String && sep.isEmpty()) {
+                    checkJsNativeSize(obj.length.toLong(), "split")
+                }
                 val parts = when {
                     sep == null || sep is Unit -> listOf<Any?>(obj)
                     sep is String && sep.isEmpty() -> obj.map { it.toString() as Any? }
                     sep is String -> obj.split(sep).map { it as Any? }
                     else -> obj.split(toJsString(sep)).map { it as Any? }
                 }
+                checkJsNativeSize(parts.size.toLong(), "split")
                 JsList((if (limit == null || limit < 0) parts else parts.take(limit)).toMutableList())
             }
             "join" -> nativeFn("join") { args -> obj } // strings don't have join but just in case
@@ -2709,8 +2860,12 @@ private class JsInterpreter(
                 val i = args.getOrNull(0)?.let { toNumber(it).toInt() } ?: 0
                 if (i < 0 || i >= obj.length) Double.NaN else obj[i].code.toDouble()
             }
-            "toUpperCase", "toLocaleUpperCase" -> nativeFn("toUpperCase") { _ -> obj.uppercase() }
-            "toLowerCase", "toLocaleLowerCase" -> nativeFn("toLowerCase") { _ -> obj.lowercase() }
+            "toUpperCase", "toLocaleUpperCase" -> nativeFn("toUpperCase") { _ ->
+                obj.uppercase().also { checkJsNativeSize(it.length.toLong(), "toUpperCase") }
+            }
+            "toLowerCase", "toLocaleLowerCase" -> nativeFn("toLowerCase") { _ ->
+                obj.lowercase().also { checkJsNativeSize(it.length.toLong(), "toLowerCase") }
+            }
             "trim" -> nativeFn("trim") { _ -> obj.trim() }
             "trimStart", "trimLeft" -> nativeFn("trimStart") { _ -> obj.trimStart() }
             "trimEnd", "trimRight" -> nativeFn("trimEnd") { _ -> obj.trimEnd() }
@@ -2730,12 +2885,25 @@ private class JsInterpreter(
                 // Audit-14 #6: pad.repeat(len) allocated
                 // pad.length x len before the takeLast — repeat
                 // the pad only as often as the gap needs.
-                if (obj.length >= len || pad.isEmpty()) obj else (pad.repeat((len - obj.length + pad.length - 1) / pad.length) + obj).takeLast(len)
+                if (obj.length >= len || pad.isEmpty()) obj else {
+                    // Audit-25 #4: truncate the pad first — a
+                    // huge pad string must not be repeated whole
+                    // just to keep its last few characters.
+                    val needed = len - obj.length
+                    val padPart = if (pad.length >= needed) pad.takeLast(needed)
+                    else pad.repeat((needed + pad.length - 1) / pad.length).takeLast(needed)
+                    padPart + obj
+                }
             }
             "padEnd" -> nativeFn("padEnd") { args ->
                 val len = toNumber(args.getOrNull(0)).toInt().coerceIn(0, JS_MAX_NATIVE_SIZE); val pad = args.getOrNull(1)?.let { toJsString(it) } ?: " "
                 // Audit-14 #6: see padStart.
-                if (obj.length >= len || pad.isEmpty()) obj else (obj + pad.repeat((len - obj.length + pad.length - 1) / pad.length)).take(len)
+                if (obj.length >= len || pad.isEmpty()) obj else {
+                    val needed = len - obj.length
+                    val padPart = if (pad.length >= needed) pad.take(needed)
+                    else pad.repeat((needed + pad.length - 1) / pad.length).take(needed)
+                    obj + padPart
+                }
             }
             "toString" -> nativeFn("toString") { _ -> obj }
             "valueOf" -> nativeFn("valueOf") { _ -> obj }
@@ -2789,8 +2957,14 @@ private class JsInterpreter(
         for (arg in argNodes) {
             if (arg is SpreadExpr) {
                 when (val v = evalExpr(arg.expr, scope)) {
-                    is JsList -> args.addAll(v.elements)
-                    is String -> v.forEach { args.add(it.toString()) }
+                    is JsList -> {
+                        checkJsNativeSize(args.size.toLong() + v.elements.size, "spread args")
+                        args.addAll(v.elements)
+                    }
+                    is String -> {
+                        checkJsNativeSize(args.size.toLong() + v.length, "spread args")
+                        v.forEach { args.add(it.toString()) }
+                    }
                     else -> {}
                 }
             } else {
@@ -2937,6 +3111,9 @@ private fun parseJsonValue(src: String): Any? {
                     ws()
                     if (pos >= src.length || src[pos] != ':') fail()
                     pos++
+                    if (!props.containsKey(key)) {
+                        checkJsNativeSize(props.size.toLong() + 1, "JSON object")
+                    }
                     props[key] = parseValue(depth + 1)
                     ws()
                     if (pos >= src.length) fail()
@@ -2960,6 +3137,7 @@ private fun parseJsonValue(src: String): Any? {
                     return JsList(elems)
                 }
                 while (true) {
+                    checkJsNativeSize(elems.size.toLong() + 1, "JSON array")
                     elems.add(parseValue(depth + 1))
                     ws()
                     if (pos >= src.length) fail()
@@ -3048,6 +3226,7 @@ private fun stringifyJsonValue(value: Any?): String? {
             }
         }
         sb.append('"')
+        checkJsNativeSize(sb.length.toLong(), "JSON stringify")
         return sb.toString()
     }
     fun write(v: Any?, seen: MutableSet<Any>): String? = when (v) {
@@ -3056,22 +3235,28 @@ private fun stringifyJsonValue(value: Any?): String? {
         is Boolean -> v.toString()
         is Double -> if (v.isFinite()) toJsString(v) else "null"
         is String -> esc(v)
+        // Audit-25 #4: shared (non-cyclic) references expand
+        // multiplicatively when nested, so stringify output is
+        // capped at every level, not just the top.
         is JsList -> {
             if (!seen.add(v)) "null" else {
-                val body = v.elements.joinToString(",") {
-                    write(it, seen) ?: "null"
-                }
+                val body = cappedJoin(
+                    v.elements.map { write(it, seen) ?: "null" }, ","
+                )
                 seen.remove(v)
+                checkJsNativeSize(body.length.toLong() + 2, "JSON stringify")
                 "[$body]"
             }
         }
         is JsObject -> {
             if (!seen.add(v)) "null" else {
                 val parts = v.props.entries.mapNotNull { (k, prop) ->
-                    write(prop, seen)?.let { esc(k) + ":" + it }
+                    write(prop, seen)?.let { cappedConcat(cappedConcat(esc(k), ":"), it) }
                 }
                 seen.remove(v)
-                "{" + parts.joinToString(",") + "}"
+                val body = cappedJoin(parts, ",")
+                checkJsNativeSize(body.length.toLong() + 2, "JSON stringify")
+                "{$body}"
             }
         }
         else -> esc(toJsString(v))

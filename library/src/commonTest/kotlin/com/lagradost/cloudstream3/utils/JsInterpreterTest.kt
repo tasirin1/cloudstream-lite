@@ -1361,6 +1361,63 @@ class JsInterpreterTest {
         assertTrue(str("encodeURIComponent('hello world')").contains("%"))
     }
 
+    // Audit-25 #4: doubling a string/list by repeated
+    // self-concatenation must hit the native-size cap on the
+    // RESULT, not allocate until the heap dies. The eval
+    // fails (undefined) instead of returning a huge value.
+    @Test
+    fun stringDoublingHitsAllocationCap() {
+        assertEquals(
+            Unit,
+            evalJsInternal(
+                "var s = 'x'.repeat(600000); s = s + s; s.length"
+            )
+        )
+        assertEquals(
+            Unit,
+            evalJsInternal(
+                "var s = 'x'.repeat(600000); s += s; s.length"
+            )
+        )
+    }
+
+    @Test
+    fun arrayDoublingHitsAllocationCap() {
+        assertEquals(
+            Unit,
+            evalJsInternal(
+                "var a = new Array(600000); a = a.concat(a); a.length"
+            )
+        )
+        assertEquals(
+            Unit,
+            evalJsInternal(
+                "var a = new Array(600000); a.push(...a); a.length"
+            )
+        )
+    }
+
+    @Test
+    fun joinAndReplaceAllHitAllocationCap() {
+        assertEquals(
+            Unit,
+            evalJsInternal(
+                "var s = 'x'.repeat(600000); [s, s].join('').length"
+            )
+        )
+        assertEquals(
+            Unit,
+            evalJsInternal(
+                "var s = 'a'.repeat(1000); s.replaceAll('a', 'x'.repeat(2000)).length"
+            )
+        )
+    }
+
+    @Test
+    fun cyclicArrayToStringDoesNotRecurseForever() {
+        assertEquals("", str("var a = []; a.push(a); '' + a"))
+    }
+
     @Test
     fun tryCatchSwallowsThrownValue() {
         assertEquals(42.0, num("var r=0; try{throw 42}catch(e){r=e} r"))
