@@ -1090,6 +1090,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
 
     override fun showMirrorsDialogue() {
+        if (selectSourceDialog?.isShowing == true) return
         // Audit-26 #41: captured outside the try so the catch can
         // resume — it used to ask getIsPlaying() AFTER pausing,
         // which is always false, so a dialog-build failure left
@@ -1521,6 +1522,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun showTracksDialogue() {
+        if (selectTrackDialog?.isShowing == true) return
         var wasPlaying = false
         try {
             //println("CURRENT SELECTED :$currentSelectedSubtitles of $currentSubs")
