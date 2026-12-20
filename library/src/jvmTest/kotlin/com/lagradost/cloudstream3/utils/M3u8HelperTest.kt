@@ -17,6 +17,7 @@ class M3u8HelperTest {
     private lateinit var host: String
     private val requestedPaths: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val segment = ByteArray(256) { (it or 0x80).toByte() }
+    private var flakyHits = 0
 
     @BeforeTest
     fun setUp() {
@@ -25,7 +26,18 @@ class M3u8HelperTest {
         server.createContext("/") { exchange ->
             val path = exchange.requestURI.path
             requestedPaths += path
+            if (path == "/a/b/flaky.ts" && ++flakyHits == 1) {
+                exchange.responseHeaders.add("Retry-After", "0")
+                val err = "busy".encodeToByteArray()
+                exchange.sendResponseHeaders(503, err.size.toLong())
+                exchange.responseBody.use { it.write(err) }
+                return@createContext
+            }
             val body = when (path) {
+                "/a/b/flaky.m3u8" -> (
+                    "#EXTM3U\n#EXTINF:10.0,\nflaky.ts\n#EXT-X-ENDLIST\n"
+                    ).encodeToByteArray()
+                "/a/b/flaky.ts" -> segment
                 "/a/b/index.m3u8" -> playlist(key = null).encodeToByteArray()
                 "/a/b/encrypted.m3u8" -> playlist(key = "/keys/k.bin").encodeToByteArray()
                 "/a/b/aes.m3u8" -> aesPlaylist(keyLine = "#EXT-X-KEY:METHOD=AES-128,URI=\"/keys/k.bin\"").encodeToByteArray()
@@ -64,6 +76,20 @@ class M3u8HelperTest {
         appendLine("#EXTINF:10.0,")
         appendLine("//$host/proto/seg2.ts")
         appendLine("#EXT-X-ENDLIST")
+    }
+
+    // Audit-26 #16
+    @Test
+    fun segment503IsRetried() = runBlocking {
+        val data = M3u8Helper2.hslLazy(
+            M3u8Helper.M3u8Stream("http://$host/a/b/flaky.m3u8"),
+            requireAudio = false,
+        )
+        assertContentEquals(
+            segment,
+            data.resolveLinkSafe(0, tries = 3, failDelay = 1)
+        )
+        assertEquals(2, flakyHits)
     }
 
     @Test

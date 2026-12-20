@@ -56,6 +56,15 @@ private const val MAX_HLS_PLAYLIST_BYTES = 10_000_000L
 private const val MAX_HLS_SEGMENT_BYTES = 64_000_000L
 private const val MAX_HLS_KEY_BYTES = 65_536L
 
+// Audit-26 #16: 429/503 (and 408) are transient — the old
+// code turned every non-2xx into ErrorLoadingException,
+// which resolveLinkSafe treats as permanent and never
+// retries, so one rate-limit blip killed the segment.
+private class TransientHttpException(
+    val code: Int,
+    val retryAfterMs: Long?,
+) : Exception("transient HTTP $code")
+
 // Audit-25 #14: variant/segment/key/init URLs inside a
 // playlist are second-order. When the playlist the caller
 // chose is public, those entries must stay public too (a
@@ -454,6 +463,13 @@ object M3u8Helper2 {
                     // failed segment (same class as the
                     // AesHelper fix, Audit-10 #13).
                     throw e
+                } catch (e: TransientHttpException) {
+                    if (i < tries - 1) {
+                        delay(
+                            (e.retryAfterMs ?: failDelay)
+                                .coerceIn(0L, 30_000L)
+                        )
+                    }
                 } catch (e: ErrorLoadingException) {
                     // Audit-4 #20: permanent content failures (no
                     // data, ASCII error page) do not fix themselves
@@ -492,6 +508,13 @@ object M3u8Helper2 {
                     // failed segment (same class as the
                     // AesHelper fix, Audit-10 #13).
                     throw e
+                } catch (e: TransientHttpException) {
+                    if (i < tries - 1) {
+                        delay(
+                            (e.retryAfterMs ?: failDelay)
+                                .coerceIn(0L, 30_000L)
+                        )
+                    }
                 } catch (e: ErrorLoadingException) {
                     // Audit-4 #20: see resolveLinkWhileSafe.
                     return null
@@ -537,6 +560,15 @@ object M3u8Helper2 {
             val body = response.body
             try {
                 if (response.code !in 200..299) {
+                    if (response.code == 429 || response.code == 503 ||
+                        response.code == 408
+                    ) {
+                        throw TransientHttpException(
+                            response.code,
+                            response.headers["Retry-After"]
+                                ?.trim()?.toLongOrNull()?.times(1000L)
+                        )
+                    }
                     throw ErrorLoadingException("$what answered HTTP ${response.code}")
                 }
                 // Audit-24 #37: a 206 was accepted blind — wrong
