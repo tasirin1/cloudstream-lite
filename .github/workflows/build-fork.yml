@@ -17,8 +17,11 @@ on:
     # GitHub release automatically (see the last step).
     tags: [ 'v4.9.*' ]
     paths-ignore:
-      - '*.md'
-      - '*.json'
+      # Audit-27: '**/' so docs in subfolders also skip the
+      # build ('*.md' only matched the repo root). Note tag
+      # pushes ignore paths-ignore in GitHub Actions, so
+      # releases still always build.
+      - '**/*.md'
       - '**/wcokey.txt'
   workflow_dispatch:
 
@@ -30,7 +33,10 @@ permissions:
 
 concurrency:
   group: "fork-build-${{ github.ref }}"
-  cancel-in-progress: true
+  # Audit-27: never cancel a tag build — a re-push/rerun
+  # could kill the release build mid-publish. Branch builds
+  # still cancel superseded runs.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   build:
