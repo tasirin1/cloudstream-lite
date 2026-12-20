@@ -83,6 +83,26 @@ object ApkUpdater {
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         var read: Int
         var transferred: Long = 0
+        // Audit-27: without a digest, the declared size is
+        // the only integrity signal left — advisory cannot
+        // mean unbounded (a list declaring 100 KB could
+        // stream 99 MB unverified). Allow generous stale-list
+        // growth, not orders of magnitude. With a digest the
+        // exact check below protects, ceiling only.
+        val advisoryLimit = if (digest == null && length != null && length > 0) {
+            minOf(
+                MAX_PLUGIN_FILE_SIZE_BYTES,
+                maxOf(length + 1_000_000L, length * 3 / 2)
+            )
+        } else {
+            MAX_PLUGIN_FILE_SIZE_BYTES
+        }
+        // Audit-27: progress throttle — the callback drives
+        // Compose updateState; firing every 8 KB buffer
+        // recomposed the extensions screen thousands of
+        // times per plugin.
+        var lastProgressBytes = 0L
+        var lastProgressAt = 0L
         while ((readStream.read(buffer, 0, DEFAULT_BUFFER_SIZE)
                 .also { read = it }) >= 0
         ) {
@@ -107,15 +127,23 @@ object ApkUpdater {
             // same policy as the legacy downloadPluginToFile
             // path. Declared size still drives progress and the
             // truncated-stream check after the loop.
-            if (transferred > MAX_PLUGIN_FILE_SIZE_BYTES) {
+            if (transferred > advisoryLimit) {
                 throw IOException(
                     "Plugin download exceeded its size limit ($transferred bytes)"
                 )
             }
-            downloadProgress(transferred, length)
+            val now = System.currentTimeMillis()
+            if (transferred - lastProgressBytes >= 256 * 1024 ||
+                now - lastProgressAt >= 100
+            ) {
+                lastProgressBytes = transferred
+                lastProgressAt = now
+                downloadProgress(transferred, length)
+            }
             context.ensureActive()
         }
         writeStream.flush()
+        downloadProgress(transferred, length)
 
         // Audit-6 #28: only EXCEEDING the declared length was
         // checked. A stream that ends early (cut-off chunked
