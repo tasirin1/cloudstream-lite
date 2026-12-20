@@ -2251,7 +2251,10 @@ class GeneratorPlayer : FullScreenPlayer() {
             isVisible = true
 
             /** Focus instantly to make the focus color appear instantly */
-            if (show && !isShowing) {
+            // Audit-28 #12: not while a dialog owns focus or the
+            // controls are locked — the skip button appearing
+            // stole TV focus out of the dialog.
+            if (show && !isShowing && !isDialogOpen() && !isLocked) {
                 // Automatically request focus if the menu is not opened
                 playerBinding?.skipChapterButton?.requestFocus()
             }

@@ -1032,7 +1032,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         animateLayoutChanges()
         // Audit-27: only claim focus when showing the UI;
         // hiding it stole TV focus to a hidden button.
-        if (isShowing && playerBinding?.playerEpisodeOverlay?.isGone == true) {
+        // Audit-28 #12: showing controls must not pull focus
+        // out of an open dialog either.
+        if (isShowing && playerBinding?.playerEpisodeOverlay?.isGone == true &&
+            !isSelectDialogOpen()
+        ) {
             playerBinding?.playerPausePlay?.requestFocus()
         }
     }
