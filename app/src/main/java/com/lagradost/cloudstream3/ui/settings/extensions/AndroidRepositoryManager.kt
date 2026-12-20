@@ -270,10 +270,62 @@ object AndroidRepositoryManager : RepositoryManager {
         }
     }
 
+    /**
+     * The plugin list on screen can be up to 15 minutes stale
+     * (getPlugins caches), while the .cs3 at the URL is already
+     * a newer build — observed live: list showed MovieBoxHD
+     * v191/112 KB, the file was v193/114643 bytes, and install
+     * died on the stale size (then would have died on the
+     * stale digest). Re-read the repository manifest and
+     * plugin lists WITHOUT cache right before downloading and
+     * adopt the fresh size/digest/url for this internalName.
+     * Any failure falls back to the source as given.
+     */
+    private suspend fun refreshSource(
+        source: PluginDownloadSource
+    ): PluginDownloadSource = runCatching {
+        val repoUrl = parseRepoUrl(source.repositoryUrl)
+            ?.takeIf { it.isNotBlank() } ?: return source
+        val repo = com.lagradost.cloudstream3.utils.AppUtils.parseJson(
+            com.lagradost.cloudstream3.plugins.RepositoryManager
+                .readTextBounded(
+                    app.get(url = convertRawGitUrl(repoUrl), cacheTime = 0)
+                ) ?: return source,
+            com.lagradost.cloudstream3.plugins.Repository::class
+        )
+        for (listUrl in repo.pluginLists.take(10)) {
+            val plugins = com.lagradost.cloudstream3.utils.AppUtils
+                .parseJson(
+                    com.lagradost.cloudstream3.plugins.RepositoryManager
+                        .readTextBounded(
+                            app.get(
+                                url = convertRawGitUrl(
+                                    upgradeToHttps(listUrl)
+                                ),
+                                cacheTime = 0
+                            )
+                        ) ?: continue,
+                    Array<SitePlugin>::class
+                )
+            val fresh = plugins.firstOrNull {
+                it.internalName == source.internalName &&
+                    it.url.isNotBlank()
+            } ?: continue
+            return source.copy(
+                size = fresh.fileSize,
+                pluginUrl = upgradeToHttps(fresh.url),
+                digest = fresh.fileHash?.let { DigestPair.parse(it) }
+                    ?: source.digest
+            )
+        }
+        source
+    }.getOrDefault(source)
+
     private suspend fun downloadPluginLocked(
-        source: PluginDownloadSource,
+        givenSource: PluginDownloadSource,
         downloadProgress: (Long, Long?) -> Unit
     ): String = withContext(Dispatchers.IO) {
+        val source = refreshSource(givenSource)
         val context = CommonActivity.activity ?: throw ErrorLoadingException("No activity found")
         val file = getPluginPath(
             context = context,
