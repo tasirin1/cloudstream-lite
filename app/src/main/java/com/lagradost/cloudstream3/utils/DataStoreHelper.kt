@@ -93,24 +93,56 @@ class UserPreferenceDelegate<T : Any>(
  */
 object ProfilePin {
     private const val PREFIX = "sha256:"
+    // Audit-26 #92: salted + iterated format for new PINs.
+    // The old unsalted hash made every profile with the same
+    // PIN identical and rainbow-table trivial. Legacy
+    // "sha256:" and plaintext values still verify.
+    private const val SALTED_PREFIX = "sha256s:"
+    private const val ROUNDS = 50_000
 
-    fun hash(pin: String): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-            .digest("cs3-profile-pin:$pin".toByteArray(Charsets.UTF_8))
-        return PREFIX + digest.joinToString("") { "%02x".format(it) }
+    private fun digestHex(input: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(input)
+            .joinToString("") { "%02x".format(it) }
+
+    private fun saltedDigest(pin: String, saltHex: String): String {
+        var current = "cs3-profile-pin:$saltHex:$pin"
+        repeat(ROUNDS) { current = digestHex(current.toByteArray(Charsets.UTF_8)) }
+        return current
     }
 
-    fun isHashed(stored: String?): Boolean = stored?.startsWith(PREFIX) == true
+    fun hash(pin: String): String {
+        val salt = ByteArray(16)
+        java.security.SecureRandom().nextBytes(salt)
+        val saltHex = salt.joinToString("") { "%02x".format(it) }
+        return SALTED_PREFIX + saltHex + ":" + saltedDigest(pin, saltHex)
+    }
+
+    fun isHashed(stored: String?): Boolean =
+        stored?.startsWith(PREFIX) == true ||
+            stored?.startsWith(SALTED_PREFIX) == true
 
     fun matches(entered: String, stored: String?): Boolean {
         if (stored == null) return false
-        return if (isHashed(stored)) {
-            java.security.MessageDigest.isEqual(
-                hash(entered).toByteArray(Charsets.UTF_8),
-                stored.toByteArray(Charsets.UTF_8)
-            )
-        } else {
-            entered == stored
+        return when {
+            stored.startsWith(SALTED_PREFIX) -> {
+                val parts = stored.removePrefix(SALTED_PREFIX).split(":")
+                if (parts.size != 2) return false
+                java.security.MessageDigest.isEqual(
+                    saltedDigest(entered, parts[0]).toByteArray(Charsets.UTF_8),
+                    parts[1].toByteArray(Charsets.UTF_8)
+                )
+            }
+            stored.startsWith(PREFIX) -> {
+                val legacy = PREFIX + digestHex(
+                    "cs3-profile-pin:$entered".toByteArray(Charsets.UTF_8)
+                )
+                java.security.MessageDigest.isEqual(
+                    legacy.toByteArray(Charsets.UTF_8),
+                    stored.toByteArray(Charsets.UTF_8)
+                )
+            }
+            else -> entered == stored
         }
     }
 
