@@ -79,5 +79,6 @@ object SettingsProvidersScreen : SearchableSettings {
                 DubStatus.Subbed.name to stringResource(R.string.app_subbed_text),
             )
         )
+        )
     }
 }
