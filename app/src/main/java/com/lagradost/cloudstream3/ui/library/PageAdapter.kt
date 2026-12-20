@@ -69,11 +69,18 @@ class PageAdapter(
             binding.imageView.layoutParams = params
         }
 
-        val showProgress = item.episodesCompleted?.let{ it>0 } ?: false && item.episodesTotal != null
+        // Audit-27: Elvis binds looser than &&, so the old
+        // expression was completed?.let{...} ?: (false && ...)
+        // — with completed > 0 and total == null it showed the
+        // bar and assigned null to max/progress (NPE unboxing).
+        val completed = item.episodesCompleted
+        val total = item.episodesTotal
+        val showProgress = completed != null && completed > 0 &&
+            total != null && total > 0
         binding.watchProgress.isVisible = showProgress
         if (showProgress) {
-            binding.watchProgress.max = item.episodesTotal
-            binding.watchProgress.progress = item.episodesCompleted
+            binding.watchProgress.max = total
+            binding.watchProgress.progress = completed.coerceAtMost(total)
         }
 
         binding.imageText.text = item.name
