@@ -1570,25 +1570,24 @@ object VideoDownloadManager {
                 )
             )
 
-            // Audit-26 #30: an HTML/JSON error or geo-block
-            // page served with HTTP 200 (and a plausible
-            // Content-Length) was downloaded and marked done as
-            // an .mp4. The declared type is not proof of
-            // validity, but text/html is never a video or
-            // subtitle file, and application/json is never the
-            // mp4 this path writes.
+            // Audit-26 #30 + Audit-27: a declared HTML/JSON
+            // type can be an error/geo-block page — but it is
+            // also what plenty of legitimate CDNs declare for
+            // real mp4/subtitle files, and hard-rejecting it
+            // as INVALID_INPUT permanently skipped every such
+            // mirror. The header is advisory only now: log
+            // it, and let the byte checks decide (minimum
+            // size, subtitle maximum, final byte count).
             val declaredType = items.contentType
                 ?.substringBefore(';')?.trim()?.lowercase()
             if (declaredType == "text/html" ||
                 declaredType == "application/xhtml+xml" ||
                 (extension == "mp4" && declaredType == "application/json")
             ) {
-                fileStream.closeQuietly()
-                if (stream.startAt <= 0) {
-                    metadata.onDelete()
-                    stream.delete()
-                }
-                return@withContext DOWNLOAD_INVALID_INPUT
+                Log.w(
+                    TAG,
+                    "Suspicious content type $declaredType for .$extension download, continuing"
+                )
             }
 
             // Audit-27: declared total over the cap — do not
@@ -1948,20 +1947,27 @@ object VideoDownloadManager {
             val knownTotal = metadata.totalBytes
             // Audit-26 #30: a pending gap means missing bytes
             // in the middle regardless of whether the total was
-            // known (the old check only looked when it was), and
-            // a gross overshoot past the declared total means
-            // the tail is not this file. A small overshoot is
-            // tolerated: some hosts understate Content-Length
-            // on HEAD while serving the real, longer file.
-            val overshootLimit = knownTotal?.let {
-                it + maxOf(1_048_576L, it / 100)
-            }
+            // known (the old check only looked when it was).
+            // Audit-27: overshoot past the declared total is
+            // NOT a failure anymore. Hosts understate
+            // Content-Length on HEAD (or answer it for a
+            // different encode) while serving the real, longer
+            // file; failing it trapped the download in a
+            // resume/restart loop against a complete file.
+            // With no pending gap and every chunk resolved to
+            // EOF, the written bytes are the file.
             if (pendingData.isNotEmpty() ||
-                (knownTotal != null && metadata.bytesWritten < knownTotal) ||
-                (overshootLimit != null && metadata.bytesWritten > overshootLimit)
+                (knownTotal != null && metadata.bytesWritten < knownTotal)
             ) {
                 metadata.type = DownloadType.IsFailed
                 return@withContext metadata.failedStatus()
+            }
+            if (knownTotal != null && metadata.bytesWritten > knownTotal) {
+                Log.w(
+                    TAG,
+                    "Download overshoot: wrote ${metadata.bytesWritten} bytes, declared $knownTotal"
+                )
+                metadata.totalBytes = metadata.bytesWritten
             }
 
             metadata.type = DownloadType.IsDone
