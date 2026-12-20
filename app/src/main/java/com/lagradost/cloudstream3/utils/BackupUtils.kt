@@ -217,6 +217,13 @@ object BackupUtils {
         restoreDataStore: Boolean,
     ) {
         if (context == null) return
+        // Audit-26 #15: validate the whole file BEFORE writing
+        // anything. Jackson coercion + per-type maps let one
+        // key appear under several types (last write won
+        // silently), null string-sets and non-finite floats
+        // through; a hostile/corrupt backup half-applied.
+        validateBackupVars(backupFile.settings)
+        validateBackupVars(backupFile.datastore)
         if (restoreSettings) {
             context.restoreMap(backupFile.settings.bool, true)
             context.restoreMap(backupFile.settings.int, true)
@@ -255,6 +262,24 @@ object BackupUtils {
         // Make sure the library is fresh
         for (api in AccountManager.syncApis) {
             api.requireLibraryRefresh = true
+        }
+    }
+
+    private fun validateBackupVars(vars: BackupVars) {
+        val seen = HashSet<String>()
+        fun checkKeys(map: Map<String, *>? ) {
+            map?.keys?.forEach { key ->
+                require(key.isNotBlank()) { "Blank backup key" }
+                require(seen.add(key)) { "Duplicate backup key with conflicting types: $key" }
+            }
+        }
+        checkKeys(vars.bool); checkKeys(vars.int); checkKeys(vars.string)
+        checkKeys(vars.float); checkKeys(vars.long); checkKeys(vars.stringSet)
+        vars.float?.values?.forEach {
+            require(it.isFinite()) { "Non-finite float in backup" }
+        }
+        vars.stringSet?.forEach { (key, value) ->
+            require(value != null) { "Null string set in backup: $key" }
         }
     }
 
