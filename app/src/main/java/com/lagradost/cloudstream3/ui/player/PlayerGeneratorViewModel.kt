@@ -16,6 +16,7 @@ import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.ge
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.lagradost.cloudstream3.utils.SubtitleHelper
 import com.lagradost.cloudstream3.utils.videoskip.SkipAPI
 import com.lagradost.cloudstream3.utils.videoskip.VideoSkipStamp
 import kotlinx.collections.immutable.PersistentList
@@ -417,8 +418,31 @@ class PlayerGeneratorViewModel : ViewModel() {
             return true
         }
 
+        // Audit-25 #26: langFilterList holds language tags.
+        // Matching only the English name inside originalName
+        // dropped e.g. Indonesian subtitles named "Bahasa
+        // Indonesia" (English name "Indonesian") and ignored
+        // languageCode entirely. Match the code first, then
+        // English, localized and native names.
+        fun normalizeTag(tag: String?): String? =
+            tag?.trim()?.lowercase()?.replace('_', '-')
+                ?.substringBefore('-')
+                ?.let { if (it == "in") "id" else it }
+                ?.takeIf { it.isNotEmpty() }
+
+        val subtitleTag = normalizeTag(subtitle.getIETF_tag())
+            ?: normalizeTag(subtitle.languageCode)
         return langFilterList.any { lang ->
-            subtitle.originalName.contains(lang, ignoreCase = true)
+            val filterTag = normalizeTag(lang)
+            (subtitleTag != null && subtitleTag == filterTag) ||
+                listOfNotNull(
+                    SubtitleHelper.fromTagToEnglishLanguageName(lang),
+                    SubtitleHelper.fromTagToLanguageName(lang),
+                    SubtitleHelper.fromTagToLanguageName(lang, localizedTo = lang),
+                ).any { name ->
+                    name.isNotBlank() &&
+                        subtitle.originalName.contains(name, ignoreCase = true)
+                }
         }
     }
 
