@@ -86,12 +86,19 @@ abstract class AccountManager {
             return parsed
         }
 
+        // Audit-27 #12: returns whether the tokens actually
+        // reached disk. This used to fail silently (no context,
+        // encryption unavailable, async apply) while callers
+        // updated the in-memory cache anyway — login looked
+        // successful and vanished on restart, and a logout
+        // whose disk write failed resurrected on restart.
+        // Synchronous commit() so failure is known, not hoped.
         private fun writeAccountsToDisk(
             prefix: String,
             array: Array<AuthData>,
             profile: String = DataStoreHelper.currentAccount
-        ) {
-            val context = CloudStreamApp.context ?: return
+        ): Boolean {
+            val context = CloudStreamApp.context ?: return false
             val json = array.toJsonLiteral()
             // Audit-26 #65: never silently persist plaintext
             // tokens when encryption is unavailable/fails.
@@ -100,11 +107,11 @@ abstract class AccountManager {
                     "AccountManager",
                     "Token encryption unavailable; refusing plaintext storage for $prefix"
                 )
-                return
+                return false
             }
-            context.getSharedPrefs().edit {
-                putString(tokenPrefsKey(prefix, profile), encrypted)
-            }
+            return context.getSharedPrefs().edit()
+                .putString(tokenPrefsKey(prefix, profile), encrypted)
+                .commit()
         }
 
         // Audit-26 #14: the profile is an explicit parameter so
@@ -205,17 +212,23 @@ abstract class AccountManager {
             }
         }
 
+        // Audit-27 #12: disk first, cache second, honest result.
+        // The cache is only updated when the disk write landed,
+        // so login/logout state in memory never diverges from
+        // what a restart would load.
         fun updateAccounts(
             prefix: String,
             array: Array<AuthData>,
             profile: String = DataStoreHelper.currentAccount
-        ) {
+        ): Boolean {
             require(prefix != "NONE")
             // Audit-24 #33: every token write takes the write
             // lock itself (reentrant for callers holding it),
             // not only the callers that remembered to.
-            synchronized(accountsWriteLock) {
-                writeAccountsToDisk(prefix, array, profile)
+            return synchronized(accountsWriteLock) {
+                if (!writeAccountsToDisk(prefix, array, profile)) {
+                    return@synchronized false
+                }
                 // Audit-26 #14: only the live profile's cache
                 // may be updated; a late write for the previous
                 // profile must not replace the new one's tokens.
@@ -224,6 +237,7 @@ abstract class AccountManager {
                         cachedAccounts[prefix] = array
                     }
                 }
+                true
             }
         }
 

@@ -96,7 +96,21 @@ abstract class AuthRepo(open val api: AuthAPI) {
                 it.user.id != from.id || it.user.name != from.name
             }
             if (newAccounts.size < currentAccounts.size) {
-                AccountManager.updateAccounts(idPrefix, newAccounts.toTypedArray(), profile)
+                // Audit-27 #12: disk first, cache second (inside
+                // updateAccounts). If the removal did not reach
+                // disk, keep the account everywhere and do not
+                // invalidate its token server-side — a restart
+                // would resurrect a dead session otherwise.
+                if (!AccountManager.updateAccounts(
+                        idPrefix, newAccounts.toTypedArray(), profile
+                    )
+                ) {
+                    android.util.Log.e(
+                        "AuthRepo",
+                        "Logout for $idPrefix could not be stored; keeping account"
+                    )
+                    return@synchronized emptyList()
+                }
                 // Audit-14 #7: reset the selection ONLY when the
                 // removed account was the selected one. This used
                 // to reset unconditionally, so logging out an
@@ -234,7 +248,12 @@ abstract class AuthRepo(open val api: AuthAPI) {
             }
 
             val newAccounts = currentAccounts + newAccount
-            AccountManager.updateAccounts(idPrefix, newAccounts, profile)
+            // Audit-27 #12: a token that could not be stored
+            // is a failed login, not a session that silently
+            // evaporates on restart.
+            if (!AccountManager.updateAccounts(idPrefix, newAccounts, profile)) {
+                throw ErrorLoadingException("Could not store login securely")
+            }
             // Audit-14 #32: store the name with the id.
             AccountManager.updateAccountsId(idPrefix, user.id, user.name, profile)
         }
