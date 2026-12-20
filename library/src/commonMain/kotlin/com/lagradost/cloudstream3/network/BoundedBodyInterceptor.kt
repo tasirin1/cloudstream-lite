@@ -31,6 +31,19 @@ import kotlin.time.TimeSource
 // responses (player seeking, download resume) pass
 // untouched, as do responses with no Content-Type, which
 // large-file servers too often omit.
+//
+// Audit-28 (Sedang): the status check exempted exactly
+// the responses extractors also parse whole — a 403/404/
+// 500 error page (Cloudflare challenge, dead mirror) was
+// read into RAM unbounded, gzip bomb included, whatever
+// its Content-Type. Document types are now capped at
+// any status, and error statuses (>= 400) are capped
+// whatever the type (an error body is never a media
+// download; the download path rejects it anyway). 206
+// range responses stay exempt, as do 2xx media/archive/
+// octet-stream/missing-type bodies, which the player
+// and downloader legitimately stream through this
+// client.
 @InternalAPI
 class BoundedBodyInterceptor(
     private val maxBytes: Long = MAX_DOCUMENT_BYTES,
@@ -39,11 +52,20 @@ class BoundedBodyInterceptor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val response = chain.proceed(chain.request())
         val body = response.body ?: return response
-        if (response.code !in 200..299 || response.code == 206) {
+        // 206 = player seek / download resume slice;
+        // 204/304 carry no body worth bounding.
+        if (response.code == 206 || response.code == 204 ||
+            response.code == 304
+        ) {
             return response
         }
-        val contentType = body.contentType() ?: return response
-        if (!isDocumentType(contentType)) return response
+        val contentType = body.contentType()
+        val isError = response.code >= 400
+        if (!isError &&
+            (contentType == null || !isDocumentType(contentType))
+        ) {
+            return response
+        }
         // A truthful over-cap Content-Length fails fast
         // instead of streaming 32 MiB first; a lying or
         // absent one is caught by the limiting source.
@@ -73,6 +95,7 @@ class BoundedBodyInterceptor(
             subtype == "json" || subtype.endsWith("+json") ||
             subtype == "xml" || subtype.endsWith("+xml") ||
             subtype == "javascript" || subtype == "ecmascript" ||
+            subtype == "x-javascript" || subtype == "x-ecmascript" ||
             subtype == "x-www-form-urlencoded"
     }
 
