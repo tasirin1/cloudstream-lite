@@ -76,43 +76,38 @@ fun <T> SettingSearchResults(
     if (items.isEmpty() && searchKey.isNotEmpty()) {
         items = deferredItems()
     }
+    // Audit-26 #73: targeted cache eviction — dropping the
+    // cached items when the search clears means the next
+    // search rebuilds titles in the current locale/account
+    // instead of serving the first search's snapshot forever.
+    if (searchKey.isEmpty() && items.isNotEmpty()) {
+        items = persistentListOf()
+    }
 
-    LaunchedEffect(searchKey) {
-        if (searchKey.isEmpty()) {
-            result = null
-            return@LaunchedEffect
-        }
-        result = items.asSequence()
-            .flatMap { settingsData ->
-                settingsData.contents.asSequence()
-                    // Only search from enabled prefs and one with valid title
-                    .filter { it.enabled && it.title.isNotBlank() }
-                    // Flatten items contained inside *enabled* PreferenceGroup
-                    .flatMap { p ->
-                        when (p) {
-                            is Preference.PreferenceGroup -> {
-                                if (p.enabled) {
-                                    p.preferenceItems.asSequence()
-                                        .filter { it.enabled && it.title.isNotBlank() }
-                                        .map { p.title to it }
-                                } else {
-                                    emptySequence()
-                                }
-                            }
-
-                            is Preference.PreferenceItem<*, *> -> sequenceOf(null to p)
+    // Audit-26 #73: flatten + lowercase ONCE into an index;
+    // every keystroke used to re-walk all screens/groups and
+    // case-insensitively scan every title/subtitle.
+    val index = remember(items, isLtr) {
+        items.flatMap { settingsData ->
+            settingsData.contents
+                .filter { it.enabled && it.title.isNotBlank() }
+                .flatMap { p ->
+                    when (p) {
+                        is Preference.PreferenceGroup -> {
+                            if (p.enabled) {
+                                p.preferenceItems
+                                    .filter { it.enabled && it.title.isNotBlank() }
+                                    .map { p.title to it }
+                            } else emptyList()
                         }
+                        is Preference.PreferenceItem<*, *> -> listOf(null to p)
                     }
-                    // Don't show info preference
-                    .filterNot { it.second is Preference.PreferenceItem.InfoPreference }
-                    // Filter by search query
-                    .filter { (_, p) ->
-                        val inTitle = p.title.contains(searchKey, true)
-                        val inSummary = p.subtitle?.contains(searchKey, true) ?: false
-                        inTitle || inSummary // TODO filter out %s ? This is a bug-ish in mihon
-                    }
-                    // Map result data
-                    .map { (categoryTitle, p) ->
+                }
+                .filterNot { it.second is Preference.PreferenceItem.InfoPreference }
+                .map { (categoryTitle, p) ->
+                    Triple(
+                        p.title.lowercase(),
+                        p.subtitle?.lowercase(),
                         SearchResultItem(
                             navigation = settingsData.navigation,
                             title = p.title,
@@ -123,9 +118,23 @@ fun <T> SettingSearchResults(
                             ),
                             highlightKey = p.title,
                         )
-                    }
+                    )
+                }
+        }
+    }
+
+    LaunchedEffect(searchKey, index) {
+        if (searchKey.isEmpty()) {
+            result = null
+            return@LaunchedEffect
+        }
+        val needle = searchKey.lowercase()
+        result = index.asSequence()
+            .filter { (title, subtitle, _) ->
+                needle in title || (subtitle != null && needle in subtitle)
             }
-            .take(10) // Just take top 10 result for quicker result
+            .map { it.third }
+            .take(10)
             .toPersistentList()
     }
 
