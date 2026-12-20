@@ -371,6 +371,52 @@ object M3u8Helper2 {
         }
     }
 
+    // Audit-27 #6: every second-order URL a playlist
+    // names — segment/init/key/part URI lines and URI=
+    // attributes (EXT-X-KEY/MAP/MEDIA/I-FRAME-STREAM-INF/
+    // SESSION-KEY/SESSION-DATA/PART/PRELOAD-HINT/
+    // RENDITION-REPORT) — must stay public when the
+    // playlist itself is public. Variant URLs were already
+    // vetted individually, but the playlist was then
+    // republished as-is for the player, which happily
+    // resolved LAN audio/subtitle renditions, session keys
+    // and (for a media playlist) LAN segments/keys itself.
+    // EXT-X-DEFINE substitution runs first so a variable
+    // cannot smuggle the LAN address past the scan.
+    // data: URIs (inline keys/session data) never touch
+    // the network and stay allowed.
+    private fun playlistLeavesPublic(
+        playlistUrl: String,
+        text: String,
+    ): Boolean {
+        if (!isPublicHttpUrl(playlistUrl)) return false
+        val uriTags = listOf(
+            "#EXT-X-KEY:", "#EXT-X-MAP:", "#EXT-X-MEDIA:",
+            "#EXT-X-I-FRAME-STREAM-INF:", "#EXT-X-SESSION-KEY:",
+            "#EXT-X-SESSION-DATA:", "#EXT-X-PART:",
+            "#EXT-X-PRELOAD-HINT:", "#EXT-X-RENDITION-REPORT:",
+        )
+        val substituted = substituteHlsVariables(
+            text, playlistUrl, emptyMap()
+        )
+        for (rawLine in substituted.lineSequence()) {
+            val line = rawLine.trim().trimStart('\uFEFF')
+            if (line.isEmpty()) continue
+            val candidate = if (line.startsWith("#")) {
+                if (uriTags.none { line.startsWith(it) }) continue
+                parseHlsAttributes(line.substringAfter(':'))["URI"]
+            } else {
+                line
+            }?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            if (candidate.startsWith("data:", ignoreCase = true)) {
+                continue
+            }
+            val resolved = resolveUrl(playlistUrl, candidate)
+            if (!isPublicHttpUrl(resolved)) return true
+        }
+        return false
+    }
+
     @Throws
     suspend fun m3u8Generation(
         m3u8: M3u8Helper.M3u8Stream,
@@ -402,7 +448,10 @@ object M3u8Helper2 {
         val parsed = HlsPlaylistParser.parse(m3u8.streamUrl, response)
 
         var anyFound = false
-        var blockedVariants = false
+        // Audit-27 #6: see playlistLeavesPublic.
+        var blockedVariants = playlistLeavesPublic(
+            m3u8.streamUrl, response
+        )
         if (parsed != null) {
             for (video in parsed.variants) {
                 // The m3u8 should not be split it that causes a loss of audio, however this can not be done reliably
@@ -434,13 +483,13 @@ object M3u8Helper2 {
         // If it is not a "Master Playlist", or if it does not contain any playable "Media Playlist" or if it should return itself
         if (parsed == null || !anyFound || returnThis) {
             // Only include it if is a "Media Playlist" (any TS files are found), or if it is a "Master Playlist" (parsing is non null)
-            // A master with any blocked variant must not be
-            // published either: the player would resolve
-            // those same LAN variants itself.
-            if ((parsed != null && !blockedVariants) ||
+            // A playlist naming any blocked second-order
+            // URL must not be published either: the player
+            // would resolve those same LAN entries itself.
+            if (!blockedVariants && (parsed != null ||
                 response.lineSequence().any {
                     it.trim().trimStart('\uFEFF').startsWith("#EXTINF:")
-                }
+                })
             ) {
                 list += m3u8
             } else {
