@@ -109,7 +109,7 @@ class HubCloud : ExtractorApi() {
                         app.get("$link/download", referer = link, allowRedirects = false)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
-                    } catch (_: Throwable) {
+                    } catch (e: Error) { throw e } catch (_: Throwable) {
                         return@amap
                     }
                     val dlink = resolvePublicHttpUrl(

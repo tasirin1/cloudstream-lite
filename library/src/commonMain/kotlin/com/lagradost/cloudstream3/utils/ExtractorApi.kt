@@ -449,7 +449,7 @@ enum class ExtractorLinkType {
 private fun inferTypeFromUrl(url: String): ExtractorLinkType {
     val path = try {
         Url(url).encodedPath.decodeURLPart()
-    } catch (_: Throwable) {
+    } catch (e: Error) { throw e } catch (_: Throwable) {
         // don't log magnet links as errors
         null
     }
@@ -729,11 +729,20 @@ constructor(
         // Content-Length is not applicable to other types of formats
         if (this.type != ExtractorLinkType.VIDEO) return null
 
-        videoSize = videoSize ?: runCatching {
-            val response =
-                app.head(this.url, headers = headers, referer = referer, timeout = timeoutSeconds)
-            response.headers["Content-Length"]?.toLong()
-        }.getOrNull()
+        // Audit-26 #90: runCatching swallowed cancellation
+        // (and a bogus negative Content-Length was cached).
+        videoSize = videoSize ?: try {
+            val response = app.head(
+                this.url, headers = headers, referer = referer,
+                timeout = timeoutSeconds.coerceIn(1L, 60L)
+            )
+            response.headers["Content-Length"]?.trim()?.toLongOrNull()
+                ?.takeIf { it > 0 }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
 
         return videoSize
     }
@@ -1542,27 +1551,28 @@ suspend fun getPostForm(requestUrl: String, html: String): String? {
     ).text
 }
 
-fun ExtractorApi.fixUrl(url: String): String {
-    if (url.startsWith("http") ||
-        // Do not fix JSON objects when passed as urls.
-        url.startsWith("{\"")
+// Audit-26 #90: one shared fixUrl implementation (the
+// MainAPI and ExtractorApi copies had diverged: JSON-array
+// guard, scheme case, double slash when mainUrl ends in /).
+internal fun fixUrlAgainstBase(base: String, url: String): String {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty()) return ""
+    if (trimmed.startsWith("http://", true) ||
+        trimmed.startsWith("https://", true) ||
+        trimmed.startsWith("magnet:", true) ||
+        trimmed.startsWith("data:", true) ||
+        // Do not fix JSON objects/arrays when passed as urls.
+        trimmed.startsWith("{\"") || trimmed.startsWith("[")
     ) {
-        return url
+        return trimmed
     }
-    if (url.isEmpty()) {
-        return ""
-    }
-
-    val startsWithNoHttp = url.startsWith("//")
-    if (startsWithNoHttp) {
-        return "https:$url"
-    } else {
-        if (url.startsWith('/')) {
-            return mainUrl + url
-        }
-        return "$mainUrl/$url"
-    }
+    if (trimmed.startsWith("//")) return "https:$trimmed"
+    val cleanBase = base.trimEnd('/')
+    return if (trimmed.startsWith('/')) cleanBase + trimmed
+    else "$cleanBase/$trimmed"
 }
+
+fun ExtractorApi.fixUrl(url: String): String = fixUrlAgainstBase(mainUrl, url)
 
 abstract class ExtractorApi {
     abstract val name: String

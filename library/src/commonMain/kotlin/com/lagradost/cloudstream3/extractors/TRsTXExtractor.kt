@@ -57,7 +57,7 @@ open class TRsTX : ExtractorApi() {
                 app.post(fileUrl, referer = extRef).text
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
                 continue
             }
             if (!videoData.startsWith("http")) continue

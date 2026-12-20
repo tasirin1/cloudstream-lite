@@ -100,7 +100,7 @@ open class Filesim : ExtractorApi() {
                 ) ?: pageResponse
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
                 pageResponse
             }
         }

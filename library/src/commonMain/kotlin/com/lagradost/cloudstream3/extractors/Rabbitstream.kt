@@ -73,7 +73,7 @@ class Megacloud : Rabbitstream() {
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
                 null
             }
         }
@@ -138,7 +138,7 @@ open class Rabbitstream : ExtractorApi() {
                 ).forEach(callback)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
                 // skip this source, keep the rest
             }
         }
@@ -154,7 +154,7 @@ open class Rabbitstream : ExtractorApi() {
                 subtitleCallback.invoke(newSubtitleFile(label, file))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
             }
         }
     }

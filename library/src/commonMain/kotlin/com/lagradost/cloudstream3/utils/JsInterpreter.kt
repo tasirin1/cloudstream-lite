@@ -2114,7 +2114,7 @@ private class JsInterpreter(
             // enclosing coroutine has been cancelled and must propagate so that the
             // coroutine can clean up correctly.
             throw e
-        } catch (t: Throwable) {
+        } catch (e: Error) { throw e } catch (t: Throwable) {
             logError(t)
             Unit
         }

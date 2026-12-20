@@ -1076,9 +1076,20 @@ object M3u8Helper2 {
 
                 line.startsWith("#EXT-X-BYTERANGE:") -> {
                     val value = line.removePrefix("#EXT-X-BYTERANGE:").trim()
-                    pendingRangeLength = value.substringBefore('@').toLongOrNull()
-                    pendingRangeOffset = value.substringAfter('@', "")
-                        .toLongOrNull()
+                    // Audit-26 #90: validate here — a huge
+                    // length/offset overflowed lastRangeEnd
+                    // arithmetic below and wrapped negative.
+                    val len = value.substringBefore('@').toLongOrNull()
+                    val off = value.substringAfter('@', "").toLongOrNull()
+                    pendingRangeLength = len?.takeIf {
+                        it in 1..MAX_HLS_SEGMENT_BYTES
+                    }
+                    pendingRangeOffset = off?.takeIf { it >= 0 }
+                    if (len != null && pendingRangeLength == null) {
+                        throw IllegalStateException(
+                            "Invalid EXT-X-BYTERANGE length: $value"
+                        )
+                    }
                 }
 
                 line.startsWith("#EXT-X-MAP:") -> {
@@ -1121,6 +1132,11 @@ object M3u8Helper2 {
                         null
                     }
                     if (rangeLength != null && rangeStart != null) {
+                        if (rangeLength > Long.MAX_VALUE - rangeStart) {
+                            throw IllegalStateException(
+                                "EXT-X-BYTERANGE overflow"
+                            )
+                        }
                         lastRangeUrl = url
                         lastRangeEnd = rangeStart + rangeLength
                     }

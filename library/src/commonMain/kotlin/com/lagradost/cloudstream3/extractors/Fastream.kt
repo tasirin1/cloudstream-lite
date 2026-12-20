@@ -47,7 +47,7 @@ open class Fastream : ExtractorApi() {
                     JwPlayerHelper.extractStreamLinks(unPacked, name, mainUrl, callback, subtitleCallback)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
-                } catch (_: Throwable) {
+                } catch (e: Error) { throw e } catch (_: Throwable) {
                     // one bad script must not kill its siblings
                 }
             }

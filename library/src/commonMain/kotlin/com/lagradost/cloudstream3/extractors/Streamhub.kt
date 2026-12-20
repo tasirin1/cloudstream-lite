@@ -38,7 +38,7 @@ open class Streamhub : ExtractorApi() {
             val jsEval = response.substring(evalAt + 4, endAt)
             val unPacked = try {
                 JsUnpacker("eval$jsEval").unpack()
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
                 null
             } ?: continue
             val link = hoistedRegex2.find(unPacked)?.groupValues?.get(1)

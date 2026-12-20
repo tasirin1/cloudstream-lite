@@ -35,7 +35,7 @@ open class StreamSilk : ExtractorApi() {
                 JsHunter(hunted).dehunt()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
                 null
             } ?: continue
             val link = resolvePublicHttpUrl(
@@ -55,7 +55,7 @@ open class StreamSilk : ExtractorApi() {
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
                 emptyList()
             }
             if (links.isNotEmpty()) {

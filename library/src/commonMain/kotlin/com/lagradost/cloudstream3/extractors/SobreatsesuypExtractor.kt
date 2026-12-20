@@ -52,7 +52,7 @@ open class Sobreatsesuyp : ExtractorApi() {
                 app.post("$mainUrl/playlist/${item.file.substring(1)}.txt", referer = extRef).text
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
                 continue
             }
             if (!videoData.startsWith("http")) continue

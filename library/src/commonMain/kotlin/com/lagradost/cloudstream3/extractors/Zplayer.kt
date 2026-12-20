@@ -49,7 +49,7 @@ open class ZplayerV2 : ExtractorApi() {
                     getAndUnpack(script.data())
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
-                } catch (_: Throwable) {
+                } catch (e: Error) { throw e } catch (_: Throwable) {
                     return@forEach
                 }
                 val found = hoistedRegex1.findAll(testdata).map {
@@ -72,7 +72,7 @@ open class ZplayerV2 : ExtractorApi() {
                         )
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
-                    } catch (_: Throwable) {
+                    } catch (e: Error) { throw e } catch (_: Throwable) {
                         emptyList()
                     }
                 }

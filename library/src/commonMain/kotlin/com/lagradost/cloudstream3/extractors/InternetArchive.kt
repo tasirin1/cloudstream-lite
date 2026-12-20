@@ -50,7 +50,12 @@ open class InternetArchive : ExtractorApi() {
         val document = archivedItems[url] ?: run {
             try {
                 val doc = app.get(url).document
-                archivedItems[url] = doc
+                // Audit-26 #90: count was bounded, entry size
+                // was not — one huge directory listing pinned
+                // megabytes per cached item.
+                if (doc.html().length <= 1_000_000) {
+                    archivedItems[url] = doc
+                }
                 doc
             } catch (e: CancellationException) {
                 // Audit-11 #13: cancellation is not a load

@@ -183,7 +183,7 @@ open class StreamSB : ExtractorApi() {
                 ).forEach(callback)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
                 // subtitles below still apply
             }
         }

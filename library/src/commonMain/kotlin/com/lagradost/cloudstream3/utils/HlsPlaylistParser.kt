@@ -1702,14 +1702,15 @@ object HlsPlaylistParser {
         baseUri: String,
         inheritedVariables: Map<String, String> = emptyMap()
     ): HlsMultivariantPlaylist {
-        val urlToVariantInfos: HashMap<Url, ArrayList<VariantInfo>?> =
-            HashMap<Url, ArrayList<VariantInfo>?>()
+        // Audit-26 #90: urlToVariantInfos was built per
+        // parse and never read; closedCaptions local was
+        // always empty. Both dead allocations removed (the
+        // playlist field stays for API compatibility).
         val variableDefinitions = HashMap<String, String>()
         val variants: ArrayList<Variant> = ArrayList<Variant>()
         val videos: ArrayList<Rendition> = ArrayList<Rendition>()
         val audios: ArrayList<Rendition> = ArrayList<Rendition>()
         val subtitles: ArrayList<Rendition> = ArrayList<Rendition>()
-        val closedCaptions: ArrayList<Rendition> = ArrayList<Rendition>()
         val mediaTags = ArrayList<String>()
         val sessionKeyDrmInitData: ArrayList<DrmInitData> = ArrayList<DrmInitData>()
         val tags = ArrayList<String>()
@@ -1930,21 +1931,6 @@ object HlsPlaylistParser {
                 // URI line above is already consumed either way.
                 if (variants.size >= 2048) continue
                 variants.add(variant)
-                var variantInfosForUrl: ArrayList<VariantInfo>? = urlToVariantInfos[url]
-                if (variantInfosForUrl == null) {
-                    variantInfosForUrl = ArrayList()
-                    urlToVariantInfos[url] = variantInfosForUrl
-                }
-                variantInfosForUrl.add(
-                    VariantInfo(
-                        averageBitrate,
-                        peakBitrate,
-                        videoGroupId,
-                        audioGroupId,
-                        subtitlesGroupId,
-                        closedCaptionsGroupId
-                    )
-                )
             }
         }
 
@@ -2112,7 +2098,7 @@ object HlsPlaylistParser {
             videos = videos,
             audios = audios,
             subtitles = subtitles,
-            closedCaptions = closedCaptions,
+            closedCaptions = emptyList(),
             muxedAudioFormat = muxedAudioFormat,
             muxedCaptionFormats = muxedCaptionFormats,
             hasIndependentSegments = hasIndependentSegmentsTag,

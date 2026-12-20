@@ -157,7 +157,7 @@ object GogoHelper {
                 invokeGogoSource(source.copy(file = file), callback)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
                 // skip this source
             }
         }

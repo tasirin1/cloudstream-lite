@@ -44,7 +44,7 @@ open class Jeniusplay : ExtractorApi() {
                 ).forEach(callback)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
                 // fall through to packed scripts
             }
         }
@@ -56,7 +56,7 @@ open class Jeniusplay : ExtractorApi() {
                     JwPlayerHelper.extractStreamLinks(unpacked, name, mainUrl, callback, subtitleCallback)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
-                } catch (_: Throwable) {
+                } catch (e: Error) { throw e } catch (_: Throwable) {
                     // one bad script must not kill the rest
                 }
             }

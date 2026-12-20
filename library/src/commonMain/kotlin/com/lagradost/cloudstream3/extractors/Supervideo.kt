@@ -34,7 +34,7 @@ open class Supervideo : ExtractorApi() {
             val jstounpack = response.substring(evalAt + 4, endAt)
             val unpacked = try {
                 JsUnpacker(jstounpack).unpack()
-            } catch (_: Throwable) {
+            } catch (e: Error) { throw e } catch (_: Throwable) {
                 null
             } ?: continue
             if (JwPlayerHelper.extractStreamLinks(

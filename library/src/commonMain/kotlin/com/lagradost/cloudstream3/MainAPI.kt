@@ -24,6 +24,7 @@ import com.lagradost.cloudstream3.utils.SubtitleHelper.fromLanguageToTagIETF
 import com.lagradost.nicehttp.RequestBodyTypes
 import io.ktor.http.Url
 import io.ktor.http.URLBuilder
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.encodedPath
 import io.ktor.http.takeFrom
 import okhttp3.Interceptor
@@ -220,9 +221,14 @@ object APIHolder {
                 (_url.protocol.name + "://" + _url.host + ":443").encodeToByteArray(),
             ).replace("\n", "").replace("=", ".")
 
+            // Audit-26 #90: query values were interpolated
+            // raw — a key/token/domain containing +/&/= (the
+            // base64 domain routinely does) corrupted the
+            // request.
             val vToken =
                 app.get(
-                    "https://www.google.com/recaptcha/api.js?render=$key",
+                    "https://www.google.com/recaptcha/api.js?render=" +
+                        key.encodeURLParameter(),
                     referer = referer,
                     cacheTime = 0
                 )
@@ -230,12 +236,18 @@ object APIHolder {
                     .substringAfter("releases/")
                     .substringBefore("/")
             val recapToken =
-                app.get("https://www.google.com/recaptcha/api2/anchor?ar=1&hl=en&size=invisible&cb=cs3&k=$key&co=$domain&v=$vToken")
+                app.get(
+                    "https://www.google.com/recaptcha/api2/anchor?ar=1&hl=en&size=invisible&cb=cs3" +
+                        "&k=${key.encodeURLParameter()}" +
+                        "&co=${domain.encodeURLParameter()}" +
+                        "&v=${vToken.encodeURLParameter()}"
+                )
                     .document
                     .selectFirst("#recaptcha-token")?.attr("value")
             if (recapToken != null) {
                 return app.post(
-                    "https://www.google.com/recaptcha/api2/reload?k=$key",
+                    "https://www.google.com/recaptcha/api2/reload?k=" +
+                        key.encodeURLParameter(),
                     data = mapOf(
                         "v" to vToken,
                         "k" to key,
@@ -296,7 +308,13 @@ object APIHolder {
                 synchronized(trackerCache) { trackerCache[mainTitle] }
                     ?: searchAnilist(mainTitle)?.also {
                         synchronized(trackerCache) {
-                            if (trackerCache.size >= 200) trackerCache.clear()
+                            // Audit-26 #90: evict eldest, not
+                            // the whole cache at the bound.
+                            while (trackerCache.size >= 200) {
+                                trackerCache.remove(
+                                    trackerCache.keys.firstOrNull() ?: break
+                                )
+                            }
                             trackerCache[mainTitle] = it
                         }
                     } ?: return null
@@ -742,27 +760,8 @@ fun MainAPI.fixUrlNull(url: String?): String? {
     return fixUrl(url)
 }
 
-fun MainAPI.fixUrl(url: String): String {
-    if (url.startsWith("http") ||
-        // Do not fix JSON objects and arrays when passed as urls.
-        url.startsWith("{\"") || url.startsWith("[")
-    ) {
-        return url
-    }
-    if (url.isEmpty()) {
-        return ""
-    }
-
-    val startsWithNoHttp = url.startsWith("//")
-    if (startsWithNoHttp) {
-        return "https:$url"
-    } else {
-        if (url.startsWith('/')) {
-            return mainUrl + url
-        }
-        return "$mainUrl/$url"
-    }
-}
+fun MainAPI.fixUrl(url: String): String =
+    fixUrlAgainstBase(mainUrl, url) // Audit-26 #90: shared impl
 
 /**
  * Sort the urls based on quality
@@ -1397,7 +1396,7 @@ fun MainAPI.updateUrl(url: String): String {
             parameters.clear()
             parameters.appendAll(original.parameters)
         }.buildString()
-    } catch (t: Throwable) {
+    } catch (e: Error) { throw e } catch (t: Throwable) {
         logError(t)
         url
     }
