@@ -1287,24 +1287,36 @@ object VideoDownloadManager {
 
         var downloadLength: Long? = null
 
+        // Audit-26 #5: a partial file LONGER than the remote
+        // total (content replaced/shrunk since the partial was
+        // written) made downloadLength negative and the chunk
+        // table size negative too — NegativeArraySizeException
+        // crashed the download before downloadThing's
+        // startAt > totalLength restart check could run. Clamp
+        // to zero here; the caller still sees totalLength <
+        // startAt and restarts the file from scratch, and
+        // startAt == totalLength stays the empty-table success.
+        val remainingLength = contentLength?.let {
+            (it - startByte.coerceAtLeast(0)).coerceAtLeast(0)
+        }
+
         val ranges = if (!hasRangeSupport) {
             // is the equivalent of [0..EOF] as we cant resume, nor can parallelize it
             downloadLength = contentLength
             LongArray(1) { 0 }
         } else if (contentLength == null || contentLength < maximumSmallSize) {
-            if (contentLength != null) {
-                downloadLength = contentLength - startByte
-            }
+            downloadLength = remainingLength
             // is the equivalent of [startByte..EOF] as we don't know the size we can only do one
             // connection
             LongArray(1) { startByte }
         } else {
-            downloadLength = contentLength - startByte
+            downloadLength = remainingLength
             // div with ceiling as
             // this makes the last part "unknown ending" and it will break at EOF
             // so eg startByte = 0, downloadLength = 13, chuckSize = 10
             // = LongArray(2) { 0, 10 } = [0,10) + [10..EOF]
-            LongArray(((downloadLength + chuckSize - 1) / chuckSize).toInt()) { idx ->
+            val remaining = remainingLength ?: 0
+            LongArray(((remaining + chuckSize - 1) / chuckSize).toInt()) { idx ->
                 startByte + idx * chuckSize
             }
         }
