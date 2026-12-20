@@ -21,11 +21,7 @@ import com.lagradost.cloudstream3.ui.settings.SettingsAccount.Companion.showLogi
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.BackupUtils
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator.authCallback
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator.biometricPrompt
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator.deviceHasPasswordPinLock
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator.isAuthEnabled
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator.promptInfo
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator.startBiometricAuthentication
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialogText
 import com.lagradost.cloudstream4.AppSettings
@@ -47,15 +43,22 @@ object SettingsAccountScreen : SearchableSettings, BiometricAuthenticator.Biomet
         settings.security.biometrics.set(enabled)
     }
 
+    // Audit-25 #11: the desired value is only written after a
+    // successful authentication; the switch itself writes
+    // nothing (onValueChanged returns false) and an error
+    // leaves the stored value untouched instead of flipping it.
+    private var pendingBiometricValue: Boolean? = null
+
     override fun onAuthenticationError() {
-        val context = activity ?: return
-        updateAuthPreference(context, !isAuthEnabled(context))
+        pendingBiometricValue = null
     }
 
     override fun onAuthenticationSuccess() {
         val context = activity ?: return
+        val enabled = pendingBiometricValue ?: return
+        pendingBiometricValue = null
 
-        if (isAuthEnabled(context)) {
+        if (enabled) {
             updateAuthPreference(context, true)
             BackupUtils.backup(context)
             context.showBottomDialogText(
@@ -116,21 +119,20 @@ object SettingsAccountScreen : SearchableSettings, BiometricAuthenticator.Biomet
                         title = stringResource(R.string.biometric_setting),
                         subtitle = stringResource(R.string.biometric_setting_summary),
                         icon = painterResource(R.drawable.ic_fingerprint),
-                        onValueChanged = { _ ->
+                        onValueChanged = { value ->
                             val activity =
                                 activity as? FragmentActivity ?: return@SwitchPreference false
 
                             if (deviceHasPasswordPinLock(activity)) {
+                                pendingBiometricValue = value
                                 startBiometricAuthentication(
-                                    activity, R.string.biometric_authentication_title, false
+                                    activity, R.string.biometric_authentication_title, false,
+                                    callback = this@SettingsAccountScreen,
                                 )
-                                promptInfo?.let {
-                                    authCallback = this
-                                    biometricPrompt?.authenticate(it)
-                                }
                             }
 
-                            return@SwitchPreference true
+                            // Written only on authentication success.
+                            return@SwitchPreference false
                         })
                 )
             )

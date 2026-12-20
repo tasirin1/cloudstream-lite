@@ -160,16 +160,24 @@ object BiometricAuthenticator {
     }
 
     // function to start authentication in any fragment or activity
-    fun startBiometricAuthentication(activity: FragmentActivity, title: Int, setDeviceCred: Boolean) {
+    // Audit-25 #11: this function already calls authenticate();
+    // callers used to call it again on the same prompt, and the
+    // settings screen had to re-point authCallback afterwards
+    // because the activity overwrote it. One authenticate, with
+    // the callback chosen by the caller.
+    fun startBiometricAuthentication(
+        activity: FragmentActivity,
+        title: Int,
+        setDeviceCred: Boolean,
+        callback: BiometricCallback? = null,
+    ) {
         initializeBiometrics(activity)
-        authCallback = activity as? BiometricCallback
+        authCallback = callback ?: activity as? BiometricCallback
         if (isBiometricHardWareAvailable()) {
-            authCallback = activity as? BiometricCallback
             authenticationDialog(activity, title, setDeviceCred)
             promptInfo?.let { biometricPrompt?.authenticate(it) }
         } else {
             if (deviceHasPasswordPinLock(activity)) {
-                authCallback = activity as? BiometricCallback
                 authenticationDialog(activity, R.string.password_pin_authentication_title, true)
                 promptInfo?.let { biometricPrompt?.authenticate(it) }
 
