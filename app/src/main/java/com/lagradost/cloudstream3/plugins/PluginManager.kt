@@ -909,7 +909,33 @@ object PluginManager {
         }
         //Log.i(TAG, "notDownloadedPlugins => ${notDownloadedPlugins.toJson()}")
 
-        notDownloadedPlugins.amapLimited(4) { pluginData -> // Audit-26 #61
+        // Audit-27: total ceiling for one auto-download run.
+        // Per-file caps alone let a repository list queue
+        // hundreds of plugins (gigabytes, hours of dex loads)
+        // from one settings toggle. Unknown sizes count as a
+        // typical plugin so they cannot bypass the budget.
+        val maxAutoPlugins = 100
+        val maxAutoBytes = 300_000_000L
+        var autoBytes = 0L
+        val cappedPlugins = notDownloadedPlugins.filter { pluginData ->
+            val size = pluginData.onlineData.plugin.fileSize
+                ?.takeIf { it > 0 } ?: 5_000_000L
+            if (autoBytes + size > maxAutoBytes) {
+                false
+            } else {
+                autoBytes += size
+                true
+            }
+        }.take(maxAutoPlugins)
+        if (cappedPlugins.size < notDownloadedPlugins.size) {
+            Log.w(
+                TAG,
+                "Auto-download capped: ${cappedPlugins.size}/" +
+                    "${notDownloadedPlugins.size} plugins, $autoBytes bytes"
+            )
+        }
+
+        cappedPlugins.amapLimited(4) { pluginData -> // Audit-26 #61
             downloadPlugin(
                 activity,
                 pluginData.onlineData.plugin.url,
