@@ -4,6 +4,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
+import androidx.appcompat.app.AlertDialog
+import com.lagradost.cloudstream3.actions.temp.CloudStreamPackage
 import androidx.appcompat.app.AppCompatActivity
 import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.R
@@ -80,15 +82,66 @@ class DownloadedPlayerActivity : AppCompatActivity() {
         attachBackPressedCallback("DownloadedPlayerActivity") { moveTaskToBack(true) }
     }
 
+    // Audit-27 #8: this activity is exported (external player /
+    // share target), so ANY app can deliver these intents.
+    // content:// (a file the user picked/shared, with its grant)
+    // plays directly; network links and the CloudStreamPackage
+    // link extras need an explicit confirmation showing the
+    // target, and every other scheme (file:, intent:, …) is
+    // rejected instead of being handed to the player.
+    private fun confirmPlay(label: String, action: () -> Unit) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.play_with_app_name)
+            .setMessage(getString(R.string.confirm_play_external_link, label))
+            .setPositiveButton(android.R.string.ok) { _, _ -> action() }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                finishAndRemoveTask()
+            }
+            .setOnCancelListener { finishAndRemoveTask() }
+            .show()
+    }
+
+    private fun playExternalLink(url: String) {
+        val uri = safe { android.net.Uri.parse(url.trim()) }
+        val scheme = uri?.scheme?.lowercase()
+        val host = uri?.host
+        when {
+            scheme == "magnet" -> confirmPlay("magnet:…") {
+                playLink(this, url.trim())
+            }
+            (scheme == "http" || scheme == "https") && !host.isNullOrBlank() ->
+                confirmPlay("$scheme://$host/…") { playLink(this, url.trim()) }
+            else -> finishAndRemoveTask()
+        }
+    }
+
+    private fun playExternalUri(uri: android.net.Uri) {
+        when (uri.scheme?.lowercase()) {
+            "content" -> playUri(this, uri)
+            "magnet", "http", "https" -> playExternalLink(uri.toString())
+            else -> finishAndRemoveTask()
+        }
+    }
+
     private fun handleIntent(intent: Intent) {
         val data = intent.data
-        if (OfflinePlaybackHelper.playIntent(activity = this, intent = intent)) {
+        // CloudStreamPackage extras carry arbitrary link +
+        // subtitle URLs from the sender: confirm first, and
+        // only then let the helper parse/play them.
+        val packageLinks =
+            safe { intent.getStringArrayExtra(CloudStreamPackage.LINKS_EXTRA) }
+        if (!packageLinks.isNullOrEmpty()) {
+            confirmPlay("${packageLinks.size} link(s)") {
+                if (!OfflinePlaybackHelper.playIntent(activity = this, intent = intent)) {
+                    finishAndRemoveTask()
+                }
+            }
             return
         }
 
         if (
             intent.action == Intent.ACTION_SEND ||
-            intent.action == Intent.ACTION_OPEN_DOCUMENT ||
             intent.action == Intent.ACTION_VIEW
         ) {
             val extraText = safe { intent.getStringExtra(Intent.EXTRA_TEXT) }
@@ -96,10 +149,10 @@ class DownloadedPlayerActivity : AppCompatActivity() {
             val item = if (cd != null && cd.itemCount > 0) cd.getItemAt(0) else null
             val url = item?.text?.toString()
             when {
-                item?.uri != null -> playUri(this, item.uri)
-                url != null -> playLink(this, url)
-                data != null -> playUri(this, data)
-                extraText != null -> playLink(this, extraText)
+                item?.uri != null -> playExternalUri(item.uri)
+                url != null -> playExternalLink(url)
+                data != null -> playExternalUri(data)
+                extraText != null -> playExternalLink(extraText)
                 else -> finishAndRemoveTask()
             }
         } else if (data?.scheme == "content") {

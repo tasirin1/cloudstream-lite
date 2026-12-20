@@ -95,6 +95,9 @@
              the app and inspect its data; a production build has
              no use for it. -->
 
+        <!-- Audit-27 #8: exported on purpose (external video
+             player / share target), so the handler validates
+             schemes and confirms network links before playing. -->
         <activity
             android:name=".ui.player.DownloadedPlayerActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
@@ -120,12 +123,12 @@
 
                 <category android:name="android.intent.category.DEFAULT" />
 
-                <data android:mimeType="*/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.OPEN_DOCUMENT" />
 
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />

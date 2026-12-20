@@ -318,6 +318,9 @@
     <string name="pref_category_backup">Cadangkan</string>
     <string name="pref_category_extensions">Ekstensi</string>
     <string name="play_with_app_name">Putar di CloudStream</string>
+    <string name="confirm_play_external_link">Putar tautan ini dari aplikasi lain?\n\n%1$s</string>
+    <string name="confirm_fetch_repository">Ambil repositori ini? Plugin-nya berjalan dengan akses penuh ke aplikasi. Lanjutkan hanya bila Anda memercayainya.\n\n%1$s</string>
+    <string name="confirm_reload_local_plugins">Muat ulang plugin lokal? Ini diminta aplikasi lain atau sebuah tautan.</string>
     <string name="pref_filter_search_quality">Sembunyikan kualitas video terpilih di pencarian</string>
     <string name="season_format">%1$s %2$d%3$s</string>
     <string name="livestreams">Siaran langsung</string>
