@@ -1095,11 +1095,34 @@ class UpdatedMatroskaExtractor private constructor(
                                 blockSampleSizes[sampleIndex] = 0
                                 var byteValue: Int
                                 do {
-                                    readScratch(input, ++headerSize)
+                                    // Audit-27: header/sizes are
+                                    // declared bytes; cap them at
+                                    // the block size so scratch
+                                    // cannot grow unbounded and
+                                    // the Int total cannot wrap.
+                                    if (++headerSize > contentSize) {
+                                        throw ParserException.createForMalformedContainer(
+                                            "Xiph lacing header exceeds block size",
+                                            null
+                                        )
+                                    }
+                                    readScratch(input, headerSize)
                                     byteValue = scratch.data[headerSize - 1].toInt() and 0xFF
                                     blockSampleSizes[sampleIndex] += byteValue
+                                    if (blockSampleSizes[sampleIndex] > contentSize) {
+                                        throw ParserException.createForMalformedContainer(
+                                            "Xiph lacing sample size exceeds block size",
+                                            null
+                                        )
+                                    }
                                 } while (byteValue == 0xFF)
                                 totalSamplesSize += blockSampleSizes[sampleIndex]
+                                if (totalSamplesSize > contentSize) {
+                                    throw ParserException.createForMalformedContainer(
+                                        "Xiph lacing total exceeds block size",
+                                        null
+                                    )
+                                }
                                 sampleIndex++
                             }
                             blockSampleSizes[blockSampleCount - 1] =
@@ -1145,12 +1168,28 @@ class UpdatedMatroskaExtractor private constructor(
                                     )
                                 }
                                 val intReadValue = readValue.toInt()
-                                blockSampleSizes[sampleIndex] =
-                                    if (sampleIndex == 0)
-                                        intReadValue
-                                    else
-                                        blockSampleSizes[sampleIndex - 1] + intReadValue
+                                val sampleSize = if (sampleIndex == 0) {
+                                    intReadValue.toLong()
+                                } else {
+                                    blockSampleSizes[sampleIndex - 1].toLong() + intReadValue
+                                }
+                                // Audit-27: reject giant/negative
+                                // declared sizes before they reach
+                                // sample writers (allocation).
+                                if (sampleSize < 0 || sampleSize > contentSize) {
+                                    throw ParserException.createForMalformedContainer(
+                                        "EBML lacing sample size out of block range: $sampleSize",
+                                        null
+                                    )
+                                }
+                                blockSampleSizes[sampleIndex] = sampleSize.toInt()
                                 totalSamplesSize += blockSampleSizes[sampleIndex]
+                                if (totalSamplesSize > contentSize) {
+                                    throw ParserException.createForMalformedContainer(
+                                        "EBML lacing total exceeds block size",
+                                        null
+                                    )
+                                }
                                 sampleIndex++
                             }
                             blockSampleSizes[blockSampleCount - 1] =
@@ -1170,13 +1209,23 @@ class UpdatedMatroskaExtractor private constructor(
                     // flowed unchecked into the sample writers
                     // (raw runtime failure / corrupt sample).
                     // Reject the block as malformed instead.
+                    var declaredTotal = 0L
                     for (i in 0 until blockSampleCount) {
-                        if (blockSampleSizes[i] < 0) {
+                        if (blockSampleSizes[i] < 0 ||
+                            blockSampleSizes[i] > contentSize
+                        ) {
                             throw ParserException.createForMalformedContainer(
-                                "Negative laced sample size: ${blockSampleSizes[i]}",
+                                "Laced sample size out of block range: ${blockSampleSizes[i]}",
                                 null
                             )
                         }
+                        declaredTotal += blockSampleSizes[i]
+                    }
+                    if (declaredTotal > contentSize) {
+                        throw ParserException.createForMalformedContainer(
+                            "Laced sample total exceeds block size: $declaredTotal",
+                            null
+                        )
                     }
 
                     val timecode =
