@@ -31,7 +31,6 @@
             android:nextFocusRight="@id/cancel_btt"
             android:nextFocusLeft="@id/apply_btt"
 
-            android:nextFocusUp="@id/toggle1"
             android:nextFocusDown="@id/apply_btt"
 
             android:id="@+id/listview1"
