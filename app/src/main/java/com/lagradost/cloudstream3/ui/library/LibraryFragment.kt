@@ -13,6 +13,7 @@ import android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
 import android.view.animation.AlphaAnimation
 import android.widget.TextView
 import androidx.annotation.StringRes
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SearchView
 import androidx.core.view.allViews
 import androidx.core.view.isGone
@@ -57,6 +58,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
+import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 
 const val LIBRARY_FOLDER = "library_folder"
@@ -318,6 +320,32 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
             when (searchClickCallback.action) {
                 SEARCH_ACTION_SHOW_METADATA -> {
+                    // Audit-26 #87: subscriptions were visible
+                    // in the library but no UI could remove
+                    // them (the subscribe toggle went away with
+                    // episode notifications). On the Subscribed
+                    // page, metadata action offers unsubscribe.
+                    val pageTitle = (libraryViewModel.pages.value
+                        as? Resource.Success)?.value
+                        ?.getOrNull(libraryViewModel.currentPage.value ?: 0)
+                        ?.title?.asStringNull(context)
+                    val subscribedId = syncId.toIntOrNull()
+                    if (pageTitle == getString(R.string.subscription_list_name) &&
+                        subscribedId != null &&
+                        DataStoreHelper.getSubscribedData(subscribedId) != null
+                    ) {
+                        AlertDialog.Builder(binding.root.context)
+                            .setTitle(searchClickCallback.card.name)
+                            .setMessage(R.string.unsubscribe_confirm)
+                            .setPositiveButton(R.string.action_remove_watching) { _, _ ->
+                                DataStoreHelper.removeSubscribedData(subscribedId)
+                                lastPagesSignature = null
+                                libraryViewModel.reloadPages(true)
+                            }
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show()
+                        return@callback
+                    }
                     (activity as? MainActivity)?.loadPopup(
                         searchClickCallback.card,
                         load = false

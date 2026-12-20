@@ -542,6 +542,7 @@
     <string name="safe_mode_file">Safe mode file found!\nNot loading any extensions on startup until file is removed.</string>
     <string name="revert">Revert</string>
     <string name="subscription_list_name">Subscribed</string>
+    <string name="unsubscribe_confirm">Remove this show from your subscriptions?</string>
     <string name="profile_number">Profile %d</string>
     <string name="profile_settings">Profile settings</string>
     <string name="profile_hide_negative_sources">Hide sources with a negative priority</string>

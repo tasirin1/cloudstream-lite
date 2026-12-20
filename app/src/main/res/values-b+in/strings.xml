@@ -434,6 +434,7 @@
     <string name="pref_category_android_tv">Android TV</string>
     <string name="restart">Mulai ulang</string>
     <string name="subscription_list_name">Berlangganan</string>
+    <string name="unsubscribe_confirm">Hapus acara ini dari langgananmu?</string>
     <string name="jsdelivr_proxy">Proxy GitHub</string>
     <string name="jsdelivr_enabled">Gagal terhubung ke GitHub. Mengaktifkan proksi jsDelivr…</string>
     <string name="jsdelivr_proxy_summary">Lewati pemblokiran raw URL github menggunakan jsDelivr. Dapat menyebabkan pembaruan tertunda selama beberapa hari.</string>
