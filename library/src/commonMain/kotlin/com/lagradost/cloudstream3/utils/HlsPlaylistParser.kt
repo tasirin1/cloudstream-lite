@@ -111,6 +111,10 @@ object HlsPlaylistParser {
     private val REGEX_QUERYPARAM: Regex = Regex("QUERYPARAM=\"(.+?)\"")
     private val REGEX_IMPORT: Regex = Regex("IMPORT=\"(.+?)\"")
     private val REGEX_VARIABLE_REFERENCE: Regex = Regex("\\{\\$([a-zA-Z0-9\\-_]+)\\}")
+    // Audit-26 #11: see replaceVariableReferences.
+    private const val MAX_DEFINE_EXPANSION: Int = 16_384
+    private const val MAX_DEFINE_VALUE: Int = 4_096
+    private const val MAX_DEFINE_COUNT: Int = 256
 
     private fun compileBooleanAttrPattern(attribute: String): Regex {
         return Regex(
@@ -1060,10 +1064,24 @@ object HlsPlaylistParser {
 
     private fun replaceVariableReferences(
         string: String, variableDefinitions: Map<String, String>?
-    ): String =
-        string.replace(REGEX_VARIABLE_REFERENCE) { matchResult ->
-            variableDefinitions?.get(matchResult.groupValues[1]) ?: matchResult.value
+    ): String {
+        // Audit-26 #11: DEFINE chains double per level
+        // (a={$b}{$b}, b={$c}{$c}, ...) — expansion was
+        // unbounded. Cap the expanded result; an over-cap
+        // reference stays literal and fails downstream
+        // instead of allocating gigabytes.
+        var total = string.length.toLong()
+        val expanded = string.replace(REGEX_VARIABLE_REFERENCE) { matchResult ->
+            val value = variableDefinitions?.get(matchResult.groupValues[1])
+            if (value == null) {
+                matchResult.value
+            } else {
+                total += value.length
+                if (total > MAX_DEFINE_EXPANSION) matchResult.value else value
+            }
         }
+        return if (expanded.length > MAX_DEFINE_EXPANSION) string else expanded
+    }
 
 
     private fun parseOptionalStringAttr(
@@ -1725,7 +1743,10 @@ object HlsPlaylistParser {
                     parseOptionalStringAttr(line, REGEX_NAME, variableDefinitions)
                 val defineValue =
                     parseOptionalStringAttr(line, REGEX_VALUE, variableDefinitions)
-                if (defineName != null && defineValue != null) {
+                if (defineName != null && defineValue != null &&
+                    defineValue.length <= MAX_DEFINE_VALUE &&
+                    variableDefinitions.size < MAX_DEFINE_COUNT
+                ) {
                     variableDefinitions[defineName] = defineValue
                 } else {
                     // Audit-25 #32: IMPORT form in a master
@@ -1736,16 +1757,24 @@ object HlsPlaylistParser {
                     val importName =
                         parseOptionalStringAttr(line, REGEX_IMPORT, variableDefinitions)
                     if (importName != null) {
-                        inheritedVariables[importName]?.let {
-                            variableDefinitions[importName] = it
-                        }
+                        inheritedVariables[importName]
+                            ?.takeIf {
+                                it.length <= MAX_DEFINE_VALUE &&
+                                    variableDefinitions.size < MAX_DEFINE_COUNT
+                            }?.let {
+                                variableDefinitions[importName] = it
+                            }
                     } else {
                         // Audit-24 #37: QUERYPARAM form.
                         val queryParam =
                             parseOptionalStringAttr(line, REGEX_QUERYPARAM, variableDefinitions)
                         if (queryParam != null) {
                             runCatching { Url(baseUri).parameters[queryParam] }
-                                .getOrNull()?.let { variableDefinitions[queryParam] = it }
+                                .getOrNull()
+                                ?.takeIf {
+                                    it.length <= MAX_DEFINE_VALUE &&
+                                        variableDefinitions.size < MAX_DEFINE_COUNT
+                                }?.let { variableDefinitions[queryParam] = it }
                         }
                     }
                 }

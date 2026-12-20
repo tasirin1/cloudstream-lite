@@ -277,6 +277,27 @@ class M3u8HelperTest {
         assertEquals("abc123", parsed.variableDefinitions["token"])
     }
 
+    // Audit-26 #11: DEFINE doubling chain is capped.
+    @Test
+    fun defineBillionLaughsCapped() {
+        val sb = StringBuilder("#EXTM3U\n")
+        sb.appendLine("#EXT-X-DEFINE:NAME=\"a0\",VALUE=\"xxxxxxxxxx\"")
+        for (i in 1..24) {
+            sb.appendLine(
+                "#EXT-X-DEFINE:NAME=\"a$i\",VALUE=\"{\$a${i - 1}}{\$a${i - 1}}\""
+            )
+        }
+        sb.appendLine("#EXT-X-STREAM-INF:BANDWIDTH=1000")
+        sb.appendLine("v.m3u8?t={\$a24}")
+        val parsed = HlsPlaylistParser.parse(
+            "https://example.com/master.m3u8", sb.toString()
+        )!!
+        assertTrue(parsed.variants[0].url.toString().length < 20_000)
+        assertTrue(
+            parsed.variableDefinitions.values.all { it.length <= 4_096 }
+        )
+    }
+
     // Audit-25 #40: BOM, I-frame-only, lowercase TYPE.
     @Test
     fun bomIFrameOnlyAndLowercaseTypeParse() {

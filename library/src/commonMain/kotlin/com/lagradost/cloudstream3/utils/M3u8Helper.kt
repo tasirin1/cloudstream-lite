@@ -1049,8 +1049,22 @@ object M3u8Helper2 {
         inherited: Map<String, String>,
     ): String {
         val vars = mutableMapOf<String, String>()
-        fun sub(s: String) = s.replace(HLS_VARIABLE_REGEX) {
-            vars[it.groupValues[1]] ?: it.value
+        fun sub(s: String): String {
+            // Audit-26 #11: same DEFINE billion-laughs cap
+            // as HlsPlaylistParser — stored values and the
+            // expanded line are both bounded.
+            var total = s.length.toLong()
+            val expanded = s.replace(HLS_VARIABLE_REGEX) {
+                val value = vars[it.groupValues[1]]
+                if (value == null) it.value else {
+                    total += value.length
+                    if (total > 16_384) it.value else value
+                }
+            }
+            return if (expanded.length > 16_384) s else expanded
+        }
+        fun putVar(name: String, value: String) {
+            if (value.length <= 4_096 && vars.size < 256) vars[name] = value
         }
         return text.lineSequence().joinToString("\n") { raw ->
             val line = raw.trim()
@@ -1058,14 +1072,14 @@ object M3u8Helper2 {
                 val attrs = parseHlsAttributes(line.removePrefix("#EXT-X-DEFINE:"))
                 when {
                     attrs["NAME"] != null && attrs["VALUE"] != null ->
-                        vars[attrs["NAME"]!!] = sub(attrs["VALUE"]!!)
+                        putVar(attrs["NAME"]!!, sub(attrs["VALUE"]!!))
                     attrs["IMPORT"] != null ->
-                        inherited[attrs["IMPORT"]]?.let { vars[attrs["IMPORT"]!!] = it }
+                        inherited[attrs["IMPORT"]]?.let { putVar(attrs["IMPORT"]!!, it) }
                     attrs["QUERYPARAM"] != null ->
                         runCatching {
                             io.ktor.http.Url(playlistUrl)
                                 .parameters[attrs["QUERYPARAM"]!!]
-                        }.getOrNull()?.let { vars[attrs["QUERYPARAM"]!!] = it }
+                        }.getOrNull()?.let { putVar(attrs["QUERYPARAM"]!!, it) }
                 }
                 raw
             } else sub(raw)
