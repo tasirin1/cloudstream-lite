@@ -11,6 +11,7 @@ import androidx.core.widget.ContentLoadingProgressBar
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.mainWork
+import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
 
 typealias DownloadStatusTell = VideoDownloadManager.DownloadType
@@ -103,7 +104,14 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
                 // painted the wrong download state on it.
                 if (persistentId != id) return@mainWork
                 isFileInfoLoaded = true
-                if (savedData != null) {
+                if (savedData == null &&
+                    DownloadQueueManager.queue.value.any { it.id == id }
+                ) {
+                    // Audit-27: queued with no file yet — the
+                    // button kept its init/download look
+                    // instead of the queued (waiting) state.
+                    applyMetaData(id, 0, 0, knownComplete = false)
+                } else if (savedData != null) {
                     val downloadedBytes = savedData.fileLength
                     val totalBytes = savedData.totalBytes
 
@@ -131,8 +139,14 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
         knownComplete: Boolean? = null
     ): DownloadStatusTell {
         // some extra padding for just in case
+        // Audit-27: a queued episode whose status entry is
+        // missing (fresh process, status cleared) read as
+        // Paused/Done from the byte count; the queue itself
+        // is the truth for the waiting state.
         return VideoDownloadManager.downloadStatus[id]
-            ?: if (knownComplete ?: (totalBytes > 0 && downloadedBytes > 1024L &&
+            ?: if (DownloadQueueManager.queue.value.any { it.id == id }) {
+                DownloadStatusTell.IsPending
+            } else if (knownComplete ?: (totalBytes > 0 && downloadedBytes > 1024L &&
                     downloadedBytes + 1024L >= totalBytes)
             ) {
                 DownloadStatusTell.IsDone
