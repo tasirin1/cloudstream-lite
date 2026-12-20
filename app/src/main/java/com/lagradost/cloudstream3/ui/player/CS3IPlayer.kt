@@ -9,8 +9,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.text.SpannableStringBuilder
-import org.json.JSONArray
-import org.json.JSONObject
 import android.util.Log
 import android.util.Rational
 import android.widget.FrameLayout
@@ -110,6 +108,8 @@ import com.lagradost.cloudstream3.utils.videoskip.VideoSkipStamp
 import com.lagradost.cloudstream4.AppSettings
 import okhttp3.Interceptor
 import org.chromium.net.CronetEngine
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -276,14 +276,16 @@ class CS3IPlayer : IPlayer {
      * As initCallbacks and releaseCallbacks must always be done,
      * we use this to say that the player is in use.
      * */
-    @Volatile
-    var isPlayerActive: Boolean = false
+    // Audit-27: CAS, not check-then-set — initCallbacks is
+    // @AnyThread, so two threads could both count this
+    // player (or both release it) and skew activePlayers.
+    private val isPlayerActive =
+        java.util.concurrent.atomic.AtomicBoolean(false)
 
     override fun releaseCallbacks() {
         eventHandler = null
-        if (isPlayerActive) {
-            isPlayerActive = false
-            activePlayers -= 1
+        if (isPlayerActive.compareAndSet(true, false)) {
+            activePlayers.decrementAndGet()
             releaseCronetEngine()
         }
     }
@@ -295,9 +297,8 @@ class CS3IPlayer : IPlayer {
     ) {
         this.requestedListeningPercentages = requestedListeningPercentages
         this.eventHandler = eventHandler
-        if (!isPlayerActive) {
-            isPlayerActive = true
-            activePlayers += 1
+        if (isPlayerActive.compareAndSet(false, true)) {
+            activePlayers.incrementAndGet()
         }
     }
 
@@ -798,18 +799,20 @@ class CS3IPlayer : IPlayer {
          * However in reality it should never go negative or be more than 1,
          * but this makes more sense architecturally.
          * */
-        @Volatile
-        private var activePlayers = 0
+        // Audit-27: atomic counters — @Volatile ++/-- is a
+        // read-modify-write race across player threads.
+        private val activePlayers =
+            java.util.concurrent.atomic.AtomicInteger(0)
 
         /** Unique monotonically increasing id to keep track of the last release call */
-        @Volatile
-        private var cronetReleasedId = 0
+        private val cronetReleasedId =
+            java.util.concurrent.atomic.AtomicInteger(0)
 
         fun releaseCronetEngine() {
             if (cronetEngine == null) return
 
             // Delayed release, as we do not want to restart it when opening trailers ect
-            val id = ++cronetReleasedId
+            val id = cronetReleasedId.incrementAndGet()
             val posted = Handler(Looper.getMainLooper()).postDelayed({
                 // This might get dropped, but that should be very rare
                 // and should not affect it.
@@ -825,7 +828,7 @@ class CS3IPlayer : IPlayer {
         private fun releaseCronetEngineInstantly(id: Int) {
             // We should release if and only if this was the last call, and
             // there is no active players
-            if (activePlayers == 0 && id == cronetReleasedId) {
+            if (activePlayers.get() == 0 && id == cronetReleasedId.get()) {
                 // Audit-4 #50: under the same lock as creation, so
                 // a shutdown cannot interleave with a build.
                 synchronized(cronetLock) {
