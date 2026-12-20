@@ -28,6 +28,8 @@
     <string name="confirm_play_external_link">Play this link from another app?\n\n%1$s</string>
     <string name="confirm_fetch_repository">Fetch this repository? Its plugins run with full access to the app. Only continue if you trust it.\n\n%1$s</string>
     <string name="confirm_reload_local_plugins">Reload local plugins? This was requested by another app or a link.</string>
+    <string name="confirm_open_shared_link">Open this shared link?\n\nProvider: %1$s\n%2$s</string>
+    <string name="confirm_resume_watching">Continue watching this?\n\n%1$s</string>
     <string name="title_home">Home</string>
     <string name="title_search">Search</string>
     <string name="title_downloads">Downloads</string>

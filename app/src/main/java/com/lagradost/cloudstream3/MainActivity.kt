@@ -425,28 +425,66 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         val id =
                             str.substringAfter("$APP_STRING_RESUME_WATCHING://").toIntOrNull()
                                 ?: return false
+                        // Audit-28 #7: a browsable link must not
+                        // silently resume playback. Validate the
+                        // id against the stored continue-watching
+                        // cards first, then confirm with the
+                        // title shown before anything plays.
                         ioSafe {
                             val resumeWatchingCard =
                                 HomeViewModel.getResumeWatching()?.firstOrNull { it.id == id }
                                     ?: return@ioSafe
-                            activity.loadSearchResult(
-                                resumeWatchingCard,
-                                START_ACTION_RESUME_LATEST
-                            )
+                            activity?.runOnUiThread {
+                                confirmExternal(
+                                    getString(
+                                        R.string.confirm_resume_watching,
+                                        resumeWatchingCard.name.take(120)
+                                    )
+                                ) {
+                                    activity.loadSearchResult(
+                                        resumeWatchingCard,
+                                        START_ACTION_RESUME_LATEST
+                                    )
+                                }
+                            }
                         }
+                        return true
                     } else if (safeURI(str)?.scheme == APP_STRING_SHARE) {
-                        try {
+                        // Audit-28 #7: csshare carries an
+                        // attacker-chosen provider + data URL and
+                        // used to load it with no confirmation or
+                        // validation (parts[1] also crashed into
+                        // the catch on a malformed link). Require
+                        // exactly two bounded parts, a provider
+                        // that is actually installed, and confirm
+                        // with both shown before loading.
+                        val decoded = try {
                             val data = str.substringAfter("$APP_STRING_SHARE:")
-                            val parts = data.split("?", limit = 2)
-                            loadResult(
-                                String(base64DecodeArray(parts[1]), Charsets.UTF_8),
-                                String(base64DecodeArray(parts[0]), Charsets.UTF_8),
-                                ""
-                            )
-                            return true
+                            val parts = data.split("?")
+                            if (parts.size != 2) return false
+                            val apiName =
+                                String(base64DecodeArray(parts[0]), Charsets.UTF_8).trim()
+                            val url =
+                                String(base64DecodeArray(parts[1]), Charsets.UTF_8).trim()
+                            if (apiName.isBlank() || apiName.length > 128 ||
+                                url.isBlank() || url.length > 8192 ||
+                                url.any { it.isISOControl() }
+                            ) return false
+                            if (apis.none { it.name == apiName }) return false
+                            apiName to url
                         } catch (e: Exception) {
                             showToast("Invalid Uri", Toast.LENGTH_SHORT)
                             return false
+                        }
+                        val (apiName, url) = decoded
+                        return confirmExternal(
+                            getString(
+                                R.string.confirm_open_shared_link,
+                                apiName,
+                                url.take(200)
+                            )
+                        ) {
+                            loadResult(url, apiName, "")
                         }
                     } else if (!isWebview) {
                         if (str == DOWNLOAD_NAVIGATE_TO ||
