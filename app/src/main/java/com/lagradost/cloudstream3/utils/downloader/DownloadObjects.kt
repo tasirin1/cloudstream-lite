@@ -219,6 +219,10 @@ object DownloadObjects {
          * Needed because DOWNLOAD_SUCCESS and DOWNLOAD_STOPPED
          * share every other field value. */
         val stopped: Boolean = false,
+        /** Audit-28 #4: paused mid-download. Sockets are released
+         * and the partial kept; the instance waits for Resume and
+         * retries the same mirror through the resume path. */
+        val paused: Boolean = false,
     )
 
     data class CreateNotificationMetadata(

@@ -32,6 +32,7 @@ import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.launchSafe
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.services.DownloadQueueService
 import com.lagradost.cloudstream3.services.VideoDownloadService
 import com.lagradost.cloudstream3.sortUrls
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP_DOWNLOAD
@@ -127,6 +128,51 @@ object VideoDownloadManager {
             ?.getInt(context.getString(R.string.download_concurrent_key), 3) ?: 3)
             .coerceIn(1, 10)
 
+    // Audit-28 #4: paused instances do not hold a parallel
+    // slot (Audit-26 #24), so a Resume used to restart at once
+    // even when queued downloads had filled every slot —
+    // exceeding the parallel limit. Resumed instances queue
+    // here (FIFO) until a slot is actually free. The queue
+    // collector counts a waiter as non-paused, so it does not
+    // pop a queued download into the slot the waiter is
+    // waiting for. Returns false when paused again/cancelled.
+    private val resumeSlotLock = Any()
+    private val resumeSlotWaiters = LinkedHashSet<Int>()
+
+    private suspend fun awaitResumeSlot(
+        context: Context,
+        selfId: Int,
+        isPaused: () -> Boolean,
+        isCancelled: () -> Boolean,
+    ): Boolean {
+        synchronized(resumeSlotLock) { resumeSlotWaiters.add(selfId) }
+        try {
+            while (true) {
+                if (isCancelled() || isPaused()) return false
+                val granted = synchronized(resumeSlotLock) {
+                    val activeOthers =
+                        DownloadQueueService.downloadInstances.value.count {
+                            it.downloadQueueWrapper.id !in resumeSlotWaiters &&
+                                !it.isPaused && !it.isCompleted &&
+                                !it.isFailed && !it.isCancelled &&
+                                !it.isSuperseded
+                        }
+                    val first = resumeSlotWaiters.firstOrNull() == selfId
+                    if (first && activeOthers < maxConcurrentDownloads(context)) {
+                        resumeSlotWaiters.remove(selfId)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (granted) return true
+                delay(200)
+            }
+        } finally {
+            synchronized(resumeSlotLock) { resumeSlotWaiters.remove(selfId) }
+        }
+    }
+
     private val _currentDownloads: MutableStateFlow<Set<Int>> = MutableStateFlow(emptySet())
     val currentDownloads: StateFlow<Set<Int>> = _currentDownloads
 
@@ -207,6 +253,16 @@ object VideoDownloadManager {
     /** bad config, skip all mirrors as every call to download will have the same bad config */
     private val DOWNLOAD_BAD_CONFIG =
         DownloadStatus(retrySame = false, tryNext = false, success = false)
+
+    // Audit-28 #4: pause releases the sockets and ends the
+    // attempt as a kept partial; the instance retries the same
+    // mirror through the resume path after Resume. That path
+    // already restarts safely from zero when the server has no
+    // Range support or the content validator changed, instead
+    // of appending a full body onto the partial (corruption).
+    private val DOWNLOAD_PAUSED = DownloadStatus(
+        retrySame = true, tryNext = false, success = false, paused = true
+    )
 
     const val KEY_RESUME_PACKAGES = "download_resume_2"
     const val KEY_DOWNLOAD_INFO = "download_info"
@@ -847,7 +903,12 @@ object VideoDownloadManager {
             }
             if (id != null) {
                 downloadEvent -= downloadEventListener
-                downloadStatus -= id
+                // Audit-28 #4: a paused download is not terminal;
+                // dropping its status made the button fall back
+                // to a byte-count guess during the pause gap.
+                if (internalType != DownloadType.IsPaused) {
+                    downloadStatus -= id
+                }
                 // Audit-13 #18: evict the file-info cache too —
                 // an entry cached just before this download ran
                 // (partial size) became cacheable again the
@@ -1071,6 +1132,12 @@ object VideoDownloadManager {
     }
 
 
+    // Audit-28 #4: pause abort. Thrown out of the read loop /
+    // write callback so resolve() closes the response stream
+    // (releasing the socket) instead of holding the connection
+    // open behind backpressure for the whole pause.
+    private class PausedDownloadException : Exception()
+
     // Audit-23 #14: mid-chunk network failure with progress.
     private class ChunkReadException(
         val reachedByte: Long,
@@ -1112,6 +1179,24 @@ object VideoDownloadManager {
     ) {
         val size get() = chuckStartByte.size
 
+        // Audit-28 #4: response streams currently being read, so
+        // a pause can close them from the watcher and unblock a
+        // stalled read instead of holding the socket until the
+        // server times out.
+        private val activeStreams =
+            java.util.Collections.newSetFromMap(
+                java.util.concurrent.ConcurrentHashMap<java.io.InputStream, Boolean>()
+            )
+
+        fun closeActiveStreams() {
+            activeStreams.forEach { stream ->
+                try {
+                    stream.close()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
         /** returns what byte it has downloaded,
          * so start at 10 and download 4 bytes = return 14
          *
@@ -1126,11 +1211,14 @@ object VideoDownloadManager {
             startByte: Long,
             endByte: Long?,
             buffer: ByteArray,
+            isPaused: () -> Boolean,
             callback: (suspend CoroutineScope.(LazyStreamDownloadResponse) -> Unit)
         ): Long = withContext(Dispatchers.IO) {
             var currentByte: Long = startByte
             val stopAt = endByte ?: Long.MAX_VALUE
             if (currentByte >= stopAt) return@withContext currentByte
+            // Audit-28 #4: never open a socket while paused.
+            if (isPaused()) throw PausedDownloadException()
 
             val request = app.get(
                 url,
@@ -1202,7 +1290,13 @@ object VideoDownloadManager {
                         " (Content-Range start $rangeStart)"
                 )
             }
+            // Audit-28 #4: pause landed while connecting.
+            if (isPaused()) {
+                request.body.close()
+                throw PausedDownloadException()
+            }
             val requestStream = request.body.byteStream()
+            activeStreams.add(requestStream)
 
             var read: Int
             var writeFailure: Throwable? = null
@@ -1217,6 +1311,12 @@ object VideoDownloadManager {
                     // discarded — quota burned, jobs.join() held,
                     // the download ID not released.
                     if (!isActive) throw CancellationException()
+                    // Audit-28 #4: pause aborts the read; the
+                    // finally below closes the stream/socket.
+                    // Bytes already delivered stay written or
+                    // pending-dropped — resume re-requests from
+                    // the written prefix, so nothing duplicates.
+                    if (isPaused()) throw PausedDownloadException()
                     val start = currentByte
                     currentByte += read.toLong()
 
@@ -1229,6 +1329,8 @@ object VideoDownloadManager {
                     try {
                         callback(response)
                     } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: PausedDownloadException) {
                         throw e
                     } catch (t: Throwable) {
                         // Audit-5 #1: the callback writes to the
@@ -1256,13 +1358,20 @@ object VideoDownloadManager {
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: PausedDownloadException) {
+                throw e
             } catch (t: Throwable) {
+                // Audit-28 #4: the pause watcher closed this
+                // stream to unblock the read — that is a pause,
+                // not a chunk failure to retry.
+                if (isPaused()) throw PausedDownloadException()
                 // Audit-23 #14: a read failure is not EOF.
                 if (currentByte < stopAt) {
                     throw ChunkReadException(currentByte, t)
                 }
                 logError(t)
             } finally {
+                activeStreams.remove(requestStream)
                 requestStream.closeQuietly()
             }
 
@@ -1278,6 +1387,7 @@ object VideoDownloadManager {
             index: Int,
             retries: Int = 3,
             buffer: ByteArray,
+            isPaused: () -> Boolean,
             callback: (suspend CoroutineScope.(LazyStreamDownloadResponse) -> Unit)
         ): Boolean {
             var start = chuckStartByte.getOrNull(index) ?: return false
@@ -1292,13 +1402,17 @@ object VideoDownloadManager {
             while (i < retries) {
                 try {
                     // in case
-                    start = resolve(start, end, buffer, callback)
+                    start = resolve(start, end, buffer, isPaused, callback)
                     // no end defined, so we don't care exactly where it ended
                     if (end == null) return true
                     // we have download more or exactly what we needed
                     if (start >= end) return true
                     i++
+                } catch (e: PausedDownloadException) {
+                    // Audit-28 #4: pause is not a retryable failure.
+                    throw e
                 } catch (e: RetryableHttpException) {
+                    if (isPaused()) throw PausedDownloadException()
                     if (++rateLimitRetries > 5) return false
                     val backoffMs = e.retryAfterMs
                         ?: (1000L shl (rateLimitRetries - 1)).coerceAtMost(30_000L)
@@ -1308,6 +1422,7 @@ object VideoDownloadManager {
                 } catch (_: CancellationException) {
                     return false
                 } catch (e: ChunkReadException) {
+                    if (isPaused()) throw PausedDownloadException()
                     // Audit-23 #14: resume the retry from where
                     // the connection dropped, not the chunk
                     // start (re-delivered bytes would double
@@ -1315,6 +1430,7 @@ object VideoDownloadManager {
                     if (e.reachedByte > start) start = e.reachedByte
                     i++
                 } catch (_: Throwable) {
+                    if (isPaused()) throw PausedDownloadException()
                     i++
                 }
             }
@@ -1775,6 +1891,11 @@ object VideoDownloadManager {
             // the final verdict deletes the partial even when
             // bytesWritten itself stayed at/under the cap.
             val exceededMaximum = java.util.concurrent.atomic.AtomicBoolean(false)
+            // Audit-28 #4: set when the pause watcher aborts the
+            // jobs, so a Resume landing before the join ends
+            // still returns PAUSED (retry via resume) instead of
+            // a missing-bytes failure verdict.
+            val pausedAbort = java.util.concurrent.atomic.AtomicBoolean(false)
 
             val fileChecker = launchFileChecker({ stream.exists }, fileMutex, metadata)
 
@@ -1811,12 +1932,16 @@ object VideoDownloadManager {
                                     "Download exceeds maximum size $maximumSize"
                                 )
                             }
-                            // Audit-14 #12: wait out the pause
-                            // BEFORE taking fileMutex — holding it
-                            // for the whole pause starved the
-                            // fileChecker, which needs the same
-                            // lock to mark IsStopped.
-                            while (metadata.type == DownloadType.IsPaused) delay(100)
+                            // Audit-28 #4: pause aborts instead of
+                            // waiting here — waiting held the
+                            // socket open behind backpressure for
+                            // the whole pause (and starved the
+                            // fileChecker, Audit-14 #12). The
+                            // unwritten response is re-requested
+                            // on resume from the written prefix.
+                            if (metadata.type == DownloadType.IsPaused) {
+                                throw PausedDownloadException()
+                            }
                             // Audit-23 #33: enforce the 16 MB
                             // pending cap DURING a chunk, not
                             // only before taking the next one.
@@ -1837,8 +1962,10 @@ object VideoDownloadManager {
                                     this.cancel()
                                     return@callback
                                 }
+                                if (metadata.type == DownloadType.IsPaused) {
+                                    throw PausedDownloadException()
+                                }
                                 delay(100)
-                                while (metadata.type == DownloadType.IsPaused) delay(100)
                             }
                             fileMutex.withLock {
                                 // if stopped then throw
@@ -1906,6 +2033,8 @@ object VideoDownloadManager {
                     // This will take up the first available job and resolve
                     while (true) {
                         if (!isActive) return@launch
+                        // Audit-28 #4: paused jobs end the attempt.
+                        if (metadata.type == DownloadType.IsPaused) return@launch
 
                         var isTooFarAhead = false
                         fileMutex.withLock {
@@ -1933,9 +2062,23 @@ object VideoDownloadManager {
 
                         // in case something has gone wrong set to failed if the fail is not caused by
                         // user cancellation
-                        if (!items.resolveSafe(index, buffer = buffer, callback = callback)) {
+                        val resolved = try {
+                            items.resolveSafe(
+                                index,
+                                buffer = buffer,
+                                isPaused = {
+                                    metadata.type == DownloadType.IsPaused
+                                },
+                                callback = callback
+                            )
+                        } catch (_: PausedDownloadException) {
+                            return@launch
+                        }
+                        if (!resolved) {
                             fileMutex.withLock {
-                                if (metadata.type != DownloadType.IsStopped) {
+                                if (metadata.type != DownloadType.IsStopped &&
+                                    metadata.type != DownloadType.IsPaused
+                                ) {
                                     metadata.type = DownloadType.IsFailed
                                 }
                             }
@@ -1950,6 +2093,21 @@ object VideoDownloadManager {
                 jobs.cancel()
             }
 
+            // Audit-28 #4: pause watcher — close the active
+            // response streams so a stalled read releases its
+            // socket now, not at server timeout. Jobs then end
+            // via PausedDownloadException / the paused checks.
+            val pauseWatcher = launch(Dispatchers.IO) {
+                while (isActive) {
+                    if (metadata.type == DownloadType.IsPaused) {
+                        pausedAbort.set(true)
+                        items.closeActiveStreams()
+                        break
+                    }
+                    delay(100)
+                }
+            }
+
             // Audit-26 #88: cancellation finally — if this
             // scope is cancelled while joining, the child jobs
             // and the file checker must still be stopped and
@@ -1962,6 +2120,7 @@ object VideoDownloadManager {
                 jobs.join()
             } finally {
                 jobs.cancel()
+                pauseWatcher.cancel()
                 withContext(kotlinx.coroutines.NonCancellable) {
                     fileChecker.cancelAndJoin()
                 }
@@ -1969,6 +2128,18 @@ object VideoDownloadManager {
 
             // jobs are finished so we don't want to stop them anymore
             metadata.removeStopListener()
+            // Audit-28 #4: paused attempt ends here with the
+            // partial kept (pending bytes dropped; resume
+            // re-requests from the written prefix, restarting
+            // from zero when the server cannot Range). A stop
+            // or failure racing the pause still wins below.
+            if ((pausedAbort.get() ||
+                    metadata.type == DownloadType.IsPaused) &&
+                metadata.type != DownloadType.IsStopped &&
+                metadata.type != DownloadType.IsFailed
+            ) {
+                return@withContext DOWNLOAD_PAUSED
+            }
             if (streamGoneConfirmed(stream)) metadata.type = DownloadType.IsStopped
 
             // Audit-27: final cap verdict before the failure
@@ -2256,6 +2427,8 @@ object VideoDownloadManager {
             // job could hold a whole segment in RAM while the
             // throttle saw an empty buffer.
             val inFlightFetches = java.util.concurrent.atomic.AtomicInteger(0)
+            // Audit-28 #4: see the plain-file pausedAbort.
+            val pausedAbort = java.util.concurrent.atomic.AtomicBoolean(false)
 
             val fileChecker = launchFileChecker({ stream.exists }, fileMutex, metadata)
 
@@ -2317,13 +2490,12 @@ object VideoDownloadManager {
                             continue
                         }
 
-                        // mutex just in case, we never want this to fail due to multithreading
-                        // Audit-24 #24: wait out pause BEFORE
-                        // claiming/downloading another segment.
-                        while (metadata.type == DownloadType.IsPaused) {
-                            if (!isActive) return@launch
-                            delay(100)
-                        }
+                        // Audit-28 #4: pause ends the attempt
+                        // (checkpoint kept, unwritten segments
+                        // dropped and re-fetched on resume)
+                        // instead of holding jobs/connections
+                        // open for the whole pause.
+                        if (metadata.type == DownloadType.IsPaused) return@launch
                         if (metadata.type == DownloadType.IsStopped ||
                             metadata.type == DownloadType.IsFailed
                         ) return@launch
@@ -2338,21 +2510,27 @@ object VideoDownloadManager {
                         inFlightFetches.incrementAndGet()
                         val bytes = try {
                             // Audit-26 #16: 429/503-aware retry.
-                            resolveHlsSegment(items, index)
+                            resolveHlsSegment(items, index) {
+                                metadata.type == DownloadType.IsPaused
+                            }
                         } finally {
                             inFlightFetches.decrementAndGet()
                         } ?: run {
                             fileMutex.withLock {
-                                if (metadata.type != DownloadType.IsStopped) {
+                                if (metadata.type != DownloadType.IsStopped &&
+                                    metadata.type != DownloadType.IsPaused
+                                ) {
                                     metadata.type = DownloadType.IsFailed
                                 }
                             }
                             return@launch
                         }
 
-                        // Audit-14 #12: pause wait outside
-                        // fileMutex, see the plain-file writer.
-                        while (metadata.type == DownloadType.IsPaused) delay(100)
+                        // Audit-28 #4: segment fetched across a
+                        // pause is discarded, not written; the
+                        // checkpoint never advanced past it, so
+                        // resume re-fetches it exactly once.
+                        if (metadata.type == DownloadType.IsPaused) return@launch
                         fileMutex.withLock {
                             try {
                                 // if stopped then break to delete
@@ -2393,7 +2571,9 @@ object VideoDownloadManager {
                             } catch (t: Throwable) {
                                 // this is in case of write fail
                                 logError(t)
-                                if (metadata.type != DownloadType.IsStopped) {
+                                if (metadata.type != DownloadType.IsStopped &&
+                                    metadata.type != DownloadType.IsPaused
+                                ) {
                                     metadata.type = DownloadType.IsFailed
                                 }
                             }
@@ -2405,6 +2585,22 @@ object VideoDownloadManager {
             // fast stop as the jobs may be in a slow request
             metadata.setOnStop {
                 jobs.cancel()
+            }
+
+            // Audit-28 #4: pause watcher cancels the segment
+            // jobs. An in-flight segment fetch inside the
+            // library cannot be socket-closed from here; its
+            // result is discarded by the paused checks and the
+            // checkpoint never advanced, so resume re-fetches.
+            val pauseWatcher = launch(Dispatchers.IO) {
+                while (isActive) {
+                    if (metadata.type == DownloadType.IsPaused) {
+                        pausedAbort.set(true)
+                        jobs.cancel()
+                        break
+                    }
+                    delay(100)
+                }
             }
 
             // Audit-26 #88: cancellation finally — if this
@@ -2419,6 +2615,7 @@ object VideoDownloadManager {
                 jobs.join()
             } finally {
                 jobs.cancel()
+                pauseWatcher.cancel()
                 withContext(kotlinx.coroutines.NonCancellable) {
                     fileChecker.cancelAndJoin()
                 }
@@ -2426,6 +2623,16 @@ object VideoDownloadManager {
 
             metadata.removeStopListener()
 
+            // Audit-28 #4: paused attempt, partial + checkpoint
+            // kept for the resume retry. Stop/failure racing
+            // the pause still wins below.
+            if ((pausedAbort.get() ||
+                    metadata.type == DownloadType.IsPaused) &&
+                metadata.type != DownloadType.IsStopped &&
+                metadata.type != DownloadType.IsFailed
+            ) {
+                return@withContext DOWNLOAD_PAUSED
+            }
             if (streamGoneConfirmed(stream)) metadata.type = DownloadType.IsStopped
 
             if (metadata.type == DownloadType.IsFailed) {
@@ -2503,10 +2710,13 @@ object VideoDownloadManager {
     private suspend fun resolveHlsSegment(
         items: M3u8Helper2.LazyHlsDownloadData,
         index: Int,
+        isPaused: () -> Boolean,
     ): ByteArray? {
         var transientTries = 0
         var rateLimitRetries = 0
         while (true) {
+            // Audit-28 #4: no segment fetch/retry while paused.
+            if (isPaused()) return null
             try {
                 return items.resolveLink(index)
             } catch (e: CancellationException) {
@@ -2953,6 +3163,13 @@ object VideoDownloadManager {
         var isPaused = false
             private set
 
+        // Audit-28 #4: set on every Pause; the mirror loop
+        // must re-acquire a parallel slot (awaitResumeSlot)
+        // before the next attempt, since paused instances do
+        // not hold one.
+        @Volatile
+        private var resumeNeedsSlot = false
+
         // Audit-27 #10: a duplicate instance that lost the
         // currentDownloads claim never reaches a terminal
         // flag; without this marker it stayed in
@@ -2975,6 +3192,7 @@ object VideoDownloadManager {
                 when (event.second) {
                     DownloadActionType.Pause -> {
                         isPaused = true
+                        resumeNeedsSlot = true
                         // No live metadata may exist to publish
                         // the paused status in the gap.
                         downloadStatus[event.first] = DownloadType.IsPaused
@@ -3227,43 +3445,77 @@ object VideoDownloadManager {
                     // persisted isCancelled flag is checked here so
                     // the stop survives those gaps.
                     if (isCancelled) break
-                    // Audit-25 #20: honour a pause pressed in
-                    // the gap before this mirror starts.
-                    waitIfPaused()
-                    if (isCancelled) break
                     val link = item.links[index]
-                    val resume = downloadResumePackage.linkIndex == index
+                    var attemptResume =
+                        downloadResumePackage.linkIndex == index
+                    var sameMirrorRetriesLeft = 1
+                    var connectionResult: DownloadStatus
 
-                    setKey(
-                        KEY_RESUME_PACKAGES,
-                        id.toString(),
-                        DownloadResumePackage(item, index)
-                    )
-
-                    var connectionResult =
-                        downloadSingleEpisode(
-                            context,
-                            item.source,
-                            item.folder,
-                            item.ep,
-                            link,
-                            notificationCallback,
-                            resume
-                        )
-
-                    if (connectionResult.retrySame) {
-                        // Audit-25 #20: same gap before the retry.
+                    // Audit-28 #4: a paused attempt released its
+                    // sockets and kept the partial; loop here
+                    // (without consuming the retrySame budget)
+                    // until Resume, re-acquiring a parallel slot
+                    // first, then retry the SAME mirror through
+                    // the resume path — which restarts from zero
+                    // when the server cannot Range or the content
+                    // changed, never appending onto the partial.
+                    while (true) {
+                        // Audit-25 #20: honour a pause pressed in
+                        // the gap before this mirror starts.
                         waitIfPaused()
-                        connectionResult = downloadSingleEpisode(
-                            context,
-                            item.source,
-                            item.folder,
-                            item.ep,
-                            link,
-                            notificationCallback,
-                            true
+                        if (isCancelled) {
+                            connectionResult = DOWNLOAD_STOPPED
+                            break
+                        }
+                        if (resumeNeedsSlot) {
+                            val granted = awaitResumeSlot(
+                                context,
+                                id,
+                                isPaused = { isPaused },
+                                isCancelled = { isCancelled }
+                            )
+                            if (!granted) continue
+                            resumeNeedsSlot = false
+                        }
+
+                        setKey(
+                            KEY_RESUME_PACKAGES,
+                            id.toString(),
+                            DownloadResumePackage(item, index)
                         )
+
+                        connectionResult =
+                            downloadSingleEpisode(
+                                context,
+                                item.source,
+                                item.folder,
+                                item.ep,
+                                link,
+                                notificationCallback,
+                                attemptResume
+                            )
+
+                        if (connectionResult.paused) {
+                            attemptResume = true
+                            resumeNeedsSlot = true
+                            if (isPaused) {
+                                downloadStatus[id] = DownloadType.IsPaused
+                                downloadStatusEvent.invoke(
+                                    id to DownloadType.IsPaused
+                                )
+                            }
+                            continue
+                        }
+                        if (connectionResult.retrySame &&
+                            sameMirrorRetriesLeft > 0
+                        ) {
+                            sameMirrorRetriesLeft--
+                            attemptResume = true
+                            continue
+                        }
+                        break
                     }
+                    if (isCancelled) break
 
                     // Audit-7 #2: a stop that landed while this
                     // mirror was being attempted ends the loop
