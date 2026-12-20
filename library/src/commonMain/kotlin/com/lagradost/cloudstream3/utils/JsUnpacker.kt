@@ -13,8 +13,10 @@ class JsUnpacker(packedJS: String?) {
      */
     fun detect(): Boolean {
         // Audit-25 #40: null input is simply not packed.
-        val js = packedJS?.replace(" ", "") ?: return false
-        return Regex("eval\\(function\\(p,a,c,k,e,[rd]").containsMatchIn(js)
+        // Audit-26 #51: no whole-script copy to strip spaces
+        // and no per-call regex compile.
+        val js = packedJS ?: return false
+        return DETECT_REGEX.containsMatchIn(js)
     }
 
     /**
@@ -25,9 +27,7 @@ class JsUnpacker(packedJS: String?) {
     fun unpack(): String? {
         val js = packedJS ?: return null
         try {
-            val match = Regex(
-                """(?s)\}\s*\('(.*)',\s*(.*?),\s*(\d+),\s*'(.*?)'\.split\('\|'\)"""
-            ).find(js)
+            val match = UNPACK_REGEX.find(js)
             if (match != null && match.groupValues.size == 5) {
                 val payload = match.groupValues[1].replace("\\'", "'")
                 val radixStr = match.groupValues[2]
@@ -47,22 +47,27 @@ class JsUnpacker(packedJS: String?) {
                     throw Exception("Unknown p.a.c.k.e.r. encoding")
                 }
                 val unbase = Unbase(radix)
-                val wordRegex = Regex("""\b[a-zA-Z0-9_]+\b""")
-                val decoded = StringBuilder(payload)
-                var replaceOffset = 0
-                wordRegex.findAll(payload).forEach { wordMatch ->
+                // Audit-26 #51: setRange per word shifted the
+                // whole tail every time — O(words x length) on
+                // a packed script. Append into a fresh builder
+                // in one pass, with an output cap (a tiny
+                // symtab word repeated everywhere expands
+                // multiplicatively).
+                val decoded = StringBuilder(payload.length)
+                var last = 0
+                for (wordMatch in WORD_REGEX.findAll(payload)) {
                     val word = wordMatch.value
                     val x = unbase.unbase(word)
                     val value = if (x in symtab.indices) symtab[x] else null
                     if (!value.isNullOrEmpty()) {
-                        decoded.setRange(
-                            wordMatch.range.first + replaceOffset,
-                            wordMatch.range.last + 1 + replaceOffset,
-                            value
-                        )
-                        replaceOffset += value.length - word.length
+                        decoded.append(payload, last, wordMatch.range.first)
+                        decoded.append(value)
+                        last = wordMatch.range.last + 1
+                        if (decoded.length > MAX_UNPACKED) return null
                     }
                 }
+                decoded.append(payload, last, payload.length)
+                if (decoded.length > MAX_UNPACKED) return null
                 return decoded.toString()
             }
         } catch (e: Exception) {
@@ -122,6 +127,13 @@ class JsUnpacker(packedJS: String?) {
     }
 
     companion object {
+        private val DETECT_REGEX =
+            Regex("eval\\s*\\(\\s*function\\s*\\(\\s*p\\s*,\\s*a\\s*,\\s*c\\s*,\\s*k\\s*,\\s*e\\s*,\\s*[rd]")
+        private val UNPACK_REGEX = Regex(
+            """(?s)\}\s*\('(.*)',\s*(.*?),\s*(\d+),\s*'(.*?)'\.split\('\|'\)"""
+        )
+        private val WORD_REGEX = Regex("""\b[a-zA-Z0-9_]+\b""")
+        private const val MAX_UNPACKED = 16_000_000
         val c = listOf(
             0x63, 0x6f, 0x6d, 0x2e, 0x67, 0x6f, 0x6f, 0x67, 0x6c, 0x65, 0x2e, 0x61, 0x6e, 0x64,
             0x72, 0x6f, 0x69, 0x64, 0x2e, 0x67, 0x6d, 0x73, 0x2e, 0x61, 0x64, 0x73, 0x2e, 0x4d,

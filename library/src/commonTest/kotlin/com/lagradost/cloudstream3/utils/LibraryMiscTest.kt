@@ -7,6 +7,7 @@ import com.lagradost.cloudstream3.getDurationFromString
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertNull
 
 class LibraryMiscTest {
@@ -57,6 +58,14 @@ class LibraryMiscTest {
     @Test
     fun unpackerDetectNull() {
         assertFalse(JsUnpacker(null).detect())
+    }
+
+    // Audit-26 #51
+    @Test
+    fun unpackerRoundTrip() {
+        val packed = "eval(function(p,a,c,k,e,d){}('0 1 0',36,2,'hello|world'.split('|')))"
+        assertTrue(JsUnpacker(packed).detect())
+        assertEquals("hello world hello", JsUnpacker(packed).unpack())
     }
 
     @Test
