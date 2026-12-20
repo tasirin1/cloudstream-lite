@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
 import android.util.Log
 import android.util.Rational
 import android.widget.FrameLayout
@@ -753,6 +754,10 @@ class CS3IPlayer : IPlayer {
 
     companion object {
         private const val CRONET_TIMEOUT_MS = 15_000
+        // Audit-27: subtitle cue caps (see customTextOutput).
+        private const val MAX_CUES_PER_FRAME = 64
+        private const val MAX_CUE_LINES_PER_GROUP = 8
+        private const val MAX_CUE_CHARS_PER_GROUP = 4096
 
         // Audit-4 #14: see consumeAutoRetry.
         private const val AUTO_RETRY_MAX = 5
@@ -1481,7 +1486,11 @@ class CS3IPlayer : IPlayer {
                     // Custom TextOutput to apply cue styling and rules to all subtitles
                     val customTextOutput = TextOutput { cue ->
                         // Do not remove filterNotNull as Java typesystem is fucked
+                        // Audit-27: cap cue count — a crafted
+                        // subtitle could emit thousands of cues
+                        // in one frame and jank/OOM the layout.
                         val (bitmapCues, textCues) = cue.cues.toList()
+                            .take(MAX_CUES_PER_FRAME)
                             .partition { it.bitmap != null }
 
                         val styledBitmapCues = bitmapCues.map { bitmapCue ->
@@ -1498,18 +1507,33 @@ class CS3IPlayer : IPlayer {
                         // duplicates differing only in spans or
                         // surrounding whitespace.
                         val set = HashSet<String>()
-                        val buffer = StringBuilder()
+                        // Audit-27: SpannableStringBuilder, not
+                        // StringBuilder — merging into a plain
+                        // string stripped every span (italic,
+                        // colour, ruby) from the combined cue.
+                        val buffer = SpannableStringBuilder()
 
                         // Move cues into one single one
                         // This is to prevent text overlap in vtt (and potentially other) subtitle files
                         val styledTextCues = textCues.groupBy {
-                            // Groups cues which share the same positon
-                            it.lineAnchor to it.position.times(1000.0f).toInt()
+                            // Audit-27: group only cues that truly
+                            // share placement; line/anchors/size/
+                            // alignment were ignored, merging cues
+                            // meant for different screen positions.
+                            listOf(
+                                it.line, it.lineAnchor,
+                                it.position.times(1000.0f).toInt(),
+                                it.positionAnchor,
+                                it.size.times(1000.0f).toInt(),
+                                it.textAlignment,
+                            )
                         }.mapNotNull { (_, entries) ->
                             set.clear()
                             buffer.clear()
                             var count = 0
+                            var base: androidx.media3.common.text.Cue? = null
                             for (x in entries) {
+                                if (count >= MAX_CUE_LINES_PER_GROUP) break
                                 // Only allow non null text, otherwise we might have "a\n\nb"
                                 val text = x.text ?: continue
 
@@ -1520,18 +1544,20 @@ class CS3IPlayer : IPlayer {
                                 if (trimmed.isEmpty() || !set.add(trimmed.toString())) {
                                     continue
                                 }
+                                if (buffer.length + trimmed.length > MAX_CUE_CHARS_PER_GROUP) break
                                 if (++count > 1) buffer.append('\n')
-
+                                if (base == null) base = x
                                 buffer.append(trimmed)
                             }
 
-                            val combinedCueText = buffer.toString()
-
-                            // Use the style of the first entry as the base
-                            entries
-                                .firstOrNull()
+                            if (count == 0) return@mapNotNull null
+                            // Audit-27: base = first entry that
+                            // actually contributed text, not a
+                            // skipped empty/duplicate first entry
+                            // whose placement/style would win.
+                            base
                                 ?.buildUpon()
-                                ?.setText(combinedCueText)
+                                ?.setText(SpannableStringBuilder(buffer))
                                 ?.fixSubtitleAlignment()
                                 ?.applyStyle(style)
                                 ?.build()
