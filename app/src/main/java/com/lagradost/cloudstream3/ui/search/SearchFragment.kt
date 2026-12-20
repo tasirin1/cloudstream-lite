@@ -183,9 +183,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private var pendingQueryAfterPluginLoad: String? = null
 
     /**
-     * Will filter all providers by preferred media and selectedSearchTypes.
-     * If that results in no available providers then only filter
-     * providers by preferred media
+     * Filters providers by preferred media and selectedSearchTypes.
+     * Audit-27: filtering down to zero searches NONE — the old
+     * ifEmpty fallback silently widened back to every selected
+     * provider, undoing Audit-26 #80.
      **/
     fun search(query: String?) {
         if (query == null) return
@@ -224,7 +225,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 providersActive = if (selectedApis.isEmpty()) null else
                     notFilteredBySelectedTypes.filter { (_, types) ->
                         types?.any { selectedSearchTypes.contains(it) } == true
-                    }.ifEmpty { notFilteredBySelectedTypes }.map { it.first }.toSet()
+                    }.map { it.first }.toSet()
             )
         }
     }
