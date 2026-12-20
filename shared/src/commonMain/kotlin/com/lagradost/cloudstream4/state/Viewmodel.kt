@@ -75,7 +75,12 @@ class DefaultStateContainer<State>(initialState: State) : StateContainer<State> 
  * The default implementation of an effect container to allow by delegate
  * */
 class DefaultEffectContainer<Effect> : EffectContainer<Effect> {
-    private val _effect = Channel<Effect>() // To ensure events are sent
+    // Audit-28: a rendezvous Channel made postEffect suspend
+    // until a collector was STARTED — with the UI stopped it
+    // hung the caller forever (e.g. the add-repository dialog
+    // never cleared). Buffer effects instead; they are rare
+    // one-shot events and are still delivered in order.
+    private val _effect = Channel<Effect>(Channel.UNLIMITED)
     override val effect: Flow<Effect> = _effect.receiveAsFlow()
 
     override suspend fun postEffect(builder: () -> Effect) {
@@ -166,12 +171,25 @@ data class MultiActiveQuery<T>(
     private val mutex: Mutex = Mutex(),
     private val queries: MutableMap<T, Job> = mutableMapOf()
 ) {
+    // Audit-28: per-label generation. launch() removes the old
+    // job, then cancels/joins it OUTSIDE the mutex before
+    // registering — in that window a cancelOne found no job
+    // and the launch ran anyway, and two concurrent launches
+    // for one label could both register (the loser orphaned,
+    // uncancellable by label). A launch only registers if its
+    // generation is still the label's current one; cancelOne
+    // bumps the generation so a pending launch drops itself.
+    private val generations = mutableMapOf<T, Long>()
+    private var nextGeneration = 0L
 
     suspend fun cancelOne(label: T, message: String? = null) {
         // Audit-24 #1: join OUTSIDE the mutex. The old job's
         // finally needs the same mutex (NonCancellable cleanup);
         // joining while holding it deadlocked permanently.
-        val job = mutex.withLock { queries.remove(label) }
+        val job = mutex.withLock {
+            generations[label] = ++nextGeneration
+            queries.remove(label)
+        }
         if (job != null) {
             if (message != null) {
                 job.cancel(message)
@@ -195,12 +213,20 @@ data class MultiActiveQuery<T>(
         val currentScope =
             CoroutineScope(currentCoroutineContext() + supervisor)
         var self: Job? = null
+        var myGeneration = 0L
         val obj: suspend CoroutineScope.() -> Unit = {
             try {
                 withContext(dispatcher) {
                     block()
                 }
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                // Audit-28: do not swallow silently — a failed
+                // download/repository load looked exactly like
+                // success to every caller. Surface it in the
+                // log, like SingleActiveQuery.
+                println("MultiActiveQuery failed: $t")
             } finally {
                 // NonCancellable: a cancelled query must still be
                 // able to take the mutex and drop its own entry,
@@ -210,6 +236,11 @@ data class MultiActiveQuery<T>(
                     mutex.withLock {
                         if (queries[label] === self) {
                             queries.remove(label)
+                        }
+                        if (generations[label] == myGeneration &&
+                            queries[label] == null
+                        ) {
+                            generations.remove(label)
                         }
                     }
                 }
@@ -221,18 +252,27 @@ data class MultiActiveQuery<T>(
 
         // Audit-24 #1: cancel+join the previous job OUTSIDE the
         // mutex (its finally needs the mutex to clean up), then
-        // register the new job under the mutex. A concurrent
-        // launch for the same label may interleave; the last
-        // registration wins and the loser's finally only removes
-        // its own entry (identity check above).
-        val previous = mutex.withLock { queries.remove(label) }
+        // register the new job under the mutex if this launch's
+        // generation is still current (Audit-28, above).
+        val previous = mutex.withLock {
+            myGeneration = ++nextGeneration
+            generations[label] = myGeneration
+            queries.remove(label)
+        }
         if (previous != null) {
             previous.cancel()
             previous.join()
         }
         mutex.withLock {
-            self = currentScope.launch(block = obj)
-            queries[label] = self!!
+            if (generations[label] == myGeneration) {
+                self = currentScope.launch(block = obj)
+                queries[label] = self!!
+            } else {
+                // Cancelled or superseded while joining the
+                // previous job: drop this launch instead of
+                // running a block nobody can cancel by label.
+                supervisor.complete()
+            }
         }
     }
 }
