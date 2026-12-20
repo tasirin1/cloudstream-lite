@@ -11,6 +11,8 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class Cache(
     val linkCache: MutableSet<ExtractorLink>,
@@ -29,6 +31,13 @@ class RepoLinkGenerator(
         const val TAG = "RepoLink"
         val cache: HashMap<Pair<String, Int>, Cache> =
             hashMapOf()
+
+        // Audit-26 #43: one in-flight generateLinks per episode.
+        // Concurrent callers (preload + play, result + player)
+        // used to both miss the saturated cache and both hit the
+        // provider. The second caller now waits, then replays
+        // the filled cache.
+        private val inFlight = ConcurrentHashMap<Pair<String, Int>, Mutex>()
     }
 
     override val hasCache = true
@@ -48,6 +57,19 @@ class RepoLinkGenerator(
         offset: Int,
     ): Boolean {
         val current = videos.getOrNull(offset) ?: return false
+        val mutex = inFlight.computeIfAbsent(current.apiName to current.id) { Mutex() }
+        return mutex.withLock {
+            generateLinksLocked(clearCache, sourceTypes, callback, subtitleCallback, current)
+        }
+    }
+
+    private suspend fun generateLinksLocked(
+        clearCache: Boolean,
+        sourceTypes: Set<ExtractorLinkType>,
+        callback: (Pair<ExtractorLink?, ExtractorUri?>) -> Unit,
+        subtitleCallback: (SubtitleData) -> Unit,
+        current: ResultEpisode,
+    ): Boolean {
 
         val currentCache = synchronized(cache) {
             // Audit-5 #7: evict entries past the 20-minute
@@ -75,6 +97,12 @@ class RepoLinkGenerator(
         // Use atomics as otherwise we get race conditions when incrementing, while rare it did actually happen!
         val lastCountedSuffix = ConcurrentHashMap<String, AtomicInteger>()
 
+        // Audit-26 #43: snapshot under the lock, invoke callbacks
+        // OUTSIDE it — a slow/re-entrant consumer used to block
+        // every other thread touching this cache.
+        val replayLinks: List<ExtractorLink>
+        val replaySubs: List<SubtitleData>
+        val wasSaturated: Boolean
         synchronized(currentCache) {
             val outdatedCache =
                 unixTime - currentCache.lastCachedTimestamp > 60 * 20 // 20 minutes
@@ -90,25 +118,27 @@ class RepoLinkGenerator(
                 )
             }
 
-            // call all callbacks
-            currentCache.linkCache.forEach { link ->
-                currentLinksUrls.add(link.url)
-                if (sourceTypes.contains(link.type)) {
-                    callback(link to null)
-                }
-            }
+            replayLinks = currentCache.linkCache.toList()
+            replaySubs = currentCache.subtitleCache.toList()
+            wasSaturated = currentCache.saturated
+        }
 
-            currentCache.subtitleCache.forEach { sub ->
-                currentSubsUrls.add(sub.url)
-                lastCountedSuffix.getOrPut(sub.originalName) { AtomicInteger(0) }.incrementAndGet()
-                subtitleCallback(sub)
+        replayLinks.forEach { link ->
+            currentLinksUrls.add(link.url)
+            if (sourceTypes.contains(link.type)) {
+                callback(link to null)
             }
+        }
+        replaySubs.forEach { sub ->
+            currentSubsUrls.add(sub.url)
+            lastCountedSuffix.getOrPut(sub.originalName) { AtomicInteger(0) }.incrementAndGet()
+            subtitleCallback(sub)
+        }
 
-            // this stops all execution if links are cached
-            // no extra get requests
-            if (currentCache.saturated) {
-                return true
-            }
+        // this stops all execution if links are cached
+        // no extra get requests
+        if (wasSaturated) {
+            return true
         }
 
         val result = APIRepository(
@@ -131,12 +161,12 @@ class RepoLinkGenerator(
                 val updatedFile =
                     correctFile.copy(originalName = nameDecoded, nameSuffix = "$suffixCount")
 
-                synchronized(currentCache) {
-                    if (currentCache.subtitleCache.add(updatedFile)) {
-                        subtitleCallback(updatedFile)
-                        currentCache.lastCachedTimestamp = unixTime
+                val added = synchronized(currentCache) {
+                    currentCache.subtitleCache.add(updatedFile).also { added ->
+                        if (added) currentCache.lastCachedTimestamp = unixTime
                     }
                 }
+                if (added) subtitleCallback(updatedFile)
             },
             callback = { link ->
                 Log.d(TAG, "Loaded ExtractorLink: ${link.name} (${link.type})")
@@ -144,18 +174,13 @@ class RepoLinkGenerator(
                     return@loadLinks
                 }
 
-                synchronized(currentCache) {
-                    if (currentCache.linkCache.add(link)) {
-                        if (sourceTypes.contains(link.type)) {
-                            callback(Pair(link, null))
-                        }
-
-                        // Audit-15 #21: a duplicate
-                        // linkCache.add(link) used to sit here
-                        // (copy-paste leftover) — a no-op on a
-                        // Set inside the guard that just added it.
-                        currentCache.lastCachedTimestamp = unixTime
+                val added = synchronized(currentCache) {
+                    currentCache.linkCache.add(link).also { added ->
+                        if (added) currentCache.lastCachedTimestamp = unixTime
                     }
+                }
+                if (added && sourceTypes.contains(link.type)) {
+                    callback(Pair(link, null))
                 }
             }
         )
