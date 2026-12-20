@@ -678,43 +678,7 @@ class ResultViewModel2 : ViewModel() {
                     currentMax = Int.MIN_VALUE
                 }
 
-                /*var currentMin = Int.MAX_VALUE
-                var currentMax = Int.MIN_VALUE
-                var currentStartIndex = 0
-                var currentLength = 0
-                for (ep in episodes) {
-                    val episodeNumber = ep.episode
-                    if (episodeNumber < currentMin) {
-                        currentMin = episodeNumber
-                    } else if (episodeNumber > currentMax) {
-                        currentMax = episodeNumber
-                    }
-
-                    if (++currentLength >= EPISODE_RANGE_SIZE) {
-                        list.add(
-                            EpisodeRange(
-                                currentStartIndex,
-                                currentLength,
-                                currentMin,
-                                currentMax
-                            )
-                        )
-                        currentMin = Int.MAX_VALUE
-                        currentMax = Int.MIN_VALUE
-                        currentStartIndex += currentLength
-                        currentLength = 0
-                    }
-                }
-                if (currentLength > 0) {
-                    list.add(
-                        EpisodeRange(
-                            currentStartIndex,
-                            currentLength,
-                            currentMin,
-                            currentMax
-                        )
-                    )
-                }*/
+                
 
                 index to list
             }.toMap()

@@ -1857,23 +1857,7 @@ object HlsPlaylistParser {
 
         // TODO: Don't deduplicate variants by URL.
         val deduplicatedVariants = variants.distinctBy { it.url }
-        /*val deduplicatedVariants: ArrayList<Variant> = ArrayList<Variant>()
-        val urlsInDeduplicatedVariants = HashSet<Url>()
-        for (i in variants.indices) {
-            val variant: Variant = variants[i]
-            if (urlsInDeduplicatedVariants.add(variant.url)) {
-                Assertions.checkState(variant.format.metadata == null)
-                val hlsMetadataEntry: HlsTrackMetadataEntry =
-                    HlsTrackMetadataEntry( /* groupId= */
-                        null,  /* name= */
-                        null,
-                        checkNotNull(urlToVariantInfos[variant.url])
-                    )
-                val metadata = Metadata(hlsMetadataEntry)
-                val format: Format = variant.format.buildUpon().setMetadata(metadata).build()
-                deduplicatedVariants.add(variant.copyWithFormat(format))
-            }
-        }*/
+        
 
         for (i in mediaTags.indices) {
             line = mediaTags[i]

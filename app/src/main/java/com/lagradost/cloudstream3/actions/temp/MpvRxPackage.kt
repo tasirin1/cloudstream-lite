@@ -42,18 +42,7 @@ class MpvRxPackage : OpenInAppAction(
                 val flat = headers.entries.flatMap { listOf(it.key, it.value) }.toTypedArray()
                 intent.putExtra("headers", flat)
             }
-            /*val subs = result.subs // disabled due to https://github.com/Riteshp2001/mpvRx/issues/146
-            intent.putExtra("subs", subs.map { it.url.toUri() }.toTypedArray())
-            intent.putExtra(
-                "subs.titles",
-                subs.map { it.name }.toTypedArray(),
-            )
-            intent.putExtra(
-                "subs.langs",
-                subs.map { it.languageCode }.toTypedArray(),
-            )
-            val selected = subs.firstOrNull { it.matchesLanguageCode("en") }?.url?.toUri()
-            intent.putExtra("subs.enable", selected?.let { arrayOf(it) } ?: arrayOf<Uri>() )*/
+            
 
             if (video.tvType.isEpisodeBased()) {
                 video.season?.let { intent.putExtra("introdb_season", it) }

@@ -1006,18 +1006,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         // just in case
 
         //TODO READD THIS
-        /*for (syncApi in OAuth2Apis) {
-            val login = SyncAPI2.loginInfo()
-            val pic = login?.profilePicture
-            if (home_profile_picture?.setImage(
-                    pic,
-                    errorImageDrawable = errorProfilePic
-                ) == true
-            ) {
-                home_profile_picture_holder?.isVisible = true
-                break
-            }
-        }*/
+        
     }
 
     private fun updateTvRailFocus() {

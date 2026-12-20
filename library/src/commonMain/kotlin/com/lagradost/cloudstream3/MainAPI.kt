@@ -376,57 +376,7 @@ object APIHolder {
     }
 }
 
-/*
-// THIS IS WORK IN PROGRESS API
-interface ITag {
-    val name: UiText
-}
 
-data class SimpleTag(override val name: UiText, val data: String) : ITag
-
-enum class SelectType {
-    SingleSelect,
-    MultiSelect,
-    MultiSelectAndExclude,
-}
-
-enum class SelectValue {
-    Selected,
-    Excluded,
-}
-
-interface GenreSelector {
-    val title: UiText
-    val id : Int
-}
-
-data class TagSelector(
-    override val title: UiText,
-    override val id : Int,
-    val tags: Set<ITag>,
-    val defaultTags : Set<ITag> = setOf(),
-    val selectType: SelectType = SelectType.SingleSelect,
-) : GenreSelector
-
-data class BoolSelector(
-    override val title: UiText,
-    override val id : Int,
-
-    val defaultValue : Boolean = false,
-) : GenreSelector
-
-data class InputField(
-    override val title: UiText,
-    override val id : Int,
-
-    val hint : UiText? = null,
-) : GenreSelector
-
-// This response describes how a user might filter the homepage or search results
-data class GenreResponse(
-    val searchSelectors : List<GenreSelector>,
-    val filterSelectors: List<GenreSelector> = searchSelectors
-) */
 
 /*
 0 = Site not good
@@ -2008,31 +1958,7 @@ interface LoadResponse {
         ) {
             if (!isTrailersEnabled || trailerUrl.isNullOrBlank()) return
             this.trailers.add(TrailerData(trailerUrl, referer, addRaw))
-            /*val links = arrayListOf<ExtractorLink>()
-            val subs = arrayListOf<SubtitleFile>()
-            if (!loadExtractor(
-                    trailerUrl,
-                    referer,
-                    { subs.add(it) },
-                    { links.add(it) }) && addRaw
-            ) {
-                this.trailers.add(
-                    TrailerData(
-                        listOf(
-                            ExtractorLink(
-                                "",
-                                "Trailer",
-                                trailerUrl,
-                                referer ?: "",
-                                Qualities.Unknown.value,
-                                trailerUrl.contains(".m3u8")
-                            )
-                        ), listOf()
-                    )
-                )
-            } else {
-                this.trailers.add(TrailerData(links, subs))
-            }*/
+            
         }
 
         /*
@@ -2059,30 +1985,7 @@ interface LoadResponse {
         ) {
             if (!isTrailersEnabled || trailerUrls == null) return
             trailers.addAll(trailerUrls.map { TrailerData(it, referer, addRaw) })
-            /*val trailers = trailerUrls.filter { it.isNotBlank() }.amap { trailerUrl ->
-                val links = arrayListOf<ExtractorLink>()
-                val subs = arrayListOf<SubtitleFile>()
-                if (!loadExtractor(
-                        trailerUrl,
-                        referer,
-                        { subs.add(it) },
-                        { links.add(it) }) && addRaw
-                ) {
-                    arrayListOf(
-                        ExtractorLink(
-                            "",
-                            "Trailer",
-                            trailerUrl,
-                            referer ?: "",
-                            Qualities.Unknown.value,
-                            trailerUrl.contains(".m3u8")
-                        )
-                    ) to arrayListOf()
-                } else {
-                    links to subs
-                }
-            }.map { (links, subs) -> TrailerData(links, subs) }
-            this.trailers.addAll(trailers)*/
+            
         }
 
         fun LoadResponse.addImdbId(id: String?) {

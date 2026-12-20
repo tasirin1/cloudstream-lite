@@ -18,26 +18,7 @@ object SyncRedirector {
         // Deprecated since providers should do this instead!
 
         // Tries built in ID -> ProviderUrl
-        /*
-        for (api in syncApis) {
-            if (url.contains(api.mainUrl)) {
-                val otherApi = when (api.name) {
-                    aniListApi.name -> "anilist"
-                    malApi.name -> "myanimelist"
-                    else -> return url
-                }
-
-                SyncUtil.getUrlsFromId(api.getIdFromUrl(url), otherApi).firstOrNull { realUrl ->
-                    realUrl.contains(providerApi.mainUrl)
-                }?.let {
-                    return it
-                }
-//                ?: run {
-//                    throw ErrorLoadingException("Page does not exist on $preferredUrl")
-//                }
-            }
-        }
-        */
+        
 
         // Tries provider solution
         // This goes through all sync ids and finds supported id by said provider
