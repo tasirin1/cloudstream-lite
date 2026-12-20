@@ -426,7 +426,13 @@ class DownloadAdapter(
         // Audit-26 #27: assigning isChecked already fires the
         // checked-change listener bound in multi-delete state;
         // the extra manual invoke delivered every toggle twice.
-        checkbox.isChecked = !checkbox.isChecked
+        // Outside multi-delete there is no listener (poster
+        // long-press entering selection), so invoke manually.
+        val isChecked = !checkbox.isChecked
+        checkbox.isChecked = isChecked
+        if (!isMultiDeleteState) {
+            onItemSelectionChanged.invoke(itemId, isChecked)
+        }
     }
 
     class DiffCallback : DiffUtil.ItemCallback<VisualDownloadCached>() {
