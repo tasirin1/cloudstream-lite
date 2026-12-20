@@ -206,8 +206,12 @@ class DownloadQueueService : Service() {
     val myJob = ioSafe {
         // Ensure this is up to date to prevent race conditions with MainActivity launches
         setLastError(context)
-        // Early return, to prevent waiting for plugins in safe mode
-        if (lastError != null) return@ioSafe
+        // Early return, to prevent waiting for plugins in safe mode.
+        // Audit-27: check safe mode itself, not only lastError —
+        // the safe-mode file alone left this collector popping
+        // the persisted queue and downloading plugin-less,
+        // even though DownloadQueueManager.init() refused.
+        if (PluginManager.isSafeMode()) return@ioSafe
 
         // Audit-26 #3: a sticky restart has no MainActivity, so
         // the old fire-and-forget request no-oped and this
@@ -261,7 +265,11 @@ class DownloadQueueService : Service() {
                                 it.isCancelled || it.isSuperseded
                         } || queue.isNotEmpty())
                         // Run as long as there are no app crashes
+                        // and safe mode stays off (Audit-27:
+                        // enabling it mid-run must also stop
+                        // popping new downloads).
                         && lastError == null
+                        && !PluginManager.isSafeMode()
             }
             .collect { (_, queue, currentDownloads) ->
                 // Remove completed or failed
@@ -379,7 +387,11 @@ class DownloadQueueService : Service() {
             // means the canceller already decided.
             if (isRunning && activeQueueJob === myJob) {
                 when {
+                    // Audit-27: never relaunch into safe mode;
+                    // the collector would return at once and
+                    // this handler would relaunch it forever.
                     throwable == null && lastError == null &&
+                        !PluginManager.isSafeMode() &&
                         (DownloadQueueManager.queue.value.isNotEmpty() ||
                             _downloadInstances.value.any { !it.isPaused }) ->
                         launchQueueCollector(context)
