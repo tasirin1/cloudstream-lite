@@ -26,6 +26,21 @@ class M3u8HelperTest {
         server.createContext("/") { exchange ->
             val path = exchange.requestURI.path
             requestedPaths += path
+            if (path == "/a/b/big.mp4") {
+                // Range-ignoring server, segment past 64 MB.
+                val offset = 67_108_864L
+                exchange.sendResponseHeaders(200, offset + segment.size)
+                exchange.responseBody.use { out ->
+                    val zeros = ByteArray(65_536)
+                    var left = offset
+                    while (left > 0) {
+                        val n = minOf(left, zeros.size.toLong()).toInt()
+                        out.write(zeros, 0, n); left -= n
+                    }
+                    out.write(segment)
+                }
+                return@createContext
+            }
             if (path == "/a/b/flaky.ts" && ++flakyHits == 1) {
                 exchange.responseHeaders.add("Retry-After", "0")
                 val err = "busy".encodeToByteArray()
@@ -38,6 +53,11 @@ class M3u8HelperTest {
                     "#EXTM3U\n#EXTINF:10.0,\nflaky.ts\n#EXT-X-ENDLIST\n"
                     ).encodeToByteArray()
                 "/a/b/flaky.ts" -> segment
+                "/a/b/big.m3u8" -> (
+                    "#EXTM3U\n#EXTINF:10.0,\n" +
+                        "#EXT-X-BYTERANGE:256@67108864\nbig.mp4\n" +
+                        "#EXT-X-ENDLIST\n"
+                    ).encodeToByteArray()
                 "/a/b/index.m3u8" -> playlist(key = null).encodeToByteArray()
                 "/a/b/encrypted.m3u8" -> playlist(key = "/keys/k.bin").encodeToByteArray()
                 "/a/b/aes.m3u8" -> aesPlaylist(keyLine = "#EXT-X-KEY:METHOD=AES-128,URI=\"/keys/k.bin\"").encodeToByteArray()
@@ -90,6 +110,16 @@ class M3u8HelperTest {
             data.resolveLinkSafe(0, tries = 3, failDelay = 1)
         )
         assertEquals(2, flakyHits)
+    }
+
+    // Audit-26 #18
+    @Test
+    fun byteRangePast64MbFromRangeIgnoringServer() = runBlocking {
+        val data = M3u8Helper2.hslLazy(
+            M3u8Helper.M3u8Stream("http://$host/a/b/big.m3u8"),
+            requireAudio = false,
+        )
+        assertContentEquals(segment, data.resolveLink(0))
     }
 
     @Test

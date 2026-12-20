@@ -125,19 +125,39 @@ private fun okio.BufferedSource.readBytesBounded(
     return buffer.readByteArray()
 }
 
-// Read at most maxBytes and stop (truncating, not failing):
-// a Range-ignoring server answers a byte-range request with
-// the whole resource, and only the prefix up to the range end
-// is needed for local slicing.
-private fun okio.BufferedSource.readBytesPrefix(maxBytes: Long): ByteArray {
-    val buffer = okio.Buffer()
-    var total = 0L
-    while (total < maxBytes) {
-        val read = read(buffer, minOf(8192L, maxBytes - total))
-        if (read < 0) break
-        total += read
+// Audit-26 #18: a Range-ignoring server answers a byte-range
+// request with the whole resource. The old prefix read was
+// capped at 64 MB, so any segment starting past 64 MB in a
+// single-file VOD always failed ("range outside bytes").
+// Skip the offset by discarding, then read only the slice.
+private fun okio.BufferedSource.readBytesSlice(
+    skipBytes: Long,
+    length: Long,
+    what: String,
+): ByteArray {
+    if (length > MAX_HLS_SEGMENT_BYTES) {
+        throw ErrorLoadingException("$what exceeds $MAX_HLS_SEGMENT_BYTES bytes")
     }
-    return buffer.readByteArray()
+    try {
+        skip(skipBytes)
+    } catch (e: java.io.EOFException) {
+        throw ErrorLoadingException(
+            "$what range $skipBytes+$length outside body"
+        )
+    }
+    val out = ByteArray(length.toInt())
+    var offset = 0
+    while (offset < out.size) {
+        val read = read(out, offset, out.size - offset)
+        if (read < 0) break
+        offset += read
+    }
+    if (offset < out.size) {
+        throw ErrorLoadingException(
+            "$what range $skipBytes+$length outside body"
+        )
+    }
+    return out
 }
 
 object M3u8Helper2 {
@@ -628,14 +648,15 @@ object M3u8Helper2 {
                 }
                 val cap = when {
                     rangeLength == null -> MAX_HLS_SEGMENT_BYTES
-                    response.code == 206 -> rangeLength
-                    else -> (rangeStart ?: 0L) + rangeLength
+                    else -> rangeLength
                 }.coerceAtMost(MAX_HLS_SEGMENT_BYTES)
-                val data = if (rangeStart != null && rangeLength != null &&
+                if (rangeStart != null && rangeLength != null &&
                     response.code != 206
                 ) {
-                    body.source().readBytesPrefix(cap)
-                } else {
+                    return body.source()
+                        .readBytesSlice(rangeStart, rangeLength, what)
+                }
+                val data = run {
                     body.source().readBytesBounded(
                         cap, what,
                         response.headers["Content-Length"]
@@ -656,18 +677,9 @@ object M3u8Helper2 {
                         )
                     return data
                 }
-                if (rangeStart > data.size || rangeLength > data.size - rangeStart) {
-                    throw ErrorLoadingException(
-                        "$what range $rangeStart+$rangeLength outside ${data.size} bytes"
-                    )
-                }
-                // Audit-26 #17: whole-body range needs no copy.
-                if (rangeStart == 0L && rangeLength == data.size.toLong()) {
-                    return data
-                }
-                return data.copyOfRange(
-                    rangeStart.toInt(), (rangeStart + rangeLength).toInt()
-                )
+                // Non-206 ranges returned via readBytesSlice
+                // above; only the 206 path reaches here.
+                return data
             } finally {
                 body.close()
             }
