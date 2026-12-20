@@ -196,20 +196,25 @@ class HomeParentItemAdapterPreview(
                     viewModel.click(callback)
                     return@ResumeItemAdapter
                 }
+                // Audit-28: showOptionSelectStringRes ignores
+                // its tvOptions list and always shows the first
+                // list, so the TV long-press menu never offered
+                // Play. Pass the TV list as the shown options
+                // on TV layouts and map indices accordingly.
+                val tvMenu = isLayout(TV or EMULATOR)
                 callback.view.context?.getActivity()?.showOptionSelectStringRes(
                     callback.view,
                     callback.card.posterUrl,
-                    listOf(
-                        R.string.action_open_watching,
-                        R.string.action_remove_watching
-                    ),
-                    listOf(
+                    if (tvMenu) listOf(
                         R.string.action_open_play,
                         R.string.action_open_watching,
                         R.string.action_remove_watching
+                    ) else listOf(
+                        R.string.action_open_watching,
+                        R.string.action_remove_watching
                     )
-                ) { (isTv, actionId) ->
-                    when (actionId + if (isTv) 0 else 1) {
+                ) { (_, actionId) ->
+                    when (actionId + if (tvMenu) 0 else 1) {
                         // play
                         0 -> {
                             viewModel.click(
