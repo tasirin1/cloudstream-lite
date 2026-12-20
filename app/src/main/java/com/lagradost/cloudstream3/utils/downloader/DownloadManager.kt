@@ -2512,21 +2512,29 @@ object VideoDownloadManager {
                     .mapNotNull { key ->
                         context.getKey<DownloadObjects.DownloadEpisodeCached>(key)
                     }
-                val affectedParents = children
-                    .filter { it.id in deletedIds }
-                    .map { it.parentId }.toSet()
-                children.filter { it.id in deletedIds }.forEach { child ->
-                    context.removeKey(
-                        getFolderName(DOWNLOAD_EPISODE_CACHE, child.parentId.toString()),
-                        child.id.toString()
-                    )
+                // Audit-26 #21: one pass over the children
+                // instead of a filter + a children.any() scan
+                // per affected parent (quadratic on a bulk
+                // delete of a whole library).
+                val affectedParents = mutableSetOf<Int>()
+                val parentsWithRemainingChild = mutableSetOf<Int>()
+                children.forEach { child ->
+                    if (child.id in deletedIds) {
+                        affectedParents.add(child.parentId)
+                        context.removeKey(
+                            getFolderName(
+                                DOWNLOAD_EPISODE_CACHE,
+                                child.parentId.toString()
+                            ),
+                            child.id.toString()
+                        )
+                    } else {
+                        parentsWithRemainingChild.add(child.parentId)
+                    }
                 }
                 // Movie headers are keyed by the episode id itself.
                 (affectedParents + deletedIds).forEach { parentId ->
-                    val hasRemainingChild = children.any {
-                        it.parentId == parentId && it.id !in deletedIds
-                    }
-                    if (!hasRemainingChild) {
+                    if (parentId !in parentsWithRemainingChild) {
                         context.removeKey(DOWNLOAD_HEADER_CACHE, parentId.toString())
                     }
                 }

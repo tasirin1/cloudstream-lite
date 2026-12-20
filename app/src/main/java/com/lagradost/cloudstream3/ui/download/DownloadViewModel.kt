@@ -588,19 +588,23 @@ class DownloadViewModel : ViewModel() {
 
         var parentName: String? = null
 
+        // Audit-26 #21: the episode cache was re-scanned and
+        // re-parsed in full for EVERY selected series header —
+        // deleting N series cost N full scans of every cached
+        // episode. Scan once, group by parent, reuse.
+        val episodeIdsByParent by lazy {
+            context.getKeys(DOWNLOAD_EPISODE_CACHE)
+                .mapNotNull {
+                    context.getKey<DownloadObjects.DownloadEpisodeCached>(it)
+                }
+                .groupBy({ it.parentId }, { it.id })
+        }
+
         selectedItemsList.forEach { item ->
             when (item) {
                 is VisualDownloadCached.Header -> {
                     if (item.data.type.isEpisodeBased()) {
-                        val episodes = context.getKeys(DOWNLOAD_EPISODE_CACHE)
-                            .mapNotNull {
-                                context.getKey<DownloadObjects.DownloadEpisodeCached>(
-                                    it
-                                )
-                            }
-                            .filter { it.parentId == item.data.id }
-                            .map { it.id }
-                        ids.addAll(episodes)
+                        ids.addAll(episodeIdsByParent[item.data.id].orEmpty())
                         parentIds.add(item.data.id)
 
                         val episodeInfo = "${item.data.name} (${item.totalDownloads} ${
