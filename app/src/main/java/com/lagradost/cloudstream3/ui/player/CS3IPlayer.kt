@@ -1494,9 +1494,13 @@ class CS3IPlayer : IPlayer {
                             }
                         }
 
-                    val style = CustomDecoder.style
                     // Custom TextOutput to apply cue styling and rules to all subtitles
                     val customTextOutput = TextOutput { cue ->
+                        // Audit-28 #2: read the style per frame, not
+                        // once at renderer creation — a mid-playback
+                        // style change (bold/edge/radius/alignment)
+                        // used to stay stale until the next reload.
+                        val style = CustomDecoder.style
                         // Do not remove filterNotNull as Java typesystem is fucked
                         // Audit-27: cap cue count — a crafted
                         // subtitle could emit thousands of cues
