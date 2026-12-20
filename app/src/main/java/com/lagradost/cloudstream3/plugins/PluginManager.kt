@@ -140,9 +140,52 @@ object PluginManager {
     // hash collision only serializes two unrelated plugins.
     private val pluginFileLocks = Array(64) { Mutex() }
 
-    suspend fun <T> withPluginFileLock(filePath: String, block: suspend () -> T): T =
-        pluginFileLocks[(filePath.hashCode() and Int.MAX_VALUE) % pluginFileLocks.size]
-            .withLock { block() }
+    // Audit-27: reentrancy + timeout for the striped locks.
+    // Plugin load() is arbitrary code running under the file
+    // lock (see loadPlugin); if it calls back into a plugin
+    // operation, a plain Mutex deadlocks forever. Track held
+    // stripes in the coroutine context: re-entering for a
+    // DIFFERENT file on a colliding stripe proceeds (the
+    // collision only ever meant extra serialization), while
+    // re-entering for the SAME file is a recursive operation
+    // on a half-loaded plugin and fails fast instead of
+    // hanging. Acquisition also times out so a wedged holder
+    // cannot queue delete/update/load forever.
+    private class PluginFileLockElement(
+        val held: Map<Int, String>
+    ) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+        companion object Key :
+            kotlin.coroutines.CoroutineContext.Key<PluginFileLockElement>
+    }
+
+    suspend fun <T> withPluginFileLock(filePath: String, block: suspend () -> T): T {
+        val stripe =
+            (filePath.hashCode() and Int.MAX_VALUE) % pluginFileLocks.size
+        val held = kotlin.coroutines.coroutineContext[PluginFileLockElement]
+            ?.held ?: emptyMap()
+        held[stripe]?.let { heldPath ->
+            if (heldPath == filePath) {
+                throw IllegalStateException(
+                    "Recursive plugin operation on $filePath"
+                )
+            }
+            // Stripe collision with another file: already
+            // serialized by the outer holder, run reentrantly.
+            return block()
+        }
+        val mutex = pluginFileLocks[stripe]
+        val acquired = kotlinx.coroutines.withTimeoutOrNull(120_000) {
+            mutex.lock()
+            true
+        } ?: throw IllegalStateException("Plugin busy: $filePath")
+        try {
+            return kotlinx.coroutines.withContext(
+                PluginFileLockElement(held + (stripe to filePath))
+            ) { block() }
+        } finally {
+            if (acquired) mutex.unlock()
+        }
+    }
 
     // Audit-11 #6: absolute paths of ".new" staging files a
     // plugin download is currently writing. The startup sweep
@@ -388,6 +431,15 @@ object PluginManager {
     // and the reservation one step (guarded by the plugins
     // lock, released in loadPlugin's finally).
     private val loadingPluginPaths: MutableSet<String> = mutableSetOf()
+
+    // Audit-27: unload requested while a load of the same path
+    // is still in flight (hot reload / repo removal racing a
+    // deferred load). unloadPlugin found nothing registered
+    // and returned, then the load registered a ghost plugin
+    // nobody wanted. The load consumes the tombstone after
+    // load() and unloads itself instead of persisting.
+    private val unloadRequestedPaths =
+        java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     val plugins: MutableMap<String, BasePlugin> =
         LinkedHashMap<String, BasePlugin>()
@@ -843,7 +895,9 @@ object PluginManager {
 
     @Throws
     private fun assertNonRecursiveCallstack() {
-        if (Thread.currentThread().stackTrace.any { it.methodName == "loadPlugin" }) {
+        if (Thread.currentThread().stackTrace.any {
+                it.methodName == "loadPlugin" || it.methodName == "loadPluginLocked"
+            }) {
             throw Error("You tried to call a function that will recursively call loadPlugin, this will cause crashes or memory leaks. Do not do this, there is better ways to implement the feature than reloading plugins. Are you sure you read the compile error or docs?")
         }
     }
@@ -1121,7 +1175,32 @@ object PluginManager {
     /**
      * @return True if successful, false if not
      * */
-    internal suspend fun loadPlugin(context: Context, file: File, data: PluginData): Boolean {
+    // Audit-27: load takes the same per-file lock as
+    // delete/update. Without it a load racing a delete
+    // registered the plugin after the delete finished (ghost
+    // providers from a deleted dex), and a load racing an
+    // update could read the file mid-swap. Callers already
+    // holding the lock use loadPluginLocked directly.
+    internal suspend fun loadPlugin(
+        context: Context,
+        file: File,
+        data: PluginData
+    ): Boolean = try {
+        withPluginFileLock(file.absolutePath) {
+            loadPluginLocked(context, file, data)
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: IllegalStateException) {
+        Log.w(TAG, "Plugin load skipped: ${e.message}")
+        false
+    }
+
+    internal suspend fun loadPluginLocked(
+        context: Context,
+        file: File,
+        data: PluginData
+    ): Boolean {
         // Audit-24 #41: last gate — every caller path.
         if (isSafeMode()) {
             Log.w(TAG, "Skipping plugin load: safe mode")
@@ -1311,6 +1390,14 @@ object PluginManager {
             } else {
                 pluginInstance.load()
             }
+            // Audit-27: an unload that raced this load wins —
+            // do not persist or keep a ghost registration.
+            if (unloadRequestedPaths.remove(filePath)) {
+                Log.i(TAG, "Unload requested during load, unloading: $fileName")
+                unloadPlugin(filePath)
+                currentlyLoadingSet.remove(fileName)
+                return true
+            }
             // Audit-25 #12: persist the plugin record only after
             // load() succeeded — writing it before meant a plugin
             // whose load() threw was still registered with the new
@@ -1371,6 +1458,15 @@ object PluginManager {
             // Audit-15 #15: release the load claim on every
             // exit (success, early return, failure).
             synchronized(plugins) { loadingPluginPaths.remove(filePath) }
+            // Audit-27: a tombstone that landed after the
+            // post-load check (during setPluginData) still
+            // wins; one for a failed load is just dropped so
+            // it cannot kill the next legitimate load.
+            if (unloadRequestedPaths.remove(filePath) &&
+                synchronized(plugins) { plugins.containsKey(filePath) }
+            ) {
+                unloadPlugin(filePath)
+            }
         }
     }
 
@@ -1378,6 +1474,13 @@ object PluginManager {
         Log.i(TAG, "Unloading plugin: $absolutePath")
         val plugin = synchronized(plugins) { plugins[absolutePath] }
         if (plugin == null) {
+            // Audit-27: if a load of this path is in flight,
+            // leave a tombstone it consumes after load()
+            // instead of registering a ghost.
+            val loading = synchronized(plugins) {
+                loadingPluginPaths.contains(absolutePath)
+            }
+            if (loading) unloadRequestedPaths.add(absolutePath)
             Log.w(TAG, "Couldn't find plugin $absolutePath")
             return
         }
@@ -1498,7 +1601,7 @@ object PluginManager {
                 )
             }
             if (file.exists()) {
-                loadPlugin(activity, file, data)
+                loadPluginLocked(activity, file, data)
             }
         } catch (e: Exception) {
             logError(e)
@@ -1512,8 +1615,15 @@ object PluginManager {
         internalName: String,
         file: File,
         loadPlugin: Boolean,
-    ): Boolean = withPluginFileLock(file.absolutePath) {
-        downloadPluginLocked(activity, pluginUrl, pluginHash, internalName, file, loadPlugin)
+    ): Boolean = try {
+        withPluginFileLock(file.absolutePath) {
+            downloadPluginLocked(activity, pluginUrl, pluginHash, internalName, file, loadPlugin)
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: IllegalStateException) {
+        Log.w(TAG, "Plugin download skipped: ${e.message}")
+        false
     }
 
     private suspend fun downloadPluginLocked(
@@ -1641,7 +1751,7 @@ object PluginManager {
 
             return if (loadPlugin) {
                 unloadPlugin(file.absolutePath)
-                val loaded = loadPlugin(
+                val loaded = loadPluginLocked(
                     activity,
                     newFile,
                     data
@@ -1699,8 +1809,14 @@ object PluginManager {
         }
     }
 
-    suspend fun deletePlugin(file: File): Boolean =
+    suspend fun deletePlugin(file: File): Boolean = try {
         withPluginFileLock(file.absolutePath) { deletePluginLocked(file) }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: IllegalStateException) {
+        Log.w(TAG, "Plugin delete skipped: ${e.message}")
+        false
+    }
 
     private suspend fun deletePluginLocked(file: File): Boolean {
         val list =

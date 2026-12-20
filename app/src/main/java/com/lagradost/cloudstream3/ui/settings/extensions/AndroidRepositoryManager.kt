@@ -246,7 +246,7 @@ object AndroidRepositoryManager : RepositoryManager {
             backupFile != null && file.exists()
         ) {
             try {
-                PluginManager.loadPlugin(context, file, data)
+                PluginManager.loadPluginLocked(context, file, data)
             } catch (_: Exception) {
                 // Best effort, same as the restore above.
             }
@@ -369,7 +369,7 @@ object AndroidRepositoryManager : RepositoryManager {
             // have been downloaded without loading, unloaded, or
             // failed earlier). loadPlugin is a no-op success if
             // already loaded, so always run it here too.
-            val loaded = PluginManager.loadPlugin(
+            val loaded = PluginManager.loadPluginLocked(
                 context = context,
                 file = file,
                 data = PluginData(
@@ -499,7 +499,7 @@ object AndroidRepositoryManager : RepositoryManager {
         }
 
         val result = try {
-            PluginManager.loadPlugin(
+            PluginManager.loadPluginLocked(
                 context = context,
                 file = file,
                 data = pluginData

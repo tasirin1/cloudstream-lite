@@ -143,8 +143,30 @@ data class VideoState(
     fun add(item: SubtitleData): VideoState =
         inheritSortedLinksCache(copy(subtitles = subtitles.add(item)))
 
+    // Audit-27: ExtractorLink is not a data class, so the
+    // PersistentSet never deduped provider duplicates of the
+    // same URL. Dedup on URL + headers (+referer): the same
+    // URL with different headers is a different mirror (the
+    // header-carrying variant may be the only one that plays)
+    // and must not be dropped.
+    private fun VideoLink.dedupKey(): String? {
+        first?.let { link ->
+            val headers = link.headers.entries
+                .map { it.key.lowercase() to it.value }
+                .sortedBy { it.first }
+                .joinToString("\u0001") { "${it.first}=${it.second}" }
+            return "link\u0000${link.url}\u0000${link.referer}\u0000$headers"
+        }
+        second?.let { return "uri\u0000${it.uri}" }
+        return null
+    }
+
     @Contract(pure = true)
-    fun add(item: VideoLink): VideoState = copy(links = links.add(item))
+    fun add(item: VideoLink): VideoState {
+        val key = item.dedupKey()
+        if (key != null && links.any { it.dedupKey() == key }) return this
+        return copy(links = links.add(item))
+    }
 
     @JvmName("addSubtitleData")
     @Contract(pure = true)
