@@ -22,6 +22,7 @@ on:
       # pushes ignore paths-ignore in GitHub Actions, so
       # releases still always build.
       - '**/*.md'
+      - '*.json'
       - '**/wcokey.txt'
   workflow_dispatch:
 
