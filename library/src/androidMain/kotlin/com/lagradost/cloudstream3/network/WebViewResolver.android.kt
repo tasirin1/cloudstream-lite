@@ -7,6 +7,7 @@ import android.webkit.*
 import com.lagradost.api.Log
 import com.lagradost.api.getContext
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.cloudstream3.mvvm.debugException
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
@@ -107,6 +108,24 @@ actual class WebViewResolver actual constructor(
     ): Pair<Request?, List<Request>> {
         val url = request.url.toString()
         val headers = request.headers
+        // Audit-27 #4: a public page resolved in this
+        // WebView could load subresources (or navigate, or
+        // hand back an intercept match) pointing into the
+        // device LAN — the WebView itself and the manual
+        // OkHttp replay both fetched them. When the origin
+        // is public, every network request it spawns must
+        // stay public; a deliberately LAN-hosted origin
+        // keeps its LAN access. data:/blob:/about: never
+        // touch the network and stay allowed.
+        val originIsPublic = isPublicHttpUrl(url)
+        fun blockedAsLan(webViewUrl: String): Boolean {
+            if (!originIsPublic) return false
+            val lower = webViewUrl.lowercase()
+            if (lower.startsWith("data:") || lower.startsWith("blob:") ||
+                lower.startsWith("about:")
+            ) return false
+            return !isPublicHttpUrl(webViewUrl)
+        }
         Log.i(TAG, "Initial web-view request") // Audit-24 #23: URL may carry tokens
         var webView: WebView? = null
         // Extra assurance it exits as it should.
@@ -151,6 +170,21 @@ actual class WebViewResolver actual constructor(
                     ): WebResourceResponse? = runBlocking {
                         val webViewUrl = request.url.toString()
                         Log.i(TAG, "Loading WebView host: ${request.url.host}")
+
+                        // Audit-27 #4: see originIsPublic. This
+                        // covers subresources, main-frame
+                        // navigations/redirects, and prevents
+                        // a LAN URL from ever becoming the
+                        // intercept/additional match handed
+                        // back to the player/downloader.
+                        if (blockedAsLan(webViewUrl)) {
+                            Log.i(TAG, "Blocked non-public WebView request from public origin")
+                            return@runBlocking WebResourceResponse(
+                                "text/plain",
+                                null,
+                                java.io.ByteArrayInputStream(ByteArray(0))
+                            )
+                        }
 
                         // Fork fix (audit #10): the resolver script only
                         // makes sense for the page itself; evaluating it
@@ -288,19 +322,26 @@ actual class WebViewResolver actual constructor(
                                             location != null && hops < 5
                                         ) {
                                             hop.close()
-                                            currentUrl = when {
-                                                location.startsWith("http://") ||
-                                                    location.startsWith("https://") ->
-                                                    location
-                                                location.startsWith("//") ->
-                                                    "https:$location"
-                                                location.startsWith("/") ->
-                                                    currentUrl.substringBefore("/", currentUrl) +
-                                                        "//" + currentUrl.substringAfter("//")
-                                                            .substringBefore("/") + location
-                                                else ->
-                                                    currentUrl.substringBeforeLast("/") +
-                                                        "/" + location
+                                            // Audit-27 #4: RFC 3986
+                                            // resolution (the old
+                                            // string surgery broke
+                                            // ../, ?query and forced
+                                            // https on //host), then
+                                            // the same LAN veto as
+                                            // every other hop. The
+                                            // shared client's guard
+                                            // (#3) is the backstop;
+                                            // this keeps the cookie
+                                            // jar from being primed
+                                            // for a LAN host either.
+                                            currentUrl =
+                                                com.lagradost.cloudstream3.utils.HlsPlaylistParser.UrlUtil
+                                                    .resolveToUrl(currentUrl, location)
+                                                    .toString()
+                                            if (blockedAsLan(currentUrl)) {
+                                                throw java.io.IOException(
+                                                    "WebView redirect to non-public host blocked"
+                                                )
                                             }
                                             hops++
                                         } else {
