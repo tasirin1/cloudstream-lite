@@ -2900,7 +2900,12 @@ private class JsInterpreter(
             "shift" -> nativeFn("shift") { _ -> if (obj.elements.isEmpty()) Unit else obj.elements.removeAt(0) }
             "unshift" -> nativeFn("unshift") { args ->
                 checkJsNativeSize(obj.elements.size.toLong() + args.size, "unshift")
-                args.reversed().forEach { obj.elements.add(0, it) }; obj.elements.size.toDouble()
+                // Audit-26 #50: add(0) per arg shifted the
+                // whole list each time (O(n*k), no tick inside
+                // the native call, so the deadline never fired).
+                // One bulk insert + charge the budget.
+                checkBudget()
+                obj.elements.addAll(0, args); obj.elements.size.toDouble()
             }
             "slice" -> nativeFn("slice") { args ->
                 val start = args.getOrNull(0)?.let { toNumber(it).toInt() } ?: 0
@@ -2921,8 +2926,11 @@ private class JsInterpreter(
                     "splice"
                 )
                 val removed = JsList(obj.elements.subList(start, start + deleteCount).toMutableList())
-                repeat(deleteCount) { obj.elements.removeAt(start) }
-                args.drop(2).forEachIndexed { i, v -> obj.elements.add(start + i, v) }
+                // Audit-26 #50: bulk clear/insert instead of
+                // per-element removeAt/add shifting (see unshift).
+                checkBudget()
+                obj.elements.subList(start, start + deleteCount).clear()
+                obj.elements.addAll(start, args.drop(2))
                 removed
             }
             "indexOf" -> nativeFn("indexOf") { args ->
