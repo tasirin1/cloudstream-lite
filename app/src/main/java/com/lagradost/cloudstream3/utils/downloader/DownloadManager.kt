@@ -1250,6 +1250,67 @@ object VideoDownloadManager {
         }
     }
 
+    // Audit-26 #19: GET range probe used when HEAD failed or
+    // did not declare Accept-Ranges. The probe status is
+    // validated too — a 403/404 here means the mirror is dead,
+    // and trusting its Content-Length wrote the error page as
+    // the download. Reports the total length (Content-Range
+    // total, or the full body size on a 200) and the content
+    // validator through [onProbe]; returns range support.
+    @Throws
+    private suspend fun probeRangeSupport(
+        url: String,
+        headers: Map<String, String>,
+        referer: String,
+        knownLength: Long?,
+        onProbe: (length: Long?, validator: String?) -> Unit,
+    ): Boolean {
+        val getRequest = app.get(
+            url,
+            headers = headers + mapOf(
+                "Range" to "bytes=0-${
+                    knownLength?.let { max ->
+                        minOf(maxOf(max - 1L, 3L), 1023L)
+                    } ?: 1023L
+                }"
+            ),
+            referer = referer,
+        )
+        try {
+            if (getRequest.code !in 200..299) {
+                throw IOException(
+                    "Download probe answered HTTP ${getRequest.code}"
+                )
+            }
+            // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Range
+            val rangeTotal = getRequest.headers["Content-Range"]
+                ?.trim()?.lowercase()?.let { range ->
+                    if (range.startsWith("bytes")) {
+                        // may be '*' if unknown
+                        range.substringAfter("/").trim().toLongOrNull()
+                    } else {
+                        Log.v(TAG, "Unknown Content-Range unit: $range")
+                        null
+                    }
+                }
+            val length = rangeTotal
+                ?: if (getRequest.code == 200) {
+                    getRequest.size?.takeIf { it > 0 }
+                } else knownLength
+            onProbe(
+                length,
+                getRequest.headers["ETag"]
+                    ?: getRequest.headers["Last-Modified"]
+            )
+            // supports range if status is partial content
+            // https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/206
+            return getRequest.code == 206
+        } finally {
+            // Audit-3 #30: never leave the probe body unclosed.
+            getRequest.body.close()
+        }
+    }
+
     @Throws
     suspend fun streamLazy(
         url: String,
@@ -1295,42 +1356,9 @@ object VideoDownloadManager {
                 headRequest.headers["Accept-Ranges"]?.let { range ->
                     Log.v(TAG, "Unknown Accept-Ranges tag: $range")
                 }
-                // as we don't poll the body this should be fine
-                val getRequest = app.get(
-                    url,
-                    headers = headers + mapOf(
-                        "Range" to "bytes=0-${
-                            // we don't want to request more than the actual file
-                            // but also more than 0 bytes
-                            contentLength?.let { max ->
-                                minOf(maxOf(max - 1L, 3L), 1023L)
-                            } ?: 1023L
-                        }"
-                    ),
-                    referer = referer,
-                )
-                // if head request did not work then we can just look for the size here too
-                // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Range
-                if (contentLength == null) {
-                    contentLength =
-                        getRequest.headers["Content-Range"]?.trim()?.lowercase()?.let { range ->
-                            // we only support "bytes" unit
-                            if (range.startsWith("bytes")) {
-                                // may be '*' if unknown
-                                range.substringAfter("/").toLongOrNull()
-                            } else {
-                                Log.v(TAG, "Unknown Content-Range unit: $range")
-                                null
-                            }
-                        }
-                }
-
-                // supports range if status is partial content https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/206
-                (getRequest.code == 206).also {
-                    // Audit-3 #30: the probe body was never consumed
-                    // or closed, so its pooled connection stayed held
-                    // until the socket timed out.
-                    getRequest.body.close()
+                probeRangeSupport(url, headers, referer, contentLength) { length, validator ->
+                    if (contentLength == null) contentLength = length
+                    probeValidator = validator
                 }
             }
         }
@@ -1406,8 +1434,10 @@ object VideoDownloadManager {
             isResumed = startByte > 0 && hasRangeSupport,
             // Audit-7 #3: ETag is the strong validator; fall back
             // to Last-Modified when the server sends no ETag.
-            contentValidator = headRequest.headers["ETag"]
-                ?: headRequest.headers["Last-Modified"]
+            contentValidator = if (headOk) {
+                headRequest.headers["ETag"]
+                    ?: headRequest.headers["Last-Modified"]
+            } else null ?: probeValidator
         )
     }
 
