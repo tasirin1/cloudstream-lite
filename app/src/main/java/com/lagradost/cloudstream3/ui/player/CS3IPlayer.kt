@@ -1487,7 +1487,11 @@ class CS3IPlayer : IPlayer {
                         }
 
                         // Reuse memory, to avoid many allocations
-                        val set = HashSet<CharSequence>()
+                        // Audit-25 #39: dedupe on trimmed text;
+                        // CharSequence/Spanned equality missed
+                        // duplicates differing only in spans or
+                        // surrounding whitespace.
+                        val set = HashSet<String>()
                         val buffer = StringBuilder()
 
                         // Move cues into one single one
@@ -1506,13 +1510,13 @@ class CS3IPlayer : IPlayer {
                                 // Prevent duplicate entries, this often happens when the subtitle file
                                 // uses multiple text lines as outlines. Most commonly found in fansubs
                                 // with fancy subtitle styling.
-                                if (!set.add(text)) {
+                                val trimmed = text.trim()
+                                if (trimmed.isEmpty() || !set.add(trimmed.toString())) {
                                     continue
                                 }
                                 if (++count > 1) buffer.append('\n')
 
-                                // Trim to avoid weird formatting if the last line ends with a newline
-                                buffer.append(text.trim())
+                                buffer.append(trimmed)
                             }
 
                             val combinedCueText = buffer.toString()

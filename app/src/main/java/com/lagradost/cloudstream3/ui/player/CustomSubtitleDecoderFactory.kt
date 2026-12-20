@@ -281,7 +281,11 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
                 ignoreCase = true
             )) -> SsaParser(fallbackFormat?.initializationData)
 
-            trimmedText.startsWith("1", ignoreCase = true) -> CustomSubripParser()
+            // Audit-25 #39: indexless SRT starts with the timing
+            // line, not "1".
+            trimmedText.startsWith("1", ignoreCase = true) ||
+                Regex("""^\d{1,2}:\d{2}:\d{2}[,.]\d+\s*-->""")
+                    .containsMatchIn(trimmedText) -> CustomSubripParser()
             fallbackFormat != null -> {
                 when (fallbackFormat.sampleMimeType) {
                     MimeTypes.TEXT_VTT -> WebvttParser()

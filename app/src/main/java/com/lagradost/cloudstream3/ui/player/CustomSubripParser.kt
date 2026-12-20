@@ -77,19 +77,25 @@ class CustomSubripParser : SubtitleParser {
                 continue
             }
 
-            // Parse and check the index line.
-            try {
-                currentLine.toInt()
-            } catch (_: NumberFormatException) {
-                Log.w(TAG, "Skipping invalid index: $currentLine")
-                continue
-            }
+            // Audit-25 #39: SRT files without index lines are
+            // common; the timing line itself was treated as an
+            // invalid index and every cue was skipped. Accept a
+            // timing line directly, or an index line followed by
+            // the timing line.
+            if (!SUBRIP_TIMING_LINE.matcher(currentLine).matches()) {
+                try {
+                    currentLine.trim().toInt()
+                } catch (_: NumberFormatException) {
+                    Log.w(TAG, "Skipping invalid index: $currentLine")
+                    continue
+                }
 
-            // Read and parse the timing line.
-            currentLine = parsableByteArray.readLine(charset)
-            if (currentLine == null) {
-                Log.w(TAG, "Unexpected end")
-                break
+                // Read and parse the timing line.
+                currentLine = parsableByteArray.readLine(charset)
+                if (currentLine == null) {
+                    Log.w(TAG, "Unexpected end")
+                    break
+                }
             }
 
             val startTimeUs: Long
