@@ -1001,6 +1001,17 @@ object VideoDownloadManager {
         cause: Throwable
     ) : Exception(cause)
 
+    // Audit-26 #16: HTTP 429/503 is the server asking us to
+    // slow down, not a permanent failure — but resolve() threw
+    // IllegalStateException for every non-2xx and resolveSafe
+    // maps that to "no retries", so one rate-limit answer
+    // failed the whole download. Carry the status (and any
+    // Retry-After) so the retry loop can back off instead.
+    private class RetryableHttpException(
+        val code: Int,
+        val retryAfterMs: Long?,
+    ) : Exception("HTTP $code")
+
     data class LazyStreamDownloadData(
         private val url: String,
         private val headers: Map<String, String>,
@@ -1087,6 +1098,18 @@ object VideoDownloadManager {
                     "Chunk at byte $startByte answered with HTTP 416" +
                         " (Content-Range total $rangeTotal)"
                 )
+            }
+            if (request.code == 429 || request.code == 503) {
+                val code = request.code
+                // Retry-After in delta-seconds form; the
+                // HTTP-date form is ignored (exponential
+                // backoff covers it). Cap the wait so a hostile
+                // or broken server cannot park the job forever.
+                val retryAfterMs = request.headers["Retry-After"]
+                    ?.trim()?.toLongOrNull()
+                    ?.coerceIn(0, 60)?.times(1000)
+                request.body.close()
+                throw RetryableHttpException(code, retryAfterMs)
             }
             if (request.code !in 200..299 ||
                 (startByte > 0 && request.code != 206) ||
@@ -1181,7 +1204,13 @@ object VideoDownloadManager {
             var start = chuckStartByte.getOrNull(index) ?: return false
             val end = chuckStartByte.getOrNull(index + 1)
 
-            for (i in 0 until retries) {
+            // Audit-26 #16: rate-limit answers get their own
+            // retry budget on top of the generic one — three
+            // quick attempts are exactly what a 429 is telling
+            // us not to do.
+            var rateLimitRetries = 0
+            var i = 0
+            while (i < retries) {
                 try {
                     // in case
                     start = resolve(start, end, buffer, callback)
@@ -1189,6 +1218,12 @@ object VideoDownloadManager {
                     if (end == null) return true
                     // we have download more or exactly what we needed
                     if (start >= end) return true
+                    i++
+                } catch (e: RetryableHttpException) {
+                    if (++rateLimitRetries > 5) return false
+                    val backoffMs = e.retryAfterMs
+                        ?: (1000L shl (rateLimitRetries - 1)).coerceAtMost(30_000L)
+                    delay(backoffMs)
                 } catch (_: IllegalStateException) {
                     return false
                 } catch (_: CancellationException) {
@@ -1199,9 +1234,9 @@ object VideoDownloadManager {
                     // start (re-delivered bytes would double
                     // count and strand in pendingData).
                     if (e.reachedByte > start) start = e.reachedByte
-                    continue
+                    i++
                 } catch (_: Throwable) {
-                    continue
+                    i++
                 }
             }
             return false
@@ -1981,7 +2016,8 @@ object VideoDownloadManager {
                         // user cancellation
                         inFlightFetches.incrementAndGet()
                         val bytes = try {
-                            items.resolveLinkSafe(index)
+                            // Audit-26 #16: 429/503-aware retry.
+                            resolveHlsSegment(items, index)
                         } finally {
                             inFlightFetches.decrementAndGet()
                         } ?: run {
@@ -2118,6 +2154,43 @@ object VideoDownloadManager {
 
     private fun getDisplayName(name: String, extension: String): String {
         return "$name.$extension"
+    }
+
+    // Audit-26 #16: HLS segment fetch with 429/503 backoff.
+    // The library's resolveLinkSafe fails fast on
+    // ErrorLoadingException (permanent content failures), but
+    // a rate-limit/unavailable answer arrives as the same
+    // exception type with the status in its message
+    // ("Segment answered HTTP 429"). Until the library grows
+    // a typed status (group C), parse it here and retry only
+    // those; every other failure keeps the old semantics
+    // (generic transient errors: 3 tries, 3 s apart).
+    private suspend fun resolveHlsSegment(
+        items: M3u8Helper2.LazyHlsDownloadData,
+        index: Int,
+    ): ByteArray? {
+        var transientTries = 0
+        var rateLimitRetries = 0
+        while (true) {
+            try {
+                return items.resolveLink(index)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Error) {
+                throw e
+            } catch (_: IllegalArgumentException) {
+                return null
+            } catch (e: com.lagradost.cloudstream3.ErrorLoadingException) {
+                val code = Regex("HTTP ([0-9]{3})")
+                    .find(e.message ?: "")?.groupValues?.get(1)?.toIntOrNull()
+                if (code != 429 && code != 503) return null
+                if (++rateLimitRetries > 5) return null
+                delay((3000L shl (rateLimitRetries - 1)).coerceAtMost(30_000L))
+            } catch (_: Throwable) {
+                if (++transientTries >= 3) return null
+                delay(3000)
+            }
+        }
     }
 
     private suspend fun downloadSingleEpisode(
