@@ -128,7 +128,6 @@ class PlayerView @JvmOverloads constructor(
         fun exitedPipMode() {}
         fun hasNextMirror(): Boolean = false
         fun nextMirror() {}
-        fun onDownload(event: DownloadEvent) {}
         fun playerError(exception: Throwable) {}
         /** Called after [PlayerView] finishes its own player-attached setup (MediaSession, ExoPlayer view). */
         fun playerUpdated(player: Any?) {}
@@ -813,10 +812,8 @@ class PlayerView @JvmOverloads constructor(
      */
     @MainThread
     fun mainCallback(event: PlayerEvent) {
-        // We don't want to spam DownloadEvent.
-        if (event !is DownloadEvent) Log.i(TAG, "Handle event: $event")
+        Log.i(TAG, "Handle event: $event")
         when (event) {
-            is DownloadEvent -> callbacks?.onDownload(event)
             is ResizedEvent -> {
                 // Skip 0x0 dimensions that the player emits when going to STATE_IDLE
                 // to avoid incorrectly resetting the auto-detected orientation.

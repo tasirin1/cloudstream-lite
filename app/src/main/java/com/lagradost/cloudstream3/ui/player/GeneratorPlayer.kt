@@ -557,42 +557,22 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
-    override fun onDownload(event: DownloadEvent) {
-        super.onDownload(event)
-        showDownloadProgress(event)
-    }
 
-    private fun showDownloadProgress(event: DownloadEvent) {
+    private fun resetDownloadProgress() {
         activity?.runOnUiThread {
             playerBinding?.downloadedProgress?.apply {
-                val indeterminate = event.totalBytes <= 0 || event.downloadedBytes <= 0
-                isIndeterminate = indeterminate
-                if (!indeterminate) {
-                    max = (event.totalBytes / 1000).toInt()
-                    progress = (event.downloadedBytes / 1000).toInt()
-                }
+                isIndeterminate = true
             }
             playerBinding?.downloadedProgressText.setText(
                 txt(
                     R.string.download_size_format,
-                    android.text.format.Formatter.formatShortFileSize(
-                        context,
-                        event.downloadedBytes
-                    ),
-                    android.text.format.Formatter.formatShortFileSize(context, event.totalBytes)
+                    android.text.format.Formatter.formatShortFileSize(context, 0),
+                    android.text.format.Formatter.formatShortFileSize(context, 0)
                 )
             )
-            val downloadSpeed =
-                android.text.format.Formatter.formatShortFileSize(context, event.downloadSpeed)
             playerBinding?.downloadedProgressSpeedText?.text =
-                    // todo string fmt
-                event.connections?.let { connections ->
-                    "%s/s - %d Connections".format(downloadSpeed, connections)
-                } ?: downloadSpeed
-
-            // don't display when done
-            playerBinding?.downloadedProgressSpeedText?.isGone =
-                event.downloadedBytes != 0L && event.downloadedBytes - 1024 >= event.totalBytes
+                android.text.format.Formatter.formatShortFileSize(context, 0)
+            playerBinding?.downloadedProgressSpeedText?.isGone = false
         }
     }
 
@@ -610,7 +590,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             playerBinding?.downloadBothHeader?.isVisible = false
         }
 
-        showDownloadProgress(DownloadEvent(0, 0, 0, null))
+        resetDownloadProgress()
 
         // uiReset() // Removed due to UX
 
