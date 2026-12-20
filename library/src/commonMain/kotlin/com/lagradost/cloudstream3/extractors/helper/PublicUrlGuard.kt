@@ -19,6 +19,16 @@ internal fun isPublicHttpUrl(url: String?): Boolean {
     var authority = trimmed.substring(schemeEnd + 3)
         .substringBefore('/').substringBefore('?').substringBefore('#')
     if (authority.isEmpty()) return false
+    // Audit-28 #1: WHATWG fetchers (Cronet/WebView, and
+    // OkHttp for special schemes) treat a backslash as a
+    // path separator, so "https://192.168.1.1\@example.com/"
+    // is fetched from the LAN host while the authority
+    // parse above reads the userinfo tail (example.com)
+    // as the host and calls it public. A backslash
+    // anywhere in the authority is never legitimate in a
+    // second-order URL — reject the whole URL instead of
+    // trying to guess which parser the fetcher uses.
+    if (authority.contains('\\')) return false
     // userinfo
     val at = authority.lastIndexOf('@')
     if (at >= 0) authority = authority.substring(at + 1)
@@ -185,6 +195,17 @@ private fun isPublicIpv4(host: String): Boolean {
 // against the page they came from. Resolve, then vet.
 internal fun resolvePublicHttpUrl(candidate: String?, base: String): String? {
     val raw = candidate?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    // Audit-28 #1: same backslash-authority veto as
+    // isPublicHttpUrl, applied BEFORE resolution — the
+    // resolver and the eventual fetcher may disagree on
+    // which side of the backslash is the host.
+    val rawAuthority = when {
+        raw.contains("://") -> raw.substringAfter("://")
+        raw.startsWith("//") -> raw.substring(2)
+        else -> null
+    }?.substringBefore('/').substringBefore('?')
+        ?.substringBefore('#')
+    if (rawAuthority?.contains('\\') == true) return null
     if (raw.contains("://") &&
         !raw.startsWith("http://", ignoreCase = true) &&
         !raw.startsWith("https://", ignoreCase = true)
@@ -220,7 +241,12 @@ internal fun headersForTarget(
     fun hostOf(u: String): String? {
         val afterScheme = u.substringAfter("://", "")
         if (afterScheme.isEmpty()) return null
+        // Audit-28 #1: a backslash ends the authority for
+        // WHATWG fetchers, so it ends it here too —
+        // otherwise "https://evil\\@public.example" read
+        // as the public host and kept its credentials.
         val authority = afterScheme.substringBefore('/')
+            .substringBefore('\\')
             .substringBefore('?').substringBefore('#')
             .substringAfterLast('@').lowercase().trimEnd('.')
         // Audit-27 (Sedang): strip the port — the same host

@@ -125,7 +125,8 @@ object ShortLink {
         // Audit-27 (Rendah): embedded credentials in a
         // shortener destination are never legitimate here.
         val authority = trimmed.substringAfter("://", "")
-            .substringBefore('/').substringBefore('?')
+            .substringBefore('/').substringBefore('\\')
+            .substringBefore('?')
         if (authority.contains('@')) return null
         val base = if ("://" in current) current else "https://$current"
         return resolvePublicHttpUrl(trimmed, base)

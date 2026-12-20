@@ -121,7 +121,8 @@ open class Gofile : ExtractorApi() {
                     // named; scope it to gofile hosts.
                     val linkHost = file.link
                         .substringAfter("://", "")
-                        .substringBefore('/').substringBefore(':')
+                        .substringBefore('/').substringBefore('\\')
+                        .substringBefore(':')
                         .lowercase()
                     if (linkHost == "gofile.io" ||
                         linkHost.endsWith(".gofile.io")

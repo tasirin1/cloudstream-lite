@@ -868,7 +868,11 @@ val schemaStripRegex = Regex(
 // scheme + host case only; path stays case-sensitive.
 private fun normalizeExtractorMatchUrl(url: String): String {
     val stripped = url.trim().replace(schemaStripRegex, "")
-    val hostEnd = stripped.indexOfFirst { it == '/' || it == '?' || it == '#' }
+    // Audit-28 #1: a backslash ends the authority for
+    // WHATWG fetchers; match on the same host they fetch.
+    val hostEnd = stripped.indexOfFirst {
+        it == '/' || it == '\\' || it == '?' || it == '#'
+    }
     return if (hostEnd < 0) {
         stripped.lowercase()
     } else {
@@ -1124,7 +1128,7 @@ suspend fun loadExtractor(
         // (streamtape.com.evil.example) does not match (audit sesi 15 #8).
         if (compareUrl.startsWith(extractorBase) &&
             (compareUrl.length == extractorBase.length || extractorBase.endsWith("/") ||
-                compareUrl[extractorBase.length] in "/?#:")
+                compareUrl[extractorBase.length] in "/\\?#:")
         ) {
             try {
                 extractor.getUrl(currentUrl, referer, guardedSubtitleCallback, guardedCallback)
@@ -1151,7 +1155,8 @@ suspend fun loadExtractor(
     // (streamtape.com vs streamtape.net) in addition to the ratio.
     fun siteNameLabel(url: String): String {
         val host = url.substringAfter("://", url)
-            .substringBefore('/').substringBefore('?').substringBefore('#')
+            .substringBefore('/').substringBefore('\\')
+            .substringBefore('?').substringBefore('#')
             .substringAfterLast('@').substringBefore(':')
             .lowercase().trimEnd('.')
         val labels = host.split('.').filter { it.isNotEmpty() }
