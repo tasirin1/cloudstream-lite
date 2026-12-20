@@ -10,6 +10,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.SuccessResult
 import com.lagradost.cloudstream3.USER_AGENT
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
@@ -317,7 +318,18 @@ object DownloadUtils {
         // worker above is a suspend function (Audit-8 #4).
         context?.let { ctx ->
             val fileName = getFileName(ctx, meta)
-            val folder = getFolder(meta.type ?: return, meta.mainName)
+            // Audit-28 #2: a subtitle for an already-downloaded
+            // episode belongs beside that file — its stored
+            // relativePath (which may be a pre-id title folder),
+            // not a recomputed folder the player never scans.
+            // Otherwise the stable-id folder, matching the video
+            // path in DownloadManager.
+            val folder = ctx.getKey<DownloadObjects.DownloadedFileInfo>(
+                VideoDownloadManager.KEY_DOWNLOAD_INFO,
+                meta.id.toString(),
+                null
+            )?.relativePath?.takeIf { it.isNotBlank() }
+                ?: getFolder(meta.type ?: return, meta.parentId)
             launchRegisteredSubtitleJob(meta.id) {
                 downloadSubtitle(
                     ctx,

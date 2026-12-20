@@ -150,10 +150,18 @@ object DownloadFileManagement {
             ?.findFile(displayName)
     }
 
-    internal fun getFolder(currentType: TvType, titleName: String): String {
+    // Audit-28 #2: the episode folder was the sanitized title.
+    // A provider renaming the series (or the same title from
+    // another provider) split one series over two folders or
+    // merged two series into one, and a recomputed folder no
+    // longer matched where earlier episodes/subtitles live.
+    // Key the folder by the stable parent id instead; existing
+    // downloads keep working through their stored
+    // DownloadedFileInfo.relativePath, only new episodes land
+    // under the id folder.
+    internal fun getFolder(currentType: TvType, stableId: Int): String {
         return if (currentType.isEpisodeBased()) {
-            val sanitizedFileName = sanitizeFilename(titleName)
-            "${currentType.getFolderPrefix()}/$sanitizedFileName"
+            "${currentType.getFolderPrefix()}/$stableId"
         } else currentType.getFolderPrefix()
     }
 

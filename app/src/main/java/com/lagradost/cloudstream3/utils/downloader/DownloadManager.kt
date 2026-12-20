@@ -3410,8 +3410,11 @@ object VideoDownloadManager {
                         downloadItem.resultType
                     )
 
+                // Audit-28 #2: stable parent id, not the title
+                // (meta.parentId matches the single-subtitle
+                // path in DownloadUtils).
                 val folder =
-                    getFolder(downloadItem.resultType, downloadItem.resultName)
+                    getFolder(downloadItem.resultType, meta.parentId)
                 val src = "$DOWNLOAD_NAVIGATE_TO/${downloadItem.resultId}"
 
                 // DOWNLOAD VIDEO
