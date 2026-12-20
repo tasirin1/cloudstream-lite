@@ -18,7 +18,6 @@ import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
-import com.lagradost.cloudstream3.services.BackupWorkManager
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.utils.BackupUtils
 import com.lagradost.cloudstream3.utils.BackupUtils.restorePrompt
@@ -93,21 +92,6 @@ object SettingsUpdatesScreen : SearchableSettings {
                         icon = painterResource(R.drawable.save_as_24px),
                         onClick = {
                             BackupUtils.backup(activity)
-                        }
-                    ),
-                    Preference.PreferenceItem.ListPreference(
-                        title = stringResource(R.string.backup_frequency),
-                        icon = painterResource(R.drawable.save_clock_24px),
-                        entries = integerArrayResource(R.array.periodic_work_values).zip(
-                            stringArrayResource(R.array.periodic_work_names)
-                        ).toMap(),
-                        preference = settings.backup.frequency,
-                        onValueChanged = { value ->
-                            BackupWorkManager.enqueuePeriodicWork(
-                                CloudStreamApp.context,
-                                value.toLong()
-                            )
-                            return@ListPreference true
                         }
                     ),
                     Preference.PreferenceItem.TextPreference(
