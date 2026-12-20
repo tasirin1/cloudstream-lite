@@ -988,6 +988,25 @@ suspend fun loadExtractor(
             }
         }
     }
+    // Audit-26 #54: ExtractorLink callback was unguarded
+    // while subtitles were vetted centrally — a public
+    // embed page could hand the player/downloader LAN,
+    // file: or javascript: URLs. Vet centrally here: from
+    // a public page only public http(s) links (plus
+    // magnet:, which is not fetched) pass; a deliberately
+    // LAN-hosted embed keeps its LAN links.
+    val guardedCallback: (ExtractorLink) -> Unit = { link ->
+        val linkUrl = link.url.trim()
+        val allowed = when {
+            linkUrl.isEmpty() -> false
+            linkUrl.startsWith("magnet:", ignoreCase = true) -> true
+            !isPublicHttpUrl(currentUrl) ->
+                linkUrl.startsWith("http://", true) ||
+                    linkUrl.startsWith("https://", true)
+            else -> isPublicHttpUrl(linkUrl)
+        }
+        if (allowed) callback(link)
+    }
     val compareUrl = currentUrl.lowercase().replace(schemaStripRegex, "")
 
     // Snapshot under the lock (audit sesi 15 #7): iterating the live
@@ -1006,7 +1025,7 @@ suspend fun loadExtractor(
                 compareUrl[extractorBase.length] in "/?#:")
         ) {
             try {
-                extractor.getUrl(currentUrl, referer, guardedSubtitleCallback, callback)
+                extractor.getUrl(currentUrl, referer, guardedSubtitleCallback, guardedCallback)
             } catch (e: Exception) {
                 logError(e)
                 // Rethrow if we have timed out
@@ -1062,7 +1081,7 @@ suspend fun loadExtractor(
             ) > 80
         ) {
             try {
-                extractor.getUrl(currentUrl, referer, guardedSubtitleCallback, callback)
+                extractor.getUrl(currentUrl, referer, guardedSubtitleCallback, guardedCallback)
             } catch (e: Exception) {
                 logError(e)
                 // Rethrow if we have timed out
