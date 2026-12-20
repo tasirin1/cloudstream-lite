@@ -2339,6 +2339,34 @@ private class JsInterpreter(
         }
     }
 
+    // Audit-28 (Sedang): native scans (array/string
+    // includes/indexOf, sort) ran inside one statement
+    // with no tick, so a loop over a 1M-element list or
+    // 1M-char string burned CPU far past the eval budget
+    // before any check fired. Charge work proportional
+    // to the scan and check the deadline at chunk
+    // boundaries.
+    private fun tickBudget(units: Long) {
+        if (units <= 0) return
+        instructionCount += units
+        if (instructionCount >= maxInstructions) {
+            throw JsExecutionLimitExceeded("script exceeded max instruction count of $maxInstructions")
+        }
+        if (scope != null && !scope.isActive) {
+            throw JsCancellationException("script cancelled: coroutine scope is no longer active")
+        }
+        if (startMark.elapsedNow() >= maxExecutionTime) {
+            throw JsExecutionLimitExceeded("script exceeded max execution time of $maxExecutionTime")
+        }
+    }
+
+    private fun tickStringScan(haystackLength: Int, needleLength: Int) {
+        tickBudget(
+            haystackLength.toLong() / 1024 +
+                needleLength.toLong() / 1024 + 1
+        )
+    }
+
     fun getVar(name: String): Any? = globalScope.get(name).let { if (it is Unit) null else it }
     fun setVar(name: String, value: Any?) = globalScope.define(name, value)
 
@@ -3189,8 +3217,20 @@ private class JsInterpreter(
                 val v = args.getOrNull(0)
                 val rawStart = args.getOrNull(1)?.let { toNumber(it).toInt() } ?: 0
                 val start = if (rawStart < 0) maxOf(0, obj.elements.size + rawStart) else rawStart
-                val idx = obj.elements.drop(start).indexOfFirst { strictEq(it, v) }
-                if (idx == -1) -1.0 else (start + idx).toDouble()
+                // Audit-28 (Sedang): drop(start) copied the
+                // tail list (uncharged) on every call; scan
+                // in place with budget ticks instead.
+                var found = -1
+                var i = start
+                while (i < obj.elements.size) {
+                    if (strictEq(obj.elements[i], v)) {
+                        found = i
+                        break
+                    }
+                    i++
+                    if ((i - start) % 4096 == 0) tickBudget(4096)
+                }
+                if (found == -1) -1.0 else found.toDouble()
             }
             "map" -> nativeFn("map") { args ->
                 val fn = args.getOrNull(0)
@@ -3246,8 +3286,31 @@ private class JsInterpreter(
             }
             "sort" -> nativeFn("sort") { args ->
                 val fn = args.getOrNull(0)
-                if (fn == null) obj.elements.sortWith { a, b -> toJsString(a).compareTo(toJsString(b)) }
-                else obj.elements.sortWith { a, b -> toNumber(callAny(fn, listOf(a, b), null)).toInt() }
+                if (fn == null || fn is Unit) {
+                    // Audit-28 (Sedang): the default sort
+                    // re-stringified both elements on EVERY
+                    // comparison — a list of lists/large
+                    // strings paid O(n log n) joins inside
+                    // one statement. Compute each key once
+                    // (decorate-sort-undecorate, stable via
+                    // the index tiebreak) and tick the work.
+                    val keys = obj.elements.map { toJsString(it) }
+                    tickBudget(obj.elements.size.toLong() / 64 + 1)
+                    val order = obj.elements.indices.sortedWith(
+                        compareBy<Int> { keys[it] }.thenBy { it }
+                    )
+                    val sorted = order.map { obj.elements[it] }
+                    obj.elements.clear()
+                    obj.elements.addAll(sorted)
+                } else {
+                    var comparisons = 0
+                    obj.elements.sortWith { a, b ->
+                        if (++comparisons % 1024 == 0) {
+                            tickBudget(1024)
+                        }
+                        toNumber(callAny(fn, listOf(a, b), null)).toInt()
+                    }
+                }
                 obj
             }
             // Audit-17 #6: includes uses SameValueZero in
@@ -3256,10 +3319,23 @@ private class JsInterpreter(
             // [NaN].includes(NaN) false.
             "includes" -> nativeFn("includes") { args ->
                 val target = args.getOrNull(0)
-                obj.elements.any {
-                    strictEq(it, target) ||
-                        (it is Double && target is Double && it.isNaN() && target.isNaN())
+                // Audit-28 (Sedang): tick the scan (see
+                // tickBudget).
+                var found = false
+                var i = 0
+                while (i < obj.elements.size) {
+                    val it = obj.elements[i]
+                    if (strictEq(it, target) ||
+                        (it is Double && target is Double &&
+                            it.isNaN() && target.isNaN())
+                    ) {
+                        found = true
+                        break
+                    }
+                    i++
+                    if (i % 4096 == 0) tickBudget(4096)
                 }
+                found
             }
             "fill" -> nativeFn("fill") { args ->
                 val value = args.getOrNull(0)
@@ -3360,7 +3436,9 @@ private class JsInterpreter(
                 // Audit-20 #11: explicit undefined = default.
                 val rawStart = args.getOrNull(1)?.takeIf { it !is Unit }?.let { toNumber(it).toInt() } ?: 0
                 val start = if (rawStart < 0) 0 else minOf(rawStart, obj.length)
-                obj.indexOf(toJsString(args.getOrNull(0)), start).toDouble()
+                val needle = toJsString(args.getOrNull(0))
+                tickStringScan(obj.length - start, needle.length)
+                obj.indexOf(needle, start).toDouble()
             }
             // Audit-19 #8: the position argument counts for
             // these four too (indexOf learned it in
@@ -3368,19 +3446,27 @@ private class JsInterpreter(
             // the END position, as in JS.
             "lastIndexOf" -> nativeFn("lastIndexOf") { args ->
                 val rawPos = args.getOrNull(1)?.takeIf { it !is Unit }?.let { toNumber(it).toInt() } ?: obj.length
-                obj.lastIndexOf(toJsString(args.getOrNull(0)), rawPos.coerceIn(0, obj.length)).toDouble()
+                val needle = toJsString(args.getOrNull(0))
+                tickStringScan(obj.length, needle.length)
+                obj.lastIndexOf(needle, rawPos.coerceIn(0, obj.length)).toDouble()
             }
             "includes" -> nativeFn("includes") { args ->
                 val rawPos = args.getOrNull(1)?.takeIf { it !is Unit }?.let { toNumber(it).toInt() } ?: 0
-                obj.indexOf(toJsString(args.getOrNull(0)), rawPos.coerceIn(0, obj.length)) >= 0
+                val needle = toJsString(args.getOrNull(0))
+                tickStringScan(obj.length, needle.length)
+                obj.indexOf(needle, rawPos.coerceIn(0, obj.length)) >= 0
             }
             "startsWith" -> nativeFn("startsWith") { args ->
                 val rawPos = args.getOrNull(1)?.takeIf { it !is Unit }?.let { toNumber(it).toInt() } ?: 0
-                obj.startsWith(toJsString(args.getOrNull(0)), rawPos.coerceIn(0, obj.length))
+                val needle = toJsString(args.getOrNull(0))
+                tickStringScan(needle.length, needle.length)
+                obj.startsWith(needle, rawPos.coerceIn(0, obj.length))
             }
             "endsWith" -> nativeFn("endsWith") { args ->
                 val rawEnd = args.getOrNull(1)?.takeIf { it !is Unit }?.let { toNumber(it).toInt() } ?: obj.length
-                obj.substring(0, rawEnd.coerceIn(0, obj.length)).endsWith(toJsString(args.getOrNull(0)))
+                val needle = toJsString(args.getOrNull(0))
+                tickStringScan(needle.length, needle.length)
+                obj.substring(0, rawEnd.coerceIn(0, obj.length)).endsWith(needle)
             }
             "slice" -> nativeFn("slice") { args ->
                 val start = args.getOrNull(0)?.let { toNumber(it).toInt() }?.let { if (it < 0) maxOf(0, obj.length + it) else minOf(it, obj.length) } ?: 0
