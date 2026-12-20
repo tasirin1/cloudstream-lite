@@ -106,15 +106,38 @@ private fun checkJsNativeSize(size: Long, what: String) {
     }
 }
 
+// Audit-26 #83: a legitimately large string (a packed
+// payload literal over the cap, already allocated by the
+// caller) must keep working for same-size operations and
+// small appends; what the cap exists to stop is growth
+// multiplication (s += s doubling). Allow results up to
+// the cap, or barely above the largest input.
+private fun checkJsGrowth(result: Long, largestInput: Long, what: String) {
+    if (result > JS_MAX_NATIVE_SIZE &&
+        result > largestInput + 1024
+    ) {
+        throw JsExecutionLimitExceeded(
+            "$what result exceeds max native size of $JS_MAX_NATIVE_SIZE"
+        )
+    }
+}
+
 private fun cappedConcat(a: String, b: String): String {
-    checkJsNativeSize(a.length.toLong() + b.length, "string concat")
+    checkJsGrowth(
+        a.length.toLong() + b.length,
+        maxOf(a.length, b.length).toLong(), "string concat"
+    )
     return a + b
 }
 
 private fun cappedJoin(parts: List<String>, separator: String): String {
     var total = if (parts.size > 1) separator.length.toLong() * (parts.size - 1) else 0L
-    for (part in parts) total += part.length
-    checkJsNativeSize(total, "string join")
+    var largest = 0L
+    for (part in parts) {
+        total += part.length
+        if (part.length > largest) largest = part.length.toLong()
+    }
+    checkJsGrowth(total, largest, "string join")
     return parts.joinToString(separator)
 }
 
@@ -3040,11 +3063,34 @@ private class JsInterpreter(
                 if (sep is String && sep.isEmpty()) {
                     checkJsNativeSize(obj.length.toLong(), "split")
                 }
+                // Audit-26 #83: count parts before building
+                // them (the list was allocated, then checked).
+                val sepStr = when {
+                    sep == null || sep is Unit -> null
+                    sep is String -> sep
+                    else -> toJsString(sep)
+                }
+                if (sepStr != null && sepStr.isNotEmpty() &&
+                    (limit == null || limit < 0 || limit > JS_MAX_NATIVE_SIZE)
+                ) {
+                    var count = 1L
+                    var at = obj.indexOf(sepStr)
+                    while (at >= 0) {
+                        count++
+                        if (count > JS_MAX_NATIVE_SIZE) {
+                            throw JsExecutionLimitExceeded(
+                                "split result exceeds max native size of $JS_MAX_NATIVE_SIZE"
+                            )
+                        }
+                        at = obj.indexOf(sepStr, at + sepStr.length)
+                    }
+                }
                 val parts = when {
-                    sep == null || sep is Unit -> listOf<Any?>(obj)
-                    sep is String && sep.isEmpty() -> obj.map { it.toString() as Any? }
-                    sep is String -> obj.split(sep).map { it as Any? }
-                    else -> obj.split(toJsString(sep)).map { it as Any? }
+                    sepStr == null -> listOf<Any?>(obj)
+                    sepStr.isEmpty() -> obj.map { it.toString() as Any? }
+                    limit != null && limit > 0 ->
+                        obj.split(sepStr, limit = limit).map { it as Any? }
+                    else -> obj.split(sepStr).map { it as Any? }
                 }
                 checkJsNativeSize(parts.size.toLong(), "split")
                 JsList((if (limit == null || limit < 0) parts else parts.take(limit)).toMutableList())
@@ -3118,11 +3164,16 @@ private class JsInterpreter(
                 val i = args.getOrNull(0)?.let { toNumber(it).toInt() } ?: 0
                 if (i < 0 || i >= obj.length) Double.NaN else obj[i].code.toDouble()
             }
+            // Audit-26 #83: check BEFORE allocating, and a
+            // same-size transform of a legit large string is
+            // fine (the old code allocated, then rejected).
             "toUpperCase", "toLocaleUpperCase" -> nativeFn("toUpperCase") { _ ->
-                obj.uppercase().also { checkJsNativeSize(it.length.toLong(), "toUpperCase") }
+                checkJsNativeSize(obj.length.toLong() / 4, "toUpperCase")
+                obj.uppercase()
             }
             "toLowerCase", "toLocaleLowerCase" -> nativeFn("toLowerCase") { _ ->
-                obj.lowercase().also { checkJsNativeSize(it.length.toLong(), "toLowerCase") }
+                checkJsNativeSize(obj.length.toLong() / 4, "toLowerCase")
+                obj.lowercase()
             }
             "trim" -> nativeFn("trim") { _ -> obj.trim() }
             "trimStart", "trimLeft" -> nativeFn("trimStart") { _ -> obj.trimStart() }

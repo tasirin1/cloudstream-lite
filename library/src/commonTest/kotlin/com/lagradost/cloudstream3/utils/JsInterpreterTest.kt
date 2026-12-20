@@ -2620,6 +2620,16 @@ class JsInterpreterTest {
         assertEquals(true, ctx.bool("var a = [1]; a[-1] = 9; (-1) in a"))
     }
 
+    // Audit-26 #83: legit large string keeps working;
+    // doubling it does not.
+    @Test
+    fun legitLargeStringOperations() {
+        val big = "x".repeat(1_200_000)
+        assertEquals(1_200_001.0, num("var s = '$big'; (s + 'y').length"))
+        assertEquals(1_200_000.0, num("var s = '$big'; s.toUpperCase().length"))
+        assertTrue(num("var s = '$big'; (s + s).length").isNaN())
+    }
+
     // Audit-26 #1: cyclic __proto__ must terminate.
     @Test
     fun protoCycleTerminates() {
