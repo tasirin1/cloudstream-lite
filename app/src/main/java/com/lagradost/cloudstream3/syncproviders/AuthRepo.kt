@@ -15,6 +15,11 @@ abstract class AuthRepo(open val api: AuthAPI) {
     val icon get() = api.icon
     val requiresLogin get() = api.requiresLogin
     val createAccountUrl get() = api.createAccountUrl
+    // Audit-25 #9: inert ABI stubs for old plugins; the app
+    // itself never offers OAuth/PIN login.
+    val hasOAuth2 get() = false
+    val hasPin get() = false
+    fun isValidRedirectUrl(url: String) = false
     val hasInApp get() = api.hasInApp
     val inAppLoginRequirement get() = api.inAppLoginRequirement
     val isAvailable get() = !api.requiresLogin || authUser() != null

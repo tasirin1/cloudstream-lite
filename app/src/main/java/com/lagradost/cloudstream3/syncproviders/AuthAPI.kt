@@ -3,11 +3,33 @@ package com.lagradost.cloudstream3.syncproviders
 import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.APIHolder.unixTime
+import com.lagradost.cloudstream3.base64Encode
+import com.lagradost.cloudstream3.splitUrlParameters
+import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STRING
+import java.security.SecureRandom
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
 
+
+// Audit-25 #9: OAuth/PIN login UI is gone and stays gone, but
+// plugins compiled against the old AuthAPI referenced these
+// types/members; deleting them broke such plugins at load/call
+// time. These are inert ABI stubs only: hasOAuth2/hasPin are
+// always false and nothing in the app offers OAuth/PIN login.
+data class AuthLoginPage(
+    val url: String,
+    val payload: String? = null,
+)
+
+data class AuthPinData(
+    val deviceCode: String,
+    val userCode: String,
+    val verificationUrl: String,
+    val expiresIn: Int,
+    val interval: Int,
+)
 
 @Serializable
 data class AuthToken(
@@ -109,7 +131,14 @@ abstract class AuthAPI {
 
 
 
-    /** Has on device pin support, aka login with a QR code */
+    /** Stub (Audit-25 #9): OAuth2 login is not offered. */
+    open val redirectUrlIdentifier: String? = null
+
+    /** Stub (Audit-25 #9): always false, OAuth2 login is not offered. */
+    open val hasOAuth2: Boolean = false
+
+    /** Stub (Audit-25 #9): always false, PIN login is not offered. */
+    open val hasPin: Boolean = false
 
     /** Has in app login support, aka login with a dialog */
     open val hasInApp: Boolean = false
@@ -121,6 +150,42 @@ abstract class AuthAPI {
 
 
 
+
+    companion object {
+        fun splitRedirectUrl(redirectUrl: String): Map<String, String> {
+            return splitUrlParameters(
+                redirectUrl.replace(APP_STRING, "https").replace("/#", "?")
+            )
+        }
+
+        fun generateCodeVerifier(): String {
+            val secureRandom = SecureRandom()
+            val codeVerifierBytes = ByteArray(96)
+            secureRandom.nextBytes(codeVerifierBytes)
+            return base64Encode(codeVerifierBytes).trimEnd('=')
+                .replace("+", "-").replace("/", "_").replace("\n", "")
+        }
+    }
+
+    /** Stub (Audit-25 #9): no redirect login is accepted. */
+    @Throws
+    open fun isValidRedirectUrl(url: String): Boolean = false
+
+    /** Stub (Audit-25 #9): OAuth2 login is not offered. */
+    @Throws
+    open suspend fun login(redirectUrl: String, payload: String?): AuthToken? = null
+
+    /** Stub (Audit-25 #9): OAuth2 login is not offered. */
+    @Throws
+    open fun loginRequest(): AuthLoginPage? = null
+
+    /** Stub (Audit-25 #9): PIN login is not offered. */
+    @Throws
+    open suspend fun pinRequest(): AuthPinData? = null
+
+    /** Stub (Audit-25 #9): PIN login is not offered. */
+    @Throws
+    open suspend fun login(payload: AuthPinData): AuthToken? = null
 
     /** OAuth2 token refresh, this ensures that all token passed to other functions will be valid */
     @Throws
