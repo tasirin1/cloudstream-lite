@@ -1132,6 +1132,17 @@ object PluginManager {
 
         sortedPlugins?.sortedBy { it.name }?.amapLimited(4) { file -> // Perf #1: staged local load
             try {
+                // Audit-27: same size ceiling as online
+                // plugins. The shared folder is writable by
+                // other apps; an unbounded copy (and byte
+                // compare) of a huge file filled the disk /
+                // stalled startup before any load check ran.
+                if (file.length() >
+                    RepositoryManager.MAX_PLUGIN_FILE_SIZE_BYTES
+                ) {
+                    Log.w(TAG, "Skipping oversized local plugin: ${file.name}")
+                    return@amapLimited
+                }
                 val destinationFile = File(pluginDirectory, file.name)
 
                 // Only copy the file if the destination file doesn't exist or if
@@ -1161,7 +1172,20 @@ object PluginManager {
                     try {
                         file.inputStream().use { input ->
                             tmp.outputStream().use { output ->
-                                input.copyTo(output, 64 * 1024)
+                                // Bounded copy: the source can
+                                // grow after the length check.
+                                val buffer = ByteArray(64 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read < 0) break
+                                    total += read
+                                    require(
+                                        total <= RepositoryManager
+                                            .MAX_PLUGIN_FILE_SIZE_BYTES
+                                    ) { "Local plugin too large: ${file.name}" }
+                                    output.write(buffer, 0, read)
+                                }
                             }
                         }
                         try {
