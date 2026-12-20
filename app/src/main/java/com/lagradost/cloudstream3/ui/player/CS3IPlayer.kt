@@ -1942,9 +1942,21 @@ class CS3IPlayer : IPlayer {
                             tracks.groups.filter { it.type == TRACK_TYPE_TEXT }.getFormats()
                                 .mapNotNull { (format, _) ->
                                     // Filter out non subs, already used subs and subs without languages
+                                    // Audit-28 #4: external subs are
+                                    // marked with language "_<name>"
+                                    // (see getSubSources), but this
+                                    // filtered "-" — so every external
+                                    // subtitle was re-reported as an
+                                    // embedded duplicate. Also skip
+                                    // ids we already know as external.
                                     if (format.id == null ||
                                         format.language == null ||
-                                        format.language?.startsWith("-") == true
+                                        format.language?.startsWith("_") == true ||
+                                        format.language?.startsWith("-") == true ||
+                                        subtitleHelper.getAllSubtitles().any {
+                                            it.origin != SubtitleOrigin.EMBEDDED_IN_VIDEO &&
+                                                it.getId() == format.id?.stripTrackId()
+                                        }
                                     ) return@mapNotNull null
 
                                     return@mapNotNull SubtitleData(
