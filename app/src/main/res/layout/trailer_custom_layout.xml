@@ -502,7 +502,7 @@
                     android:layout_gravity="center"
 
                     android:background="@drawable/video_tap_button_skip"
-                    android:nextFocusRight="@id/player_rew"
+                    android:nextFocusRight="@id/player_ffwd"
                     android:nextFocusUp="@id/player_go_back"
                     android:nextFocusDown="@id/player_lock"
                     android:padding="10dp"
