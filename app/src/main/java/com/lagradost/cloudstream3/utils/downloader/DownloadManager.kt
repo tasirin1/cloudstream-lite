@@ -112,13 +112,20 @@ const val DOWNLOAD_CHANNEL_NAME = "Downloads"
 const val DOWNLOAD_CHANNEL_DESCRIPT = "The download notification channel"
 
 object VideoDownloadManager {
+    // Audit-25 #38: coerce to the settings slider range
+    // (1..10). A restored/corrupt pref of 0 stranded the
+    // queue forever (no slot ever free) or made every
+    // download invalid input; a huge value spawned that
+    // many parallel jobs/connections.
     fun maxConcurrentDownloads(context: Context): Int =
-        PreferenceManager.getDefaultSharedPreferences(context)
-            ?.getInt(context.getString(R.string.download_parallel_key), 3) ?: 3
+        (PreferenceManager.getDefaultSharedPreferences(context)
+            ?.getInt(context.getString(R.string.download_parallel_key), 3) ?: 3)
+            .coerceIn(1, 10)
 
     private fun maxConcurrentConnections(context: Context): Int =
-        PreferenceManager.getDefaultSharedPreferences(context)
-            ?.getInt(context.getString(R.string.download_concurrent_key), 3) ?: 3
+        (PreferenceManager.getDefaultSharedPreferences(context)
+            ?.getInt(context.getString(R.string.download_concurrent_key), 3) ?: 3)
+            .coerceIn(1, 10)
 
     private val _currentDownloads: MutableStateFlow<Set<Int>> = MutableStateFlow(emptySet())
     val currentDownloads: StateFlow<Set<Int>> = _currentDownloads
@@ -258,7 +265,14 @@ object VideoDownloadManager {
         bytesPerSecond: Long
     ): Notification? {
         try {
-            if (total <= 0) return null// crash, invalid data
+            // Audit-25 #38: an unknown total used to suppress
+            // even the terminal (done/failed/canceled)
+            // notification. Only the progress states need a
+            // total; terminal states render without one below.
+            if (total <= 0 && state != DownloadType.IsDone &&
+                state != DownloadType.IsFailed &&
+                state != DownloadType.IsStopped
+            ) return null
 
             val builder = NotificationCompat.Builder(context, DOWNLOAD_CHANNEL_ID)
                 .setAutoCancel(true)
@@ -294,7 +308,15 @@ object VideoDownloadManager {
             }
 
             if (state == DownloadType.IsDownloading || state == DownloadType.IsPaused) {
-                builder.setProgress((total / 1000).toInt(), (progress / 1000).toInt(), false)
+                // Audit-25 #38: progress can pass an estimated
+                // total (HLS); Notification progress must stay
+                // within [0, max].
+                val maxProgress = (total / 1000).toInt().coerceAtLeast(1)
+                builder.setProgress(
+                    maxProgress,
+                    (progress / 1000).toInt().coerceIn(0, maxProgress),
+                    false
+                )
             } else if (state == DownloadType.IsPending) {
                 builder.setProgress(0, 0, true)
             }
@@ -325,13 +347,17 @@ object VideoDownloadManager {
 
                 val mbFormat = "%.1f MB"
 
-                if (hlsProgress != null && hlsTotal != null) {
-                    progressPercentage = hlsProgress * 100 / hlsTotal
+                if (hlsProgress != null && hlsTotal != null && hlsTotal > 0) {
+                    // Audit-25 #38: hlsTotal 0 divided by zero
+                    // (caught above, notification silently lost)
+                    // and estimates could exceed 100%.
+                    progressPercentage = (hlsProgress * 100 / hlsTotal).coerceIn(0, 100)
                     progressMbString = hlsProgress.toString()
                     totalMbString = hlsTotal.toString()
                     suffix = " - $mbFormat".format(progress / 1000000f)
                 } else {
-                    progressPercentage = progress * 100 / total
+                    progressPercentage =
+                        if (total > 0) (progress * 100 / total).coerceIn(0, 100) else 0
                     progressMbString = mbFormat.format(progress / 1000000f)
                     totalMbString = mbFormat.format(total / 1000000f)
                     suffix = ""
@@ -339,7 +365,9 @@ object VideoDownloadManager {
 
                 val mbPerSecondString =
                     if (state == DownloadType.IsDownloading) {
-                        " ($mbFormat/s)".format(bytesPerSecond.toFloat() / 1000000f)
+                        " ($mbFormat/s)".format(
+                            bytesPerSecond.coerceAtLeast(0).toFloat() / 1000000f
+                        )
                     } else ""
 
                 val remainingTime =
