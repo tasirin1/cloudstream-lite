@@ -673,7 +673,12 @@ class CS3IPlayer : IPlayer {
         exoPlayer?.let { exo ->
             playbackPosition = exo.currentPosition
             currentWindow = exo.currentMediaItemIndex
-            isPlaying = exo.isPlaying
+            // Audit-28 #7: keep the play INTENT. exo.isPlaying
+            // is false while buffering, so a reload during
+            // buffering came back paused (which callers then
+            // "fixed" with a forced Play that also unpaused
+            // deliberately-paused video).
+            isPlaying = exo.playWhenReady
         }
     }
 

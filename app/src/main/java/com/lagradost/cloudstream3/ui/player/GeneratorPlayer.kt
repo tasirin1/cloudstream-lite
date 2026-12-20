@@ -1979,6 +1979,10 @@ class GeneratorPlayer : FullScreenPlayer() {
         return sortSubs(subtitles).firstOrNull { it.matchesLanguageCode(langCode) }
     }
 
+    // Audit-28 #7: no forced Play after the reload below —
+    // auto-selecting a subtitle used to unpause a video the
+    // user had deliberately paused. saveData/reloadPlayer now
+    // preserve the playWhenReady intent (see CS3IPlayer).
     private fun autoSelectFromSettings(): Boolean {
         // auto select subtitle based on settings
         val langCode = preferredAutoSelectSubtitles
@@ -1990,7 +1994,6 @@ class GeneratorPlayer : FullScreenPlayer() {
                 if (setSubtitles(current, false)) {
                     player.saveData()
                     player.reloadPlayer(ctx)
-                    player.handleEvent(CSPlayerEvent.Play)
                     return true
                 }
             } else if (!langCode.isNullOrEmpty()) {
@@ -2000,7 +2003,6 @@ class GeneratorPlayer : FullScreenPlayer() {
                     if (setSubtitles(sub, false)) {
                         player.saveData()
                         player.reloadPlayer(ctx)
-                        player.handleEvent(CSPlayerEvent.Play)
                         return true
                     }
                 }
@@ -2022,7 +2024,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
         player.saveData()
         player.reloadPlayer(ctx)
-        player.handleEvent(CSPlayerEvent.Play)
     }
 
     private fun autoSelectSubtitles() {
