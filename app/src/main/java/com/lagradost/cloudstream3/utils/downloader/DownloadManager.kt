@@ -2398,6 +2398,54 @@ object VideoDownloadManager {
         @Volatile
         private var linkLoadingJob: Job? = null
 
+        // Audit-25 #20: pause used to live only in the live
+        // DownloadMetaData's event listener. A pause pressed
+        // between mirrors (previous metadata closed, next not
+        // yet created), during link loading, or before the
+        // first metadata existed was lost and the next mirror
+        // downloaded anyway. The instance now owns the flag —
+        // same pattern as isCancelled (Audit-7 #2) — and the
+        // mirror loop waits on it before each attempt.
+        @Volatile
+        var isPaused = false
+            private set
+
+        private val pauseEventListener = { event: Pair<Int, DownloadActionType> ->
+            if (event.first == downloadQueueWrapper.id) {
+                when (event.second) {
+                    DownloadActionType.Pause -> {
+                        isPaused = true
+                        // No live metadata may exist to publish
+                        // the paused status in the gap.
+                        downloadStatus[event.first] = DownloadType.IsPaused
+                        downloadStatusEvent.invoke(event.first to DownloadType.IsPaused)
+                    }
+                    DownloadActionType.Resume -> {
+                        isPaused = false
+                        if (downloadStatus[event.first] == DownloadType.IsPaused) {
+                            downloadStatus[event.first] = DownloadType.IsPending
+                            downloadStatusEvent.invoke(event.first to DownloadType.IsPending)
+                        }
+                    }
+                    DownloadActionType.Stop -> isPaused = false
+                }
+            }
+        }
+
+        init {
+            downloadEvent += pauseEventListener
+        }
+
+        private fun removePauseListener() {
+            downloadEvent -= pauseEventListener
+        }
+
+        private suspend fun waitIfPaused() {
+            while (isPaused && !isCancelled) {
+                delay(100)
+            }
+        }
+
         /** isCompleted just means the download should not be retried.
          * It includes stopped by user AND completion of file download.
          * */
@@ -2409,6 +2457,7 @@ object VideoDownloadManager {
             set(value) {
                 field = value
                 if (value) {
+                    removePauseListener()
                     removeKey(KEY_RESUME_IN_QUEUE, downloadQueueWrapper.id.toString())
                     // Do not emit events when completed as it may also trigger on cancellation.
 
@@ -2432,6 +2481,7 @@ object VideoDownloadManager {
 
         // Run to cancel ongoing work, delete partial work and refresh queue
         private fun cleanup(status: DownloadType) {
+            removePauseListener()
             removeKey(KEY_RESUME_IN_QUEUE, downloadQueueWrapper.id.toString())
             val id = downloadQueueWrapper.id
 
@@ -2552,6 +2602,10 @@ object VideoDownloadManager {
                 }
             }
             if (alreadyDownloading) { // IF IT IS ALREADY DOWNLOADING, RESUME IT
+                // Audit-25 #20: this duplicate instance never
+                // reaches a terminal flag; drop its pause
+                // listener instead of leaking it.
+                removePauseListener()
                 downloadEvent.invoke(id to DownloadActionType.Resume)
                 return
             }
@@ -2566,6 +2620,10 @@ object VideoDownloadManager {
                     // the loop downloaded the episode anyway. The
                     // persisted isCancelled flag is checked here so
                     // the stop survives those gaps.
+                    if (isCancelled) break
+                    // Audit-25 #20: honour a pause pressed in
+                    // the gap before this mirror starts.
+                    waitIfPaused()
                     if (isCancelled) break
                     val link = item.links[index]
                     val resume = downloadResumePackage.linkIndex == index
@@ -2588,6 +2646,8 @@ object VideoDownloadManager {
                         )
 
                     if (connectionResult.retrySame) {
+                        // Audit-25 #20: same gap before the retry.
+                        waitIfPaused()
                         connectionResult = downloadSingleEpisode(
                             context,
                             item.source,
