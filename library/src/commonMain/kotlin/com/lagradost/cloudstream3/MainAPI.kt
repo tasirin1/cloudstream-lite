@@ -850,11 +850,61 @@ fun fixTitle(str: String): String {
     level = DeprecationLevel.WARNING,
 )
 suspend fun getRhinoContext(): org.mozilla.javascript.Context {
+    // Audit-27 (Sedang): the context was created on the
+    // main thread with no execution bound — a hostile or
+    // buggy script evaluated through it (while(true){})
+    // froze the UI forever. Rhino contexts are
+    // thread-associated, so creation stays where callers
+    // expect it, but an instruction observer now enforces
+    // a deadline: interpreted mode reports every 10k
+    // instructions, and past the deadline the observer
+    // throws instead of letting the loop run on.
+    installRhinoDeadlineFactory()
     return Coroutines.mainWork {
         val rhino = org.mozilla.javascript.Context.enter()
         rhino.initSafeStandardObjects()
         rhino.setInterpretedMode(true)
+        rhino.setInstructionObserverThreshold(10_000)
+        rhino.putThreadLocal(
+            RHINO_DEADLINE_KEY,
+            kotlin.time.TimeSource.Monotonic.markNow()
+                .elapsedNow().inWholeMilliseconds +
+                RHINO_DEADLINE_MS
+        )
         rhino
+    }
+}
+
+private const val RHINO_DEADLINE_KEY = "cloudstream-rhino-deadline"
+private const val RHINO_DEADLINE_MS = 5_000L
+private val rhinoStartMark =
+    kotlin.time.TimeSource.Monotonic.markNow()
+
+private fun installRhinoDeadlineFactory() {
+    // initGlobal throws if a factory is already installed
+    // (by us on a previous call, or by an extension); in
+    // the latter case their factory wins and the deadline
+    // simply does not apply — never crash for it.
+    runCatching {
+        org.mozilla.javascript.ContextFactory.initGlobal(
+            object : org.mozilla.javascript.ContextFactory() {
+                override fun observeInstructionCount(
+                    cx: org.mozilla.javascript.Context,
+                    instructionCount: Int,
+                ) {
+                    val deadline = cx.getThreadLocal(
+                        RHINO_DEADLINE_KEY
+                    ) as? Long ?: return
+                    val now = rhinoStartMark.elapsedNow()
+                        .inWholeMilliseconds
+                    if (now > deadline) {
+                        throw org.mozilla.javascript.EvaluatorException(
+                            "Rhino script exceeded ${RHINO_DEADLINE_MS}ms deadline"
+                        )
+                    }
+                }
+            }
+        )
     }
 }
 
