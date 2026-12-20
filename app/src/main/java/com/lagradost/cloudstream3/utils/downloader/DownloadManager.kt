@@ -1705,6 +1705,10 @@ object VideoDownloadManager {
             // start to data
             val pendingData: HashMap<Long, LazyStreamDownloadResponse> =
                 hashMapOf()
+            // Audit-27: set when the mid-stream cap throws, so
+            // the final verdict deletes the partial even when
+            // bytesWritten itself stayed at/under the cap.
+            val exceededMaximum = java.util.concurrent.atomic.AtomicBoolean(false)
 
             val fileChecker = launchFileChecker({ stream.exists }, fileMutex, metadata)
 
@@ -1736,6 +1740,7 @@ object VideoDownloadManager {
                             if (maximumSize != null &&
                                 response.endByte > maximumSize
                             ) {
+                                exceededMaximum.set(true)
                                 throw IOException(
                                     "Download exceeds maximum size $maximumSize"
                                 )
@@ -1904,7 +1909,9 @@ object VideoDownloadManager {
             // return — the mid-stream cap throw lands here as
             // IsFailed, and the over-cap file must not remain
             // behind as a "subtitle".
-            if (maximumSize != null && metadata.bytesWritten > maximumSize) {
+            if (maximumSize != null &&
+                (exceededMaximum.get() || metadata.bytesWritten > maximumSize)
+            ) {
                 fileStream.closeQuietly()
                 metadata.onDelete()
                 stream.delete()
