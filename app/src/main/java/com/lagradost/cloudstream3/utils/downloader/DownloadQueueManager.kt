@@ -331,8 +331,13 @@ object DownloadQueueManager {
         // itself runs outside the lock (it is registered,
         // so no duplicate can be queued meanwhile).
         val currentInstance = synchronized(queueStateLock) {
+            // Audit-27: skip terminal/superseded leftovers —
+            // cancelling one is a no-op and would swallow
+            // the cancel meant for a re-queued entry.
             val found = downloadInstances.value.find {
-                it.downloadQueueWrapper.id == id
+                it.downloadQueueWrapper.id == id &&
+                    !it.isCompleted && !it.isFailed &&
+                    !it.isCancelled && !it.isSuperseded
             }
             if (found == null) remove(id)
             found

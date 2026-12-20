@@ -37,7 +37,14 @@ object DownloadObjects {
         /** Loop through the current download instances to see if it is currently downloading. Also includes link loading. */
         @JsonIgnore
         fun isCurrentlyDownloading(): Boolean {
-            return DownloadQueueService.downloadInstances.value.any { it.downloadQueueWrapper.id == this.id }
+            // Audit-27: terminal/superseded instances awaiting
+            // the collector's filter pass are not downloading;
+            // counting them blocked re-queueing the episode.
+            return DownloadQueueService.downloadInstances.value.any {
+                it.downloadQueueWrapper.id == this.id &&
+                    !it.isCompleted && !it.isFailed &&
+                    !it.isCancelled && !it.isSuperseded
+            }
         }
 
         @JsonProperty("id") @SerialName("id")

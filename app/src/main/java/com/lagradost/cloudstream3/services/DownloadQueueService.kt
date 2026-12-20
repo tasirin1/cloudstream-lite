@@ -249,7 +249,17 @@ class DownloadQueueService : Service() {
                         // its resume registration survives, and
                         // Resume restarts this service via
                         // DownloadQueueManager.ensureQueueService.
-                        && (instances.any { !it.isPaused } || queue.isNotEmpty())
+                        // Audit-27: a terminal PAUSED instance
+                        // must also keep the collector alive
+                        // for one pass — takeWhile ending here
+                        // meant collect() never filtered it
+                        // out, it stayed in downloadInstances
+                        // forever, and add() refused to ever
+                        // re-queue the episode.
+                        && (instances.any {
+                            !it.isPaused || it.isCompleted || it.isFailed ||
+                                it.isCancelled || it.isSuperseded
+                        } || queue.isNotEmpty())
                         // Run as long as there are no app crashes
                         && lastError == null
             }
@@ -308,7 +318,11 @@ class DownloadQueueService : Service() {
                 // the debounced takeWhile can end the collector;
                 // a download queued during the debounce window
                 // re-emits non-empty and keeps it alive.
-                if (newInstances.isEmpty() &&
+                // Audit-27: also re-emit when only paused
+                // instances remain (terminal ones were just
+                // filtered above), so takeWhile can end the
+                // collector instead of holding the FGS.
+                if (newInstances.none { !it.isPaused } &&
                     DownloadQueueManager.queue.value.isEmpty()
                 ) {
                     DownloadQueueManager.forceRefreshQueue()
