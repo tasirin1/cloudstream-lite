@@ -15,20 +15,16 @@ class PlainAuthRepo(api: AuthAPI) : AuthRepo(api)
 
 /** Safe abstraction for AuthAPI that provides both a catching interface, and automatic token management. */
 abstract class AuthRepo(open val api: AuthAPI) {
-    fun isValidRedirectUrl(url: String) = safe { api.isValidRedirectUrl(url) } ?: false
     val idPrefix get() = api.idPrefix
     val name get() = api.name
     val icon get() = api.icon
     val requiresLogin get() = api.requiresLogin
     val createAccountUrl get() = api.createAccountUrl
-    val hasOAuth2 get() = api.hasOAuth2
-    val hasPin get() = api.hasPin
     val hasInApp get() = api.hasInApp
     val inAppLoginRequirement get() = api.inAppLoginRequirement
     val isAvailable get() = !api.requiresLogin || authUser() != null
 
     companion object {
-        private val oauthPayload: MutableMap<String, String?> = mutableMapOf()
 
         // Audit-14 #31: ONE refresh mutex per provider, shared
         // by every repo wrapper around the same API.
@@ -59,30 +55,7 @@ abstract class AuthRepo(open val api: AuthAPI) {
             return@withLock data
         }
 
-    @Throws
-    fun openOAuth2Page(): Boolean {
-        val page = api.loginRequest() ?: return false
-        synchronized(oauthPayload) {
-            oauthPayload.put(idPrefix, page.payload)
-        }
-        openBrowser(page.url)
-        return true
-    }
 
-    fun openOAuth2PageWithToast() {
-        try {
-            if (!openOAuth2Page()) {
-                showToast(txt(R.string.authenticated_user_fail, api.name))
-            }
-        } catch (t: Throwable) {
-            logError(t)
-            if (t is ErrorLoadingException && t.message != null) {
-                showToast(t.message)
-                return
-            }
-            showToast(txt(R.string.authenticated_user_fail, api.name))
-        }
-    }
 
     suspend fun logout(from: AuthUser) {
         // Audit-10 #4: the read-modify-write runs under the
@@ -207,63 +180,11 @@ abstract class AuthRepo(open val api: AuthAPI) {
             AccountManager.updateAccountsId(idPrefix, value)
         }
 
-    @Throws
-    suspend fun pinRequest() =
-        api.pinRequest()
-
-    @Throws
-    private suspend fun setupLogin(token: AuthToken): Boolean {
-        val user = api.user(token) ?: return false
-
-        val newAccount = AuthData(
-            token = token,
-            user = user,
-        )
-
-        // Audit-10 #4: the duplicate check and the append must
-        // be atomic against logout/refresh writes.
-        synchronized(AccountManager.accountsWriteLock) {
-            val currentAccounts = AccountManager.accounts(idPrefix)
-            // Audit-13 #26: (id, name), see logout above — an
-            // id-only check refused a second, DIFFERENT account
-            // as a "duplicate" whenever the hashCodes collided.
-            if (currentAccounts.any {
-                    it.user.id == newAccount.user.id && it.user.name == newAccount.user.name
-                }) {
-                throw ErrorLoadingException("Already logged into this account")
-            }
-
-            val newAccounts = currentAccounts + newAccount
-            AccountManager.updateAccounts(idPrefix, newAccounts)
-            // Audit-14 #32: store the name with the id.
-            AccountManager.updateAccountsId(idPrefix, user.id, user.name)
-        }
-        if (this is SyncRepo) {
-            requireLibraryRefresh = true
-        }
-        return true
-    }
 
     @Throws
     suspend fun login(form: AuthLoginResponse): Boolean {
         return setupLogin(api.login(form) ?: return false)
     }
 
-    @Throws
-    suspend fun login(payload: AuthPinData): Boolean {
-        return setupLogin(api.login(payload) ?: return false)
-    }
 
-    @Throws
-    suspend fun login(redirectUrl: String): Boolean {
-        return setupLogin(
-            api.login(
-                redirectUrl,
-                // Audit-16 #17: consume the payload — it used
-                // to stay in the map for the process lifetime,
-                // so a stray/repeated redirect for the same
-                // provider replayed setupLogin with stale data.
-                synchronized(oauthPayload) { oauthPayload.remove(api.idPrefix) }) ?: return false
-        )
-    }
 }
