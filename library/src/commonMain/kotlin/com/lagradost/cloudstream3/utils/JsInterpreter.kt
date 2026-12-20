@@ -2100,7 +2100,8 @@ private class JsInterpreter(
                 for (s in node.stmts) last = execNode(s, inner)
                 last
             }
-            is ReturnStmt -> throw ReturnSignal(node.expr?.let { evalExpr(it, scope) })
+            // Audit-25 #29: bare `return` is undefined, not null.
+            is ReturnStmt -> throw ReturnSignal(node.expr?.let { evalExpr(it, scope) } ?: Unit)
             is IfStmt -> {
                 if (toBoolean(evalExpr(node.test, scope))) execNode(node.cons, scope)
                 else node.alt?.let { execNode(it, scope) }
@@ -3082,9 +3083,12 @@ private class JsInterpreter(
                 fnScope.define(rest, JsList(args.drop(callee.params.size).toMutableList()))
             }
             try {
-                var last: Any? = Unit
-                for (s in callee.body) last = execNode(s, fnScope)
-                last
+                for (s in callee.body) execNode(s, fnScope)
+                // Audit-25 #29: falling off the end of a
+                // function returns undefined in JS — not the
+                // last statement's value (that is eval/script
+                // completion, a different thing).
+                Unit
             } catch (r: ReturnSignal) {
                 r.value
             }

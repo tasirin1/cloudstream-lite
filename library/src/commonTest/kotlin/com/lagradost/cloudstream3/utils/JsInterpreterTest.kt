@@ -1488,6 +1488,16 @@ class JsInterpreterTest {
         )
     }
 
+    // Audit-25 #29
+    @Test
+    fun functionWithoutReturnIsUndefined() {
+        assertTrue(bool("function f(){ 42 } f() === undefined"))
+        assertTrue(bool("function f(){ return } f() === undefined"))
+        assertTrue(bool("function f(){ return null } f() === null"))
+        assertTrue(bool("var f = () => { 42 }; f() === undefined"))
+        assertEquals(42.0, num("var f = () => 42; f()"))
+    }
+
     @Test
     fun tryCatchThrowString() {
         assertEquals("oops", str("var r=''; try{throw 'oops'}catch(e){r=e} r"))
