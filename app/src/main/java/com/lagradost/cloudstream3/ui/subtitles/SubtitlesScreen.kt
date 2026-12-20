@@ -52,6 +52,8 @@ import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment.Companion.saveS
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment.Companion.setSubtitleViewStyle
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment.Companion.subtitleStyleState
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.Coroutines.mainWork
 import com.lagradost.cloudstream3.utils.AppUtils.toJsonLiteral
 import com.lagradost.cloudstream3.utils.SubtitleHelper.languages
 import com.lagradost.cloudstream4.compose.ActionDialog
@@ -65,6 +67,9 @@ import kotlinx.collections.immutable.persistentMapOf
 import java.io.File
 
 object SubtitlesScreen : SearchableSettings {
+    // Audit-26 #42: hard cap for an imported custom font.
+    private const val MAX_CUSTOM_FONT_BYTES = 20L * 1024 * 1024
+
     @Composable
     override fun getTitleRes(): String = stringResource(R.string.subtitles_settings)
 
@@ -208,19 +213,51 @@ object SubtitlesScreen : SearchableSettings {
                 if (uri == null) return@rememberLauncherForActivityResult
                 val context = CloudStreamApp.context ?: return@rememberLauncherForActivityResult
 
-                try {
+                // Audit-26 #42: the old font was deleted BEFORE the
+                // copy, the copy ran unbounded on the main thread,
+                // and a failed/empty pick destroyed the working
+                // font. Copy to a temp file on IO with a size cap,
+                // validate it parses as a typeface, and only then
+                // replace the old file.
+                context.ioSafe {
                     val localFile = File(context.filesDir, "customfont.ttf")
-                    localFile.delete()
-                    localFile.createNewFile()
-                    context.contentResolver?.openInputStream(uri)?.use { stream ->
-                        stream.copyTo(localFile.outputStream())
+                    val tempFile = File(context.filesDir, "customfont.ttf.tmp")
+                    try {
+                        val stream = context.contentResolver?.openInputStream(uri)
+                            ?: return@ioSafe
+                        stream.use { input ->
+                            tempFile.outputStream().use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read < 0) break
+                                    total += read
+                                    if (total > MAX_CUSTOM_FONT_BYTES) {
+                                        throw IllegalStateException("Custom font too large")
+                                    }
+                                    output.write(buffer, 0, read)
+                                }
+                            }
+                        }
+                        if (tempFile.length() == 0L) return@ioSafe
+                        // Throws on a non-font file; old font stays.
+                        android.graphics.Typeface.createFromFile(tempFile)
+                        if (!tempFile.renameTo(localFile)) {
+                            tempFile.copyTo(localFile, overwrite = true)
+                            tempFile.delete()
+                        }
+                        context.mainWork {
+                            store.state.value = store.state.value.copy(
+                                font = SubtitleFont.Custom,
+                                typefaceFilePath = localFile.absolutePath
+                            )
+                        }
+                    } catch (t: Throwable) {
+                        logError(t)
+                    } finally {
+                        tempFile.delete()
                     }
-                    store.state.value = store.state.value.copy(
-                        font = SubtitleFont.Custom,
-                        typefaceFilePath = localFile.absolutePath
-                    )
-                } catch (t: Throwable) {
-                    logError(t)
                 }
             }
 
