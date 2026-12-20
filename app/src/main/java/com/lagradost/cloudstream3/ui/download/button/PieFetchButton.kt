@@ -139,7 +139,6 @@ open class PieFetchButton(context: Context, attributeSet: AttributeSet) :
         
         progressBar.progressDrawable = ContextCompat.getDrawable(context, progressDrawable)
 
-        // resetView()
         onInflate()
     }
 
@@ -217,7 +216,6 @@ open class PieFetchButton(context: Context, attributeSet: AttributeSet) :
                     list
                 ) {
                     callback(DownloadClickEvent(itemId, card))
-                    // callback.invoke(DownloadClickEvent(itemId, data))
                 }
             }
         }

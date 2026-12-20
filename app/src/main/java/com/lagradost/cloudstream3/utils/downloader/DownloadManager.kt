@@ -2003,7 +2003,6 @@ object VideoDownloadManager {
             return@withContext metadata.failedStatus()
         } finally {
             fileStream?.closeQuietly()
-            //requestStream?.closeQuietly()
             metadata.close()
         }
     }

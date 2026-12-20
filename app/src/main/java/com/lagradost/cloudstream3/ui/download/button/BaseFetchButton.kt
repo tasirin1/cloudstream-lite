@@ -68,7 +68,6 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
     var doSetProgress = true
 
     open fun resetViewData() {
-        // lastRequest = null
         progressText = null
         isZeroBytes = true
         isFileInfoLoaded = false
@@ -236,11 +235,6 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
         }
     }
 
-    /*fun downloadEvent(data: Pair<Int, VideoDownloadManager.DownloadActionType>) {
-        val (id, action) = data
-
-    }*/
-
     fun downloadProgressEvent(data: Triple<Int, Long, Long>) {
         val (id, bytesDownloaded, bytesTotal) = data
         if (id == persistentId) {
@@ -254,7 +248,6 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
     override fun onAttachedToWindow() {
         VideoDownloadManager.downloadStatusEvent += ::downloadStatusEvent
         VideoDownloadManager.downloadDeleteEvent += ::downloadDeleteEvent
-        // VideoDownloadManager.downloadEvent += ::downloadEvent
         VideoDownloadManager.downloadProgressEvent += ::downloadProgressEvent
 
         val pid = persistentId
@@ -269,7 +262,6 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
     override fun onDetachedFromWindow() {
         VideoDownloadManager.downloadStatusEvent -= ::downloadStatusEvent
         VideoDownloadManager.downloadDeleteEvent -= ::downloadDeleteEvent
-        // VideoDownloadManager.downloadEvent -= ::downloadEvent
         VideoDownloadManager.downloadProgressEvent -= ::downloadProgressEvent
 
         super.onDetachedFromWindow()
