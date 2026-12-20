@@ -57,9 +57,15 @@ object BackupUtils {
     private const val MAX_RESTORE_FILE_BYTES = 50_000_000L
     // Audit-26 #58: key/value caps (a 50 MB file of tiny keys
     // could otherwise plant ~millions of prefs entries).
-    private const val MAX_RESTORE_KEYS = 50_000
-    private const val MAX_RESTORE_KEY_CHARS = 512
-    private const val MAX_RESTORE_VALUE_CHARS = 5_000_000
+    // Audit-27: caps must not reject legitimate backups.
+    // A large library/watch-state JSON value legitimately
+    // exceeds 5M chars and download-header keys can exceed
+    // 512 chars; the 50 MB file ceiling already bounds the
+    // total, so per-value/per-key caps only need to stop
+    // pathological shapes, not real data.
+    private const val MAX_RESTORE_KEYS = 200_000
+    private const val MAX_RESTORE_KEY_CHARS = 2_048
+    private const val MAX_RESTORE_VALUE_CHARS = 45_000_000
 
     /**
      * No sensitive or breaking data in the backup
@@ -232,11 +238,31 @@ object BackupUtils {
         // Audit-26 #58: one editor + commit per prefs file —
         // twelve separate apply() calls could half-apply on
         // process death and reported success regardless.
-        if (restoreSettings) {
-            context.restoreVars(backupFile.settings, true)
-        }
-        if (restoreDataStore) {
-            context.restoreVars(backupFile.datastore)
+        // Audit-27: two prefs files cannot commit atomically
+        // together; snapshot both first and roll back on any
+        // failure so a restore never half-applies (settings
+        // new, datastore old) while reporting an error.
+        val settingsSnapshot = if (restoreSettings) {
+            HashMap(context.getDefaultSharedPrefs().all)
+        } else null
+        val dataSnapshot = if (restoreDataStore) {
+            HashMap(context.getSharedPrefs().all)
+        } else null
+        try {
+            if (restoreSettings) {
+                context.restoreVars(backupFile.settings, true)
+            }
+            if (restoreDataStore) {
+                context.restoreVars(backupFile.datastore)
+            }
+        } catch (t: Throwable) {
+            settingsSnapshot?.let {
+                restoreSnapshot(context, it, true)
+            }
+            dataSnapshot?.let {
+                restoreSnapshot(context, it, false)
+            }
+            throw t
         }
 
         // Audit-3 #9: the restores above wrote through a raw Editor,
@@ -487,6 +513,35 @@ object BackupUtils {
                     "application/octet-stream",
                 )
             )
+        }
+    }
+
+    private fun restoreSnapshot(
+        context: Context,
+        snapshot: Map<String, *>,
+        isSettings: Boolean
+    ) {
+        runCatching {
+            val prefs = if (isSettings) {
+                context.getDefaultSharedPrefs()
+            } else {
+                context.getSharedPrefs()
+            }
+            val editor = prefs.edit().clear()
+            snapshot.forEach { (key, value) ->
+                when (value) {
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is String -> editor.putString(key, value)
+                    is Set<*> -> editor.putStringSet(
+                        key,
+                        value.filterIsInstance<String>().toSet()
+                    )
+                }
+            }
+            editor.commit()
         }
     }
 
