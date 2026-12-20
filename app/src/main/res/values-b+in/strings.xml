@@ -651,4 +651,26 @@
     <string name="start_paused_settings">Memulai video yang sedang dijeda</string>
     <string name="start_paused_settings_des">Kurangi stres saat memilih sumber informasi</string>
     <string name="background">Latar Belakang</string>
+    <!-- Audit-27: strings that were missing in Indonesian -->
+    <string name="add_repository_confirm">Tambahkan repositori \"%1$s\"? Hanya tambahkan repositori yang Anda percaya: plugin-nya berjalan dengan akses penuh ke aplikasi.</string>
+    <string name="local_plugins_pref">Muat plugin lokal</string>
+    <string name="local_plugins_pref_summary">Muat plugin .cs3 yang ditaruh di folder Cloudstream3/plugins di penyimpanan bersama. Aktifkan hanya bila Anda sendiri yang menaruhnya: aplikasi apa pun dengan akses penyimpanan bisa menulis ke folder itu, dan plugin lokal berjalan dengan akses penuh ke aplikasi.</string>
+    <string name="compressor">Kompresor</string>
+    <string name="compressor_setting">Kompresor Rentang Dinamis</string>
+    <string name="compressor_setting_summary">Tampilkan kontrol kompresor di pemutar (membantu menyeimbangkan audio keras/pelan)</string>
+    <string name="compressor_on">Nyala</string>
+    <string name="compressor_on_format">Nyala · %1$d dB / +%2$d dB</string>
+    <string name="compressor_off">Mati</string>
+    <string name="compressor_preset_light">Ringan</string>
+    <string name="compressor_preset_dialog">Penguat Dialog</string>
+    <string name="compressor_preset_heavy">Kuat</string>
+    <string name="compressor_threshold_label">Ambang: %d dB</string>
+    <string name="compressor_makeup_label">Gain Penyeimbang: +%d dB</string>
+    <string name="compressor_threshold_hint">Suara lebih keras dari %d dB akan dikecilkan</string>
+    <string name="compressor_makeup_hint">Menaikkan volume keseluruhan sebesar +%d dB</string>
+    <string name="torrent_not_supported">Pemutaran torrent tidak didukung di Tasirin CloudStream.</string>
+    <string name="edit_profile_image_url">URL</string>
+    <string name="edit_profile_image_picker">Pemilih gambar</string>
+    <string name="edit_profile_image_default">Gambar bawaan</string>
+    <string name="installed_plugins">Plugin terpasang</string>
 </resources>
