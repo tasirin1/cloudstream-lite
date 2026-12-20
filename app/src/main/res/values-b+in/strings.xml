@@ -98,7 +98,6 @@
     <string name="player_size_settings_des">Hapus garis tepi hitam</string>
     <string name="player_subtitles_settings">Subtitel</string>
     <string name="player_subtitles_settings_des">Pengaturan subtitel pemutar</string>
-    <string name="chromecast_subtitles_settings">Subtitel Chromecast</string>
     <string name="eigengraumode_settings">Kecepatan pemutaran</string>
     <string name="swipe_to_seek_settings">Geser untuk mengubah waktu</string>
     <string name="swipe_to_seek_settings_des">Geser dari sisi ke sisi untuk mengontrol posisi dalam video</string>
@@ -435,8 +434,6 @@
     <string name="pref_category_android_tv">Android TV</string>
     <string name="restart">Mulai ulang</string>
     <string name="subscription_list_name">Berlangganan</string>
-    <string name="subscription_new">Berlangganan ke %s</string>
-    <string name="subscription_deleted">Berhenti berlangganan di %s</string>
     <string name="jsdelivr_proxy">Proxy GitHub</string>
     <string name="jsdelivr_enabled">Gagal terhubung ke GitHub. Mengaktifkan proksi jsDelivr…</string>
     <string name="jsdelivr_proxy_summary">Lewati pemblokiran raw URL github menggunakan jsDelivr. Dapat menyebabkan pembaruan tertunda selama beberapa hari.</string>
@@ -465,11 +462,9 @@
     <string name="action_add_to_favorites">Tambahkan ke favorit</string>
     <string name="duplicate_replace_all">Timpa Semua</string>
     <string name="pin_error_incorrect">PIN Salah. Silahkan coba lagi.</string>
-    <string name="action_unsubscribe">Unsubscribe</string>
     <string name="pin_error_length">PIN harus terdiri 4 karakter</string>
     <string name="duplicate_replace">Timpa</string>
     <string name="duplicate_add">Tambahkan</string>
-    <string name="action_subscribe">Subscribe</string>
     <string name="select_an_account">Pilih Akun</string>
     <string name="duplicate_message_single" formatted="true">Tampaknya item yang berpotensi duplikat sudah ada di pustaka Anda: \'%s.\' \n \nApakah Anda tetap ingin menambahkan item ini, mengganti item yang sudah ada, atau membatalkan tindakan?</string>
     <string name="enter_pin">Masukan PIN</string>
@@ -488,7 +483,6 @@
     <string name="auto_rotate_video">Putar otomatis</string>
     <string name="result_search_tooltip">Cari di ekstensi lainnya</string>
     <string name="speed_setting_summary">Menambahkan opsi kecepatan di pemutar</string>
-    <string name="subscribe_tooltip">Notifikasi episode baru</string>
     <string name="recommendations_tooltip">Tampilkan rekomendasi</string>
     <string name="biometric_warning">Data CloudStream Anda telah dicadangkan. Meskipun peluang terjadinya kasus ini sangat kecil dan jarang terjadi, tetapi semua perangkat berperilaku berbeda. Jika Anda ada dalam situasi terburuk, misalnya gagal untuk mengakses aplikasi, segera hapus data aplikasi sepenuhnya dan pulihkan data cadangan. Kami mohon maaf atas segala ketidaknyamanan yang mungkin ditimbulkan.</string>
     <string name="password_pin_authentication_title">Otentikasi Kata Sandi/PIN</string>
@@ -518,12 +512,7 @@
     <string name="cs3wiki">CloudStream Wiki</string>
     <string name="pref_category_security">Keamanan</string>
     <string name="pref_category_accounts">Akun</string>
-    <string name="device_pin_expired_message">Kode PIN sudah kedaluwarsa!</string>
-    <string name="qr_image">Gambar Kode QR</string>
     <string name="dismiss">Tutup</string>
-    <string name="device_pin_counter_text">Kode kedaluwarsa dalam %1$dm %2$dd</string>
-    <string name="auth_locally">Otorisasi Lokal</string>
-    <string name="device_pin_url_message">Kunjungi <b>%s</b> di ponsel pintar atau komputer Anda dan masukkan kode di atas</string>
     <string name="preview_seekbar">Pratinjau bilah pencarian</string>
     <string name="preview_seekbar_desc">Aktifkan pratinjau gambar mini di bilah pencarian</string>
     <string name="hide_player_control_names">Sembunyikan Nama Kontrol Pemain</string>
@@ -543,7 +532,6 @@
     <string name="delete_message_series_only" formatted="true">Apakah Anda yakin ingin menghapus semua episode dalam seri berikut secara permanen? \n \n%s</string>
     <string name="delete_format" formatted="true">Hapus (%1$d | %2$s)</string>
     <string name="delete_plugin">Hapus plugin</string>
-    <string name="device_pin_error_message">Tidak bisa mendapatkan kode PIN perangkat, coba autentikasi lokal</string>
     <string name="no_subtitles_loaded">Belum ada subtitel yang dimuat</string>
     <string name="subs_edge_size">Ukuran Tepi</string>
     <string name="backup_path_title">Lokasi folder cadangan</string>
@@ -567,10 +555,7 @@
     <string name="sort_episodes_date_oldest">Tanggal Tayang (Paling Lama)</string>
     <string name="sort_button_episode">Ep %s</string>
     <string name="sort_button_rating">Rating %s</string>
-    <string name="starting_plugin_update_manually">Mulai proses pembaruan plugin!</string>
-    <string name="plugins_updated_manually">Berhasil memperbarui %d plugin(s)</string>
     <string name="update_plugins_manually">Perbarui plugin secara manual</string>
-    <string name="no_plugins_updated_manually">Tidak ada plugin yang diperbarui.</string>
     <string name="player_notification_channel_description">Pemberitahuan pemutar untuk mengontrol pemutaran dari latar belakang</string>
     <string name="subtitles_from_online">Daring</string>
     <string name="begin_speaking">Mulai bicara…</string>
