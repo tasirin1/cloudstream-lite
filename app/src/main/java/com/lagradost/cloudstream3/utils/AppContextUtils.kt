@@ -832,14 +832,6 @@ object AppContextUtils {
         return currentAudioFocusChangeListener
     }
 
-    // Fork change: Google Cast was removed from this fork, so the
-    // Cast API is never available and nothing is ever connected to
-    // a Chromecast. Call sites keep their upstream shape and simply
-    // always take the local-playback path.
-    fun Context.isCastApiAvailable(): Boolean = false
-
-    fun Context.isConnectedToChromecast(): Boolean = false
-
     /**
      * Sets the focus to the negative button when in TV and Emulator layout.
      **/

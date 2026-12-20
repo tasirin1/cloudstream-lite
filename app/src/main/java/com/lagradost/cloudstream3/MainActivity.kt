@@ -515,14 +515,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private fun updateNavBar(destination: NavDestination) {
         this.hideKeyboard()
 
-        // Fucks up anime info layout since that has its own layout
-        binding?.castMiniControllerHolder?.isVisible =
-            !listOf(
-                R.id.navigation_results_phone,
-                R.id.navigation_results_tv,
-                R.id.navigation_player
-            ).contains(destination.id)
-
         val isNavVisible = listOf(
             R.id.navigation_home,
             R.id.navigation_search,

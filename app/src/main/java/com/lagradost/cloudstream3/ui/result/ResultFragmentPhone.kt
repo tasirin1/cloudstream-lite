@@ -660,8 +660,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     )
                 }
             }
-            // Fork change: Google Cast was removed, so the media route button is always hidden.
-            mediaRouteButton.isGone = true
         }
 
         playerBinding?.apply {

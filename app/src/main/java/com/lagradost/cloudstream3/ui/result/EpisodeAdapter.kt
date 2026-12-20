@@ -44,8 +44,6 @@ import java.util.Locale
  * @see VideoClickActionHolder
  */
 const val ACTION_PLAY_EPISODE_IN_PLAYER = 1
-const val ACTION_CHROME_CAST_EPISODE = 4
-const val ACTION_CHROME_CAST_MIRROR = 5
 
 const val ACTION_DOWNLOAD_EPISODE = 6
 const val ACTION_DOWNLOAD_MIRROR = 7
