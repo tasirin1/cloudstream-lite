@@ -277,6 +277,33 @@ class M3u8HelperTest {
         assertEquals("abc123", parsed.variableDefinitions["token"])
     }
 
+    // Audit-25 #40: BOM, I-frame-only, lowercase TYPE.
+    @Test
+    fun bomIFrameOnlyAndLowercaseTypeParse() {
+        val base = "https://example.com/master.m3u8"
+        val bom = HlsPlaylistParser.parse(
+            base,
+            "\uFEFF#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nv.m3u8\n"
+        )!!
+        assertEquals(1, bom.variants.size)
+
+        val iframe = HlsPlaylistParser.parse(
+            base,
+            "#EXTM3U\n" +
+                "#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=1000,URI=\"i.m3u8\"\n"
+        )!!
+        assertEquals(1, iframe.variants.size)
+        assertTrue(iframe.variants[0].isTrickPlay())
+
+        val lower = HlsPlaylistParser.parse(
+            base,
+            "#EXTM3U\n" +
+                "#EXT-X-MEDIA:TYPE=audio,GROUP-ID=\"aud\",NAME=\"a\",URI=\"a.m3u8\"\n" +
+                "#EXT-X-STREAM-INF:BANDWIDTH=1000,AUDIO=\"aud\"\nv.m3u8\n"
+        )!!
+        assertEquals(1, lower.audios.size)
+    }
+
     @Test
     fun hslLazyRejectsUnsupportedEncryptionMethod() = runBlocking {
         // Not assertFailsWith: hslLazy is suspend, and

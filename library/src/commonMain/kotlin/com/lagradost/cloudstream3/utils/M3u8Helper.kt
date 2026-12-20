@@ -332,7 +332,9 @@ object M3u8Helper2 {
         // If it is not a "Master Playlist", or if it does not contain any playable "Media Playlist" or if it should return itself
         if (parsed == null || !anyFound || returnThis) {
             // Only include it if is a "Media Playlist" (any TS files are found), or if it is a "Master Playlist" (parsing is non null)
-            if (parsed != null || response.lineSequence().any { it.trim().startsWith("#EXTINF:") }) {
+            if (parsed != null || response.lineSequence().any {
+                    it.trim().trimStart('\uFEFF').startsWith("#EXTINF:")
+                }) {
                 list += m3u8
             } else {
                 Log.i(TAG, "M3u8 Playlist is not a \"Master Playlist\" nor a \"Media Playlist\". Removing this link as it is invalid and will not open in player: ${m3u8.streamUrl}")
@@ -760,7 +762,7 @@ object M3u8Helper2 {
         var pendingKeyExtinf = false
         val keyCache = mutableMapOf<String, ByteArray>()
         for (rawLine in playlistText.lineSequence()) {
-            val line = rawLine.trim()
+            val line = rawLine.trim().trimStart('\uFEFF')
             when {
                 line.startsWith("#EXT-X-KEY:") -> {
                     val attributes = parseHlsAttributes(
@@ -888,7 +890,7 @@ object M3u8Helper2 {
         var keyTagCount = 0
         var emittedInitKey: String? = null
         for (rawLine in playlistText.lineSequence()) {
-            val line = rawLine.trim()
+            val line = rawLine.trim().trimStart('\uFEFF')
             when {
                 line.startsWith("#EXT-X-KEY:") -> keyTagCount++
 

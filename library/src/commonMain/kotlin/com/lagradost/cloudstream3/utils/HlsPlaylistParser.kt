@@ -84,6 +84,8 @@ object HlsPlaylistParser {
     private val REGEX_KEYFORMAT: Regex = Regex("KEYFORMAT=\"(.+?)\"")
     private val REGEX_KEYFORMATVERSIONS: Regex = Regex("KEYFORMATVERSIONS=\"(.+?)\"")
     private val REGEX_URI: Regex = Regex("URI=\"(.+?)\"")
+    // Audit-25 #40: sloppy servers emit TYPE=audio; the
+    // rendition was silently dropped.
     private val REGEX_TYPE: Regex = Regex(
         ("TYPE=("
                 + TYPE_AUDIO
@@ -93,13 +95,15 @@ object HlsPlaylistParser {
                 + TYPE_SUBTITLES
                 + "|"
                 + TYPE_CLOSED_CAPTIONS
-                + ")")
+                + ")"),
+        RegexOption.IGNORE_CASE
     )
     private val REGEX_LANGUAGE: Regex = Regex("LANGUAGE=\"(.+?)\"")
     private val REGEX_NAME: Regex = Regex("NAME=\"(.+?)\"")
     private val REGEX_GROUP_ID: Regex = Regex("GROUP-ID=\"(.+?)\"")
     private val REGEX_CHARACTERISTICS: Regex = Regex("CHARACTERISTICS=\"(.+?)\"")
-    private val REGEX_INSTREAM_ID: Regex = Regex("INSTREAM-ID=\"((?:CC|SERVICE)\\d+)\"")
+    private val REGEX_INSTREAM_ID: Regex =
+        Regex("INSTREAM-ID=\"((?:CC|SERVICE)\\d+)\"", RegexOption.IGNORE_CASE)
     private val REGEX_AUTOSELECT: Regex = compileBooleanAttrPattern("AUTOSELECT")
     private val REGEX_DEFAULT: Regex = compileBooleanAttrPattern("DEFAULT")
     private val REGEX_FORCED: Regex = compileBooleanAttrPattern("FORCED")
@@ -109,7 +113,10 @@ object HlsPlaylistParser {
     private val REGEX_VARIABLE_REFERENCE: Regex = Regex("\\{\\$([a-zA-Z0-9\\-_]+)\\}")
 
     private fun compileBooleanAttrPattern(attribute: String): Regex {
-        return Regex("$attribute=($BOOLEAN_FALSE|$BOOLEAN_TRUE)")
+        return Regex(
+            "$attribute=($BOOLEAN_FALSE|$BOOLEAN_TRUE)",
+            RegexOption.IGNORE_CASE
+        )
     }
 
 
@@ -1187,7 +1194,7 @@ object HlsPlaylistParser {
     ): Boolean {
         val matcher = pattern.find(line)?.groupValues?.get(1)
         return if (matcher != null) {
-            matcher == BOOLEAN_TRUE
+            matcher.equals(BOOLEAN_TRUE, ignoreCase = true)
         } else {
             defaultValue
         }
@@ -1664,8 +1671,15 @@ object HlsPlaylistParser {
         text: String,
         inheritedVariables: Map<String, String>
     ): HlsMultivariantPlaylist? {
-        val lines = text.lines()
-        if (lines.any { it.trimStart().startsWith(TAG_STREAM_INF) }) {
+        // Audit-25 #40: a UTF-8 BOM hid the first tag, and an
+        // I-frame-only playlist (no STREAM-INF) parsed as a
+        // media playlist instead of a multivariant one.
+        val lines = text.removePrefix("\uFEFF").lines()
+        if (lines.any {
+                val trimmed = it.trimStart()
+                trimmed.startsWith(TAG_STREAM_INF) ||
+                    trimmed.startsWith(TAG_I_FRAME_STREAM_INF)
+            }) {
             return parseMultivariantPlaylist(lines.iterator(), baseUri, inheritedVariables)
         }
         return null
@@ -1937,7 +1951,8 @@ object HlsPlaylistParser {
                 if (referenceUrl == null) null else UrlUtil.resolveToUrl(baseUri, referenceUrl)
             //val metadata =
             //    Metadata(HlsTrackMetadataEntry(groupId, name, emptyList<T>()))
-            when (parseOptionalStringAttr(line, REGEX_TYPE, variableDefinitions)) {
+            when (parseOptionalStringAttr(line, REGEX_TYPE, variableDefinitions)
+                ?.uppercase()) {
                 TYPE_VIDEO -> {
                     val variant: Variant? = getVariantWithVideoGroup(variants, groupId)
                     if (variant != null) {
@@ -1975,7 +1990,7 @@ object HlsPlaylistParser {
                                 ?: Format.NO_VALUE
                         formatBuilder = formatBuilder.copy(channelCount = channelCount)
                         if (MimeTypes.AUDIO_E_AC3 == sampleMimeType && channelsString.endsWith(
-                                "/JOC"
+                                "/JOC", ignoreCase = true
                             )
                         ) {
                             sampleMimeType = MimeTypes.AUDIO_E_AC3_JOC
@@ -2026,7 +2041,7 @@ object HlsPlaylistParser {
                         parseStringAttr(line, REGEX_INSTREAM_ID, variableDefinitions)
                     val accessibilityChannel: Int
                     val sampleMimeType: String
-                    if (instreamId.startsWith("CC")) {
+                    if (instreamId.startsWith("CC", ignoreCase = true)) {
                         sampleMimeType = MimeTypes.APPLICATION_CEA608
                         // Audit-16 #4: toIntOrNull — an
                         // INSTREAM-ID with 20 digits matched
