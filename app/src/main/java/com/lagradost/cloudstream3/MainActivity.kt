@@ -270,13 +270,44 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 // Invalid URIs can crash
                 fun safeURI(uri: String) = safe { URI(uri) }
 
+                // Audit-25 #42: prefix matching accepted
+                // lookalike hosts — https://example.com.evil
+                // matched a provider whose mainUrl is
+                // https://example.com, and https://cs.repo.evil
+                // was taken for the repo deep link. Compare
+                // scheme/host/port exactly and require a path
+                // boundary after the base path.
+                fun hostBoundaryMatch(candidate: String, base: String): Boolean {
+                    val c = safeURI(candidate) ?: return false
+                    val b = safeURI(base) ?: return false
+                    val candidateHost = c.host
+                    val baseHost = b.host
+                    if (candidateHost == null || baseHost == null) {
+                        val trimmedBase = base.trimEnd('/')
+                        return candidate.startsWith(trimmedBase) &&
+                            (candidate.length == trimmedBase.length ||
+                                candidate[trimmedBase.length] in "/?#")
+                    }
+                    if (!c.scheme.equals(b.scheme, ignoreCase = true)) return false
+                    if (!candidateHost.equals(baseHost, ignoreCase = true)) return false
+                    if (c.port != b.port) return false
+                    val basePath = (b.path ?: "").trimEnd('/')
+                    if (basePath.isEmpty()) return true
+                    val candidatePath = c.path ?: ""
+                    return candidatePath == basePath ||
+                        candidatePath.startsWith("$basePath/")
+                }
+
                 if (str != null && this != null) {
-                    if (str.startsWith("https://cs.repo")) {
+                    if (safeURI(str)?.scheme.equals("https", ignoreCase = true) &&
+                        safeURI(str)?.host.equals("cs.repo", ignoreCase = true) &&
+                        str.contains("?")
+                    ) {
                         val realUrl = "https://" + str.substringAfter("?")
                         println("Repository url: $realUrl")
                         loadRepository(realUrl)
                         return true
-                    } else if (str.contains(APP_STRING)) {
+                    } else if (safeURI(str)?.scheme == APP_STRING) {
                         // This specific intent is used for the gradle deployWithAdb
                         // https://github.com/recloudstream/gradle/blob/master/src/main/kotlin/com/lagradost/cloudstream3/gradle/tasks/DeployWithAdbTask.kt#L46
                         if (str == "$APP_STRING:") {
@@ -357,7 +388,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                                 START_ACTION_RESUME_LATEST
                             )
                         }
-                    } else if (str.startsWith(APP_STRING_SHARE)) {
+                    } else if (safeURI(str)?.scheme == APP_STRING_SHARE) {
                         try {
                             val data = str.substringAfter("$APP_STRING_SHARE:")
                             val parts = data.split("?", limit = 2)
@@ -372,7 +403,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             return false
                         }
                     } else if (!isWebview) {
-                        if (str.startsWith(DOWNLOAD_NAVIGATE_TO)) {
+                        if (str == DOWNLOAD_NAVIGATE_TO ||
+                            str.startsWith("$DOWNLOAD_NAVIGATE_TO/")
+                        ) {
                             this.navigate(R.id.navigation_downloads)
                             return true
                         } else {
@@ -386,7 +419,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                                 return true
                             }
 
-                            val matchedApi = apis.filter { str.startsWith(it.mainUrl) }.firstOrNull()
+                            val matchedApi = apis.filter {
+                                hostBoundaryMatch(str, it.mainUrl)
+                            }.firstOrNull()
                             if (matchedApi != null) {
                                 loadResult(str, matchedApi.name, "")
                                 return true
