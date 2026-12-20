@@ -95,6 +95,20 @@ class SettingsGeneral {
 
 
     companion object {
+        // Audit-27: a custom site URL becomes a provider
+        // clone's mainUrl. Anything but a plain http(s) URL
+        // with a host (no userinfo credentials, no other
+        // schemes) is rejected — in the add dialog and when
+        // a foreign backup tries to plant custom sites.
+        fun isValidCustomSiteUrl(url: String): Boolean {
+            val uri = runCatching { java.net.URI(url.trim()) }
+                .getOrNull() ?: return false
+            return (uri.scheme == "https" || uri.scheme == "http") &&
+                !uri.host.isNullOrBlank() &&
+                uri.userInfo == null &&
+                url.length <= 2048
+        }
+
         fun Fragment.pickDownloadPath(uri: Uri?, path: String?) {
             if (uri == null) return
 
@@ -143,9 +157,13 @@ class SettingsGeneral {
                         showToast(R.string.error_invalid_data, Toast.LENGTH_SHORT)
                         return@setOnClickListener
                     }
+                    if (!isValidCustomSiteUrl(url)) {
+                        showToast(R.string.error_invalid_url, Toast.LENGTH_SHORT)
+                        return@setOnClickListener
+                    }
 
                     val current = getCurrent()
-                    val newSite = CustomSite(simpleName, name, url, realLang)
+                    val newSite = CustomSite(simpleName, name.trim(), url.trim(), realLang)
                     current.add(newSite)
                     setKey(USER_PROVIDER_API, current.toTypedArray())
                     // reload apis

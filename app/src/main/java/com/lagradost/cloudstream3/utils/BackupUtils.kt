@@ -285,6 +285,26 @@ object BackupUtils {
         vars.string?.values?.forEach {
             require(it.length <= MAX_RESTORE_VALUE_CHARS) { "Backup value too long" }
         }
+        // Audit-27: custom sites in a foreign backup become
+        // provider clones pointed at the backup author's
+        // URLs. Validate every entry's URL (and bound the
+        // list) before anything is written.
+        vars.string?.get(USER_PROVIDER_API)?.let { raw ->
+            val sites = runCatching {
+                parseJson<Array<com.lagradost.cloudstream3.ui.settings.SettingsGeneral.CustomSite>>(raw)
+            }.getOrNull()
+            require(sites != null) { "Invalid custom sites in backup" }
+            require(sites.size <= 100) { "Too many custom sites in backup" }
+            sites.forEach { site ->
+                require(
+                    com.lagradost.cloudstream3.ui.settings.SettingsGeneral
+                        .isValidCustomSiteUrl(site.url)
+                ) { "Invalid custom site URL in backup" }
+                require(site.name.length <= 100 && site.lang.length <= 16) {
+                    "Invalid custom site in backup"
+                }
+            }
+        }
         require(seen.size <= MAX_RESTORE_KEYS) { "Too many backup keys" }
     }
 
