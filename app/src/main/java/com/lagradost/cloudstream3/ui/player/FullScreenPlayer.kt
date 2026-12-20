@@ -1027,7 +1027,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         if (isShowing) autoHide()
         activity?.hideSystemUI()
         animateLayoutChanges()
-        if (playerBinding?.playerEpisodeOverlay?.isGone == true) playerBinding?.playerPausePlay?.requestFocus()
+        // Audit-27: only claim focus when showing the UI;
+        // hiding it stole TV focus to a hidden button.
+        if (isShowing && playerBinding?.playerEpisodeOverlay?.isGone == true) {
+            playerBinding?.playerPausePlay?.requestFocus()
+        }
     }
 
     private fun toggleLock() {

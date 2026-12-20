@@ -821,7 +821,11 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                             hasLoadedEpisodesOnce = true
                             resultPlaySeries.isVisible = resultResumeSeries.isGone && !comingSoon
                             resultEpisodesShow.isVisible = true && !comingSoon
-                            resultPlaySeriesButton.requestFocus()
+                            // Audit-27: first load must not steal
+                            // focus the user already placed.
+                            if (!hasValidFocus()) {
+                                resultPlaySeriesButton.requestFocus()
+                            }
                         }
                     }
 

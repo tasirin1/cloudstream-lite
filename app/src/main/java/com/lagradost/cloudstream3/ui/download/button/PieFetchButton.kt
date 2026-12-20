@@ -194,8 +194,12 @@ open class PieFetchButton(context: Context, attributeSet: AttributeSet) :
                 )
 
                 currentMetaData.apply {
-                    // DON'T RESUME A DOWNLOADED FILE lastState != VideoDownloadManager.DownloadType.IsDone &&
-                    if (progressPercentage < 98) {
+                    // Audit-27: a 98-100% PARTIAL file got no
+                    // resume entry at all (only play/delete),
+                    // even though 98% is not complete. Gate on
+                    // the resolved Done state, not the percent;
+                    // addToQueue re-checks completion anyway.
+                    if (status != VideoDownloadManager.DownloadType.IsDone) {
                         list.add(
                             if (status == VideoDownloadManager.DownloadType.IsDownloading)
                                 Pair(DOWNLOAD_ACTION_PAUSE_DOWNLOAD, R.string.popup_pause_download)

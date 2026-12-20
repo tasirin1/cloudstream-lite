@@ -2256,9 +2256,14 @@ class GeneratorPlayer : FullScreenPlayer() {
             ).apply {
                 addListener(onEnd = {
                     if (!show) {
+                        val hadFocus =
+                            playerBinding?.skipChapterButton?.hasFocus() == true
                         playerBinding?.skipChapterButton?.isVisible = false
-                        if (!isShowing) {
-                            // Automatically return focus to play pause
+                        if (!isShowing && hadFocus) {
+                            // Audit-27: return focus only if the
+                            // skip button actually held it; the
+                            // user may have moved elsewhere (or a
+                            // dialog opened) during the animation.
                             playerBinding?.playerPausePlay?.requestFocus()
                         }
                     }
@@ -2583,7 +2588,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                 }
             }
 
-            if (turnVisible && wasGone) {
+            // Audit-27: don't steal TV focus from an open
+            // dialog when the skip-loading button appears.
+            if (turnVisible && wasGone && !isDialogOpen()) {
                 binding.overlayLoadingSkipButton.requestFocus()
             }
         }
