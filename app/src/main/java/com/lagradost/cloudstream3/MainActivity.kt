@@ -617,9 +617,17 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
+    // Audit-27: one stable observer instance, registered once
+    // in onCreate and removed in onDestroy. Re-adding a bound
+    // method reference on every onResume relied on callable-
+    // reference equality for Event's set dedup, and the
+    // registration outlived onPause with no pairing.
+    private val pluginsLoadedObserver: (Boolean) -> Unit = { success ->
+        onAllPluginsLoaded(success)
+    }
+
     override fun onResume() {
         super.onResume()
-        afterPluginsLoadedEvent += ::onAllPluginsLoaded
         setActivityInstance(this)
     }
 
@@ -714,7 +722,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         // an Activity; drop the reference on destroy so a destroyed
         // activity is not retained until the next registration.
         activityResultLauncher = null
-        afterPluginsLoadedEvent -= ::onAllPluginsLoaded
+        afterPluginsLoadedEvent -= pluginsLoadedObserver
         detachBackPressedCallback("MainActivityDefault")
         super.onDestroy()
     }
@@ -976,6 +984,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private var pendingDeepLinkIntent: Intent? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        afterPluginsLoadedEvent += pluginsLoadedObserver
         app.initClient(this, ignoreSSL = false)
         @OptIn(UnsafeSSL::class)
         insecureApp.initClient(this, ignoreSSL = true)
