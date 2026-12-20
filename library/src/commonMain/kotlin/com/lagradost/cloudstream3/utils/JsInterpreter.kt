@@ -1145,7 +1145,37 @@ private class Parser(private val lex: Lexer) {
 
     private fun parseNew(): Node {
         lex.consume() // "new"
-        val callee = parsePrimary()
+        // Audit-25 #30: the callee is a member expression —
+        // `new ns.Foo()` used to parse as `(new ns).Foo()`
+        // because only a primary was consumed before the
+        // argument list was looked for.
+        var callee: Node = if (lex.peek().type == TT.IDENT && lex.peek().raw == "new") {
+            parseNew()
+        } else {
+            parsePrimary()
+        }
+        while (true) {
+            callee = when (lex.peek().type) {
+                TT.DOT, TT.QDOT -> {
+                    lex.consume()
+                    if (lex.peek().type == TT.LBRACKET) {
+                        lex.consume()
+                        val prop = parseAssign()
+                        lex.expect(TT.RBRACKET)
+                        MemberExpr(callee, prop, true)
+                    } else {
+                        MemberExpr(callee, StrLit(lex.expect(TT.IDENT).raw), false)
+                    }
+                }
+                TT.LBRACKET -> {
+                    lex.consume()
+                    val prop = parseAssign()
+                    lex.expect(TT.RBRACKET)
+                    MemberExpr(callee, prop, true)
+                }
+                else -> break
+            }
+        }
         val args = if (lex.peek().type == TT.LPAREN) parseArgs() else emptyList()
         var expr: Node = NewExpr(callee, args)
         // Allow member access and calls on the constructed object: new Foo().bar, new Foo()[0]
@@ -1763,7 +1793,14 @@ private class JsList(val elements: MutableList<Any?> = mutableListOf()) {
     }
 }
 
-private class JsObject(val props: MutableMap<String, Any?> = mutableMapOf(), var constructor: JsFunction? = null) {
+private class JsObject(
+    val props: MutableMap<String, Any?> = mutableMapOf(),
+    var constructor: JsFunction? = null,
+    // Audit-25 #30: the prototype object captured at
+    // construction time (replacing Foo.prototype later must
+    // not retroactively change existing instances).
+    var proto: JsObject? = null
+) {
     init {
         checkJsNativeSize(props.size.toLong(), "object")
     }
@@ -1777,6 +1814,9 @@ private class JsFunction(
     val restParam: String? = null,
     val bindName: Boolean = true,
     val arrow: Boolean = false,
+    // Audit-25 #30: functions are objects — Foo.prototype and
+    // arbitrary Foo.x properties live here.
+    val props: MutableMap<String, Any?> = mutableMapOf(),
 )
 
 private class Scope(val parent: Scope? = null, val isFunctionRoot: Boolean = false) {
@@ -1864,6 +1904,14 @@ private class JsInterpreter(
     private val scope: CoroutineScope? = null,
 ) {
     private val globalScope = Scope(isFunctionRoot = true)
+
+    // Audit-25 #30: identity marker for the global eval, so
+    // evalCall can tell a DIRECT eval (runs in the caller's
+    // scope) from an indirect one through an alias (global).
+    private val evalNativeFn = NativeFn({ args ->
+        val code = args.getOrNull(0)
+        if (code is String) evalInternal(code) else code
+    }, "eval")
 
     // Execution budget, reset at the start of every top-level eval() call.
     private var instructionCount = 0L
@@ -1953,7 +2001,7 @@ private class JsInterpreter(
         globalScope.define("unescape", nativeFn("unescape") { args -> cappedUrlResult(toJsString(args.getOrNull(0)).decodeUrl()) })
         // Nested eval() reuses the current budget rather than resetting it, otherwise a
         // script could keep itself alive forever via `while(true){ eval("1") }`.
-        globalScope.define("eval", nativeFn("eval") { args -> evalInternal(toJsString(args.getOrNull(0))) })
+        globalScope.define("eval", evalNativeFn)
         globalScope.define("undefined", Unit)
         globalScope.define("NaN", Double.NaN)
         globalScope.define("Infinity", Double.POSITIVE_INFINITY)
@@ -2018,14 +2066,18 @@ private class JsInterpreter(
         return evalInternal(code)
     }
 
-    /** Runs [code] against the current budget, without resetting it. */
-    private fun evalInternal(code: String): Any? {
+    /**
+     * Runs [code] against the current budget, without resetting
+     * it. [scope] is the global scope except for a direct eval,
+     * which inherits the caller's scope (Audit-25 #30).
+     */
+    private fun evalInternal(code: String, scope: Scope = globalScope): Any? {
         return try {
             val lexer = Lexer(code)
             val parser = Parser(lexer)
             val stmts = parser.parseProgram()
             var last: Any? = Unit
-            for (stmt in stmts) last = execNode(stmt, globalScope)
+            for (stmt in stmts) last = execNode(stmt, scope)
             last
         } catch (r: ReturnSignal) {
             r.value
@@ -2461,7 +2513,12 @@ private class JsInterpreter(
             props[key] = value
         }
         when (obj) {
-            is JsObject -> putCapped(obj.props)
+            is JsObject -> {
+                if (key == "__proto__") {
+                    obj.proto = value as? JsObject
+                } else putCapped(obj.props)
+            }
+            is JsFunction -> putCapped(obj.props)
             is JsList -> {
                 val idx = key.toIntOrNull()?.takeIf { it.toString() == key }
                 if (idx != null) obj[idx] = value
@@ -2562,7 +2619,18 @@ private class JsInterpreter(
                     "Boolean" -> l is Boolean
                     else -> false
                 }
-                is JsFunction -> l is JsObject && l.constructor === r
+                is JsFunction -> {
+                    // Audit-25 #30: instanceof checks the
+                    // CURRENT Foo.prototype against the
+                    // instance's captured prototype chain.
+                    val protoObj = getMember(r, "prototype")
+                    var p = (l as? JsObject)?.proto
+                    var found = false
+                    while (p != null && !found) {
+                        if (p === protoObj) found = true else p = p.proto
+                    }
+                    found
+                }
                 else -> false
             }
             "in" -> when (r) {
@@ -2699,9 +2767,38 @@ private class JsInterpreter(
             }
             "name" -> if (obj is JsFunction) obj.name ?: "" else (obj as NativeFn).name
             "length" -> if (obj is JsFunction) obj.params.size.toDouble() else 0.0
-            else -> if (obj is NativeFn) obj.props[key] ?: Unit else Unit
+            // Audit-25 #30: Foo.prototype is a real object,
+            // created on first access with its constructor
+            // back-reference; assigning it replaces it, and
+            // assigning Foo.prototype.bar mutates it.
+            "prototype" -> {
+                val props = if (obj is JsFunction) obj.props else (obj as NativeFn).props
+                if (!props.containsKey(key)) {
+                    props[key] = JsObject(mutableMapOf("constructor" to obj))
+                }
+                props[key]
+            }
+            else -> {
+                val props = if (obj is JsFunction) obj.props else (obj as NativeFn).props
+                if (props.containsKey(key)) props[key] else Unit
+            }
         }
-        is JsObject -> obj.props[key] ?: Unit
+        is JsObject -> when {
+            obj.props.containsKey(key) -> obj.props[key]
+            key == "__proto__" -> obj.proto ?: null
+            else -> {
+                var p = obj.proto
+                var result: Any? = Unit
+                while (p != null) {
+                    if (p.props.containsKey(key)) {
+                        result = p.props[key]
+                        break
+                    }
+                    p = p.proto
+                }
+                result
+            }
+        }
         is JsList -> when (key) {
             "length" -> obj.length.toDouble()
             "join" -> nativeFn("join") { args ->
@@ -3026,6 +3123,19 @@ private class JsInterpreter(
 
     private fun evalCall(node: CallExpr, scope: Scope): Any? {
         val (callee, thisVal) = resolveCallee(node.callee, scope)
+        // Audit-25 #30: direct eval — the callee is the global
+        // eval reached through its own name, so the code runs
+        // in the caller's scope (reads/writes locals, `var`
+        // lands in the caller's function scope). An alias or
+        // member call is indirect and stays global. A
+        // non-string argument is returned as-is, per JS.
+        if (node.callee is Ident && node.callee.name == "eval" &&
+            callee === evalNativeFn
+        ) {
+            val args = evalArgs(node.args, scope)
+            val code = args.getOrNull(0)
+            return if (code is String) evalInternal(code, scope) else code
+        }
         // Audit-22 #3: optional chain short-circuits the
         // WHOLE chain — arguments must not evaluate when the
         // callee came from a nullish optional link.
@@ -3052,10 +3162,16 @@ private class JsInterpreter(
         val args = evalArgs(node.args, scope)
         // NativeFn constructors (e.g. Array) return their value directly
         if (callee is NativeFn) return callee.fn(args)
-        val thisVal = JsObject(constructor = callee as? JsFunction)
+        val proto = (callee as? JsFunction)
+            ?.let { getMember(it, "prototype") as? JsObject }
+        val thisVal = JsObject(constructor = callee as? JsFunction, proto = proto)
         val result = callAny(callee, args, thisVal)
-        // JS 'new' returns the constructed object unless the constructor explicitly returns an object
-        return if (result is JsObject) result else thisVal
+        // JS 'new' returns the constructed object unless the
+        // constructor explicitly returns an object (array and
+        // function returns count as objects too).
+        return if (result is JsObject || result is JsList ||
+            result is JsFunction || result is NativeFn
+        ) result else thisVal
     }
 
     private fun callAny(callee: Any?, args: List<Any?>, thisVal: Any?): Any? = when (callee) {

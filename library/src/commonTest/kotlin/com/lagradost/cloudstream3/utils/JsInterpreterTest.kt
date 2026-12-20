@@ -1498,6 +1498,57 @@ class JsInterpreterTest {
         assertEquals(42.0, num("var f = () => 42; f()"))
     }
 
+    // Audit-25 #30
+    @Test
+    fun newNamespacedConstructor() {
+        assertEquals(
+            7.0,
+            num("var ns = { Foo: function(x){ this.x = x } }; new ns.Foo(7).x")
+        )
+        assertEquals(
+            8.0,
+            num("var ns = { Foo: function(){ this.x = 8 } }; new ns.Foo().x")
+        )
+    }
+
+    @Test
+    fun prototypeMethodsAndAssignment() {
+        assertEquals(
+            42.0,
+            num(
+                "function Foo(x){ this.x = x } " +
+                    "Foo.prototype.double = function(){ return this.x * 2 }; " +
+                    "new Foo(21).double()"
+            )
+        )
+        assertEquals(
+            3.0,
+            num(
+                "function Foo(){} Foo.prototype = { v: 3 }; new Foo().v"
+            )
+        )
+        assertTrue(
+            bool("function Foo(){} var f = new Foo(); f instanceof Foo && f.constructor === Foo")
+        )
+    }
+
+    @Test
+    fun directEvalUsesCallerScope() {
+        assertEquals(
+            11.0,
+            num("function f(){ var x = 10; eval('x += 1'); return x } f()")
+        )
+        assertEquals(
+            5.0,
+            num("function f(){ eval('var y = 5'); return y } f()")
+        )
+        // Indirect eval is global: the local stays invisible.
+        assertTrue(
+            bool("function f(){ var x = 10; var e = eval; return e('typeof x') === 'undefined' } f()")
+        )
+        assertEquals(123.0, num("eval(123)"))
+    }
+
     @Test
     fun tryCatchThrowString() {
         assertEquals("oops", str("var r=''; try{throw 'oops'}catch(e){r=e} r"))
