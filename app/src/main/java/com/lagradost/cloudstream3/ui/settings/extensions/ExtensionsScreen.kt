@@ -373,12 +373,6 @@ object ExtensionsScreen : Screen {
                 }
             })
             DropdownMenuItem(text = {
-                Text(text = stringResource(R.string.category_provider_test))
-            }, onClick = {
-                extraDialog = false
-                activity?.navigate(R.id.navigation_test_providers)
-            })
-            DropdownMenuItem(text = {
                 Text(text = stringResource(R.string.installed_plugins))
             }, onClick = {
                 extraDialog = false

@@ -5,10 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.integerArrayResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
@@ -68,14 +65,6 @@ object SettingsUpdatesScreen : SearchableSettings {
             }
 
         val visualBackupPath by settings.backup.visualPath.collectAsState()
-        var showDialog by remember { mutableStateOf(false) }
-
-        if (showDialog) {
-            com.lagradost.cloudstream3.ui.settings.logcat.LogcatDialog {
-                showDialog = false
-            }
-        }
-
         return persistentListOf(
             // Audit-13 #29/#30: the whole "app updates" group is
             // gone — both of its preferences were dead. The APK
@@ -127,25 +116,11 @@ object SettingsUpdatesScreen : SearchableSettings {
                     // ListPreference + manual-update item used to
                     // sit here; the autoDownload preference it was
                     // bound to was dead (see DevicePreferenceStore).
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(R.string.test_extensions),
-                        subtitle = stringResource(R.string.test_extensions_summary),
-                        icon = painterResource(R.drawable.baseline_network_ping_24),
-                        onClick = {
-                            activity?.navigate(R.id.navigation_test_providers)
-                        })
                 )
             ),
             Preference.PreferenceGroup(
                 title = stringResource(R.string.pref_category_actions),
                 preferenceItems = persistentListOf(
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(R.string.show_log_cat),
-                        icon = painterResource(R.drawable.article_24px),
-                        onClick = {
-                            showDialog = true
-                        }
-                    ),
                     Preference.PreferenceItem.TextPreference(
                         title = stringResource(R.string.redo_setup_process),
                         icon = painterResource(R.drawable.construction_24px),
