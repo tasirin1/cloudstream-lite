@@ -220,17 +220,44 @@ internal fun headersForTarget(
     fun hostOf(u: String): String? {
         val afterScheme = u.substringAfter("://", "")
         if (afterScheme.isEmpty()) return null
-        return afterScheme.substringBefore('/').substringBefore('?')
-            .substringBefore('#').substringAfterLast('@')
-            .lowercase().trimEnd('.')
+        val authority = afterScheme.substringBefore('/')
+            .substringBefore('?').substringBefore('#')
+            .substringAfterLast('@').lowercase().trimEnd('.')
+        // Audit-27 (Sedang): strip the port — the same host
+        // on an explicit :443 is not a cross-host hop, and
+        // keeping the port stripped credentials from
+        // same-host redirects.
+        return if (authority.startsWith("[")) {
+            authority.substringBefore(']') + "]"
+        } else {
+            authority.substringBefore(':')
+        }
     }
     val origin = hostOf(originUrl) ?: return headers
     val target = hostOf(targetUrl) ?: return headers
     if (origin == target) return headers
+    // Audit-27 (Sedang): the sensitive list named only
+    // four headers; session/CSRF/API-token spellings rode
+    // cross-host. Match the known names plus any header
+    // whose name advertises a token/secret/password/key.
+    // Referer/User-Agent still stay (CDNs require them).
     val sensitive = setOf(
-        "authorization", "cookie", "proxy-authorization", "x-api-key"
+        "authorization", "cookie", "proxy-authorization",
+        "x-api-key", "api-key", "apikey", "x-auth-token",
+        "x-access-token", "x-session-id", "x-session-token",
+        "x-csrf-token", "x-xsrf-token", "csrf-token",
+        "x-amz-security-token", "x-goog-api-key",
+        "private-token", "x-private-token", "x-website-token",
     )
-    return headers.filterKeys { it.lowercase() !in sensitive }
+    return headers.filterKeys { key ->
+        val lower = key.lowercase()
+        lower !in sensitive &&
+            !lower.contains("token") &&
+            !lower.contains("secret") &&
+            !lower.contains("password") &&
+            !lower.contains("api-key") &&
+            !lower.contains("apikey")
+    }
 }
 
 internal suspend fun getPublic(
@@ -254,6 +281,12 @@ internal suspend fun getPublic(
         // Fragment-only Location = same resource; following
         // it would loop until the hop cap.
         if (location.startsWith("#")) return response
+        // Audit-27 (Sedang): the redirect response body was
+        // never closed before the next hop — each hop held
+        // its connection out of the pool until GC, and a
+        // chain of redirects could starve it. The caller
+        // owns (and closes) only the final response.
+        response.body.close()
         val previous = current
         // Audit-26 #85: RFC 3986 relative resolution (see
         // resolvePublicHttpUrl) — ../, ./, ?query, //host
@@ -264,6 +297,7 @@ internal suspend fun getPublic(
         } catch (e: Exception) {
             return null
         }
+        if (!isPublicHttpUrl(current)) return null
         currentHeaders = headersForTarget(currentHeaders, previous, current)
     }
     return null
