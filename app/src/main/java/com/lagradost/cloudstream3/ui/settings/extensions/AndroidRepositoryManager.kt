@@ -290,6 +290,25 @@ object AndroidRepositoryManager : RepositoryManager {
             } else {
                 PluginManager.removePluginHash(file.absolutePath)
             }
+            // Audit-25 #13: a matching digest only proves the
+            // file is current, not that it is loaded (it may
+            // have been downloaded without loading, unloaded, or
+            // failed earlier). loadPlugin is a no-op success if
+            // already loaded, so always run it here too.
+            val loaded = PluginManager.loadPlugin(
+                context = context,
+                file = file,
+                data = PluginData(
+                    internalName = source.internalName,
+                    url = source.pluginUrl,
+                    isOnline = true,
+                    filePath = file.absolutePath,
+                    version = PLUGIN_VERSION_NOT_SET
+                )
+            )
+            if (!loaded) {
+                throw ErrorLoadingException("Unable to load plugin ${source.internalName}")
+            }
             return@withContext file.absolutePath
         }
 
