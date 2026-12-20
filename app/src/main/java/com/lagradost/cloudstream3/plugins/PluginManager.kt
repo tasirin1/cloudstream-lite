@@ -371,8 +371,14 @@ object PluginManager {
 
     private val LOCAL_PLUGINS_PATH = CLOUD_STREAM_FOLDER + "plugins"
 
-    @Volatile
-    var currentlyLoading: String? = null
+    // Audit-26 #70: parallel loads overwrote/cleared one
+    // shared slot, so crash reports named the wrong (or no)
+    // plugin. Track the set; the public value joins it.
+    private val currentlyLoadingSet =
+        java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    val currentlyLoading: String?
+        get() = currentlyLoadingSet.takeIf { it.isNotEmpty() }
+            ?.joinToString(",")
 
     // Maps filepath to plugin
     // Audit-15 #15: paths with a load currently in flight.
@@ -389,6 +395,9 @@ object PluginManager {
     // Maps urls to plugin
     val urlPlugins: MutableMap<String, BasePlugin> =
         LinkedHashMap<String, BasePlugin>()
+
+    // filePath -> url key, guarded by synchronized(urlPlugins)
+    private val pluginUrls: MutableMap<String, String> = HashMap()
 
     // Fork fix (audit #6): the maps are plain LinkedHashMaps whose
     // writes are guarded by synchronized(map) blocks. Route ALL reads
@@ -1120,7 +1129,7 @@ object PluginManager {
         }
         val fileName = file.nameWithoutExtension
         val filePath = file.absolutePath
-        currentlyLoading = fileName
+        currentlyLoadingSet.add(fileName)
         Log.i(TAG, "Loading plugin: $data")
 
         // Fork fix (audit #9): refuse a file whose bytes no longer
@@ -1156,7 +1165,7 @@ object PluginManager {
                         )
                     }.isSuccess
                     if (!restored) {
-                        currentlyLoading = null
+                        currentlyLoadingSet.remove(fileName)
                         return false
                     }
                 } else {
@@ -1164,7 +1173,7 @@ object PluginManager {
                         TAG,
                         "Refusing to load plugin $fileName: file hash mismatch"
                     )
-                    currentlyLoading = null
+                    currentlyLoadingSet.remove(fileName)
                     return false
                 }
             }
@@ -1180,7 +1189,7 @@ object PluginManager {
                     TAG,
                     "Refusing to load online plugin $fileName: stored integrity anchors could not be read"
                 )
-                currentlyLoading = null
+                currentlyLoadingSet.remove(fileName)
                 return false
             }
             // Audit sesi 15 #11: verified download paths always store
@@ -1204,7 +1213,7 @@ object PluginManager {
         }
         if (!claimed) {
             Log.i(TAG, "Plugin already loaded or loading, skipping: $fileName")
-            currentlyLoading = null
+            currentlyLoadingSet.remove(fileName)
             return true
         }
 
@@ -1228,7 +1237,7 @@ object PluginManager {
                     Log.e(TAG, "Failed to load plugin  $fileName: No manifest found")
                     // Fork fix (audit #11): this early return bypassed the
                     // currentlyLoading reset, leaving a stale loading state.
-                    currentlyLoading = null
+                    currentlyLoadingSet.remove(fileName)
                     return false
                 }
                 // Audit-25 #41: bound the manifest read; a
@@ -1237,7 +1246,7 @@ object PluginManager {
                 val manifestBytes = stream.readNBytesCompat(64 * 1024 + 1)
                 if (manifestBytes.size > 64 * 1024) {
                     Log.e(TAG, "Failed to load plugin  $fileName: manifest too large")
-                    currentlyLoading = null
+                    currentlyLoadingSet.remove(fileName)
                     return false
                 }
                 manifest = parseJson<BasePlugin.Manifest>(
@@ -1261,7 +1270,7 @@ object PluginManager {
 
             if (synchronized(plugins) { plugins.containsKey(filePath) }) {
                 Log.i(TAG, "Plugin with name $name already exists")
-                currentlyLoading = null
+                currentlyLoadingSet.remove(fileName)
                 return true
             }
 
@@ -1288,7 +1297,14 @@ object PluginManager {
                 classLoaders[loader] = pluginInstance
             }
             synchronized(urlPlugins) {
-                urlPlugins[data.url ?: filePath] = pluginInstance
+                // Audit-26 #70: twin plugins (same URL, two
+                // repos) overwrote each other; keep the first
+                // and remember every plugin's URL so unload
+                // can re-point to a surviving twin.
+                pluginUrls[filePath] = data.url ?: filePath
+                if (!urlPlugins.containsKey(data.url ?: filePath)) {
+                    urlPlugins[data.url ?: filePath] = pluginInstance
+                }
             }
             if (pluginInstance is Plugin) {
                 pluginInstance.load(context)
@@ -1301,7 +1317,7 @@ object PluginManager {
             // version, so update checks considered it installed.
             setPluginData(data.copy(version = version))
             Log.i(TAG, "Loaded plugin ${data.internalName} successfully")
-            currentlyLoading = null
+            currentlyLoadingSet.remove(fileName)
             true
         } catch (e: Throwable) {
             // Audit sesi 15 #12: roll back the registration. The
@@ -1339,6 +1355,7 @@ object PluginManager {
                     classLoaders.entries.removeAll { it.value === instance }
                 }
                 synchronized(urlPlugins) {
+                    pluginUrls.remove(filePath)
                     urlPlugins.entries.removeAll { it.value === instance }
                 }
             }
@@ -1348,7 +1365,7 @@ object PluginManager {
                 context.getString(R.string.plugin_load_fail).format(fileName),
                 Toast.LENGTH_LONG
             )
-            currentlyLoading = null
+            currentlyLoadingSet.remove(fileName)
             false
         } finally {
             // Audit-15 #15: release the load claim on every
@@ -1397,7 +1414,19 @@ object PluginManager {
         }
 
         synchronized(urlPlugins) {
-            urlPlugins.values.removeIf { v -> v == plugin }
+            val url = pluginUrls.remove(absolutePath)
+            if (url != null && urlPlugins[url] == plugin) {
+                urlPlugins.remove(url)
+                // Re-point to a surviving twin with same URL.
+                val twinPath = pluginUrls.entries
+                    .firstOrNull { it.value == url }?.key
+                val twin = twinPath?.let {
+                    synchronized(plugins) { plugins[it] }
+                }
+                if (twin != null) urlPlugins[url] = twin
+            } else {
+                urlPlugins.values.removeIf { v -> v == plugin }
+            }
         }
     }
 
