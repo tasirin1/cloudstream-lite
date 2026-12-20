@@ -50,7 +50,6 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.mvvm.safe
-import com.lagradost.cloudstream3.services.SubscriptionWorkManager
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STRING_SHARE
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.WatchType
@@ -625,7 +624,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
                     val message = if (newStatus) {
                         // Kinda icky to have this here, but it works.
-                        SubscriptionWorkManager.enqueuePeriodicWork(context)
                         R.string.subscription_new
                     } else {
                         R.string.subscription_deleted
@@ -751,7 +749,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
 
         observeNullable(viewModel.subscribeStatus) { isSubscribed ->
-            binding.resultSubscribe.isVisible = isSubscribed != null
+            binding.resultSubscribe.isVisible = false // Lite #8: episode notifications dropped
             if (isSubscribed == null) return@observeNullable
 
             val drawable = if (isSubscribed) {
