@@ -12,6 +12,7 @@ import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.ui.SyncWatchType
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.*
 
 
@@ -41,7 +42,16 @@ class SyncViewModel : ViewModel() {
     val userData: LiveData<Resource<SyncAPI.AbstractSyncStatus>?> = _userDataResponse
 
     // prefix, id
+    // Audit-27: mutated from UI calls while ioSafe jobs iterate
+    // snapshots, and stale jobs posted the previous title's
+    // metadata/status after clear()/setSync() for a new title.
+    // Guard the map with its own lock and every async post
+    // with a generation that clear()/setSync() advance.
     private val syncs = mutableMapOf<String, String>()
+    private val generation = AtomicInteger(0)
+
+    private fun snapshotSyncs(): List<Pair<String, String>> =
+        synchronized(syncs) { syncs.toList() }
     //private val _syncIds: MutableLiveData<MutableMap<String, String>> =
     //    MutableLiveData(mutableMapOf())
     //val syncIds: LiveData<MutableMap<String, String>> get() = _syncIds
@@ -52,7 +62,7 @@ class SyncViewModel : ViewModel() {
         // (applyMeta), and its setMeta change-guard compares
         // against the same instance, so in-place mutations
         // were invisible to the guard. Return a snapshot copy.
-        return syncs.toMap()
+        return synchronized(syncs) { syncs.toMap() }
     }
 
     private val _currentSynced: MutableLiveData<List<CurrentSynced>> =
@@ -66,7 +76,7 @@ class SyncViewModel : ViewModel() {
             CurrentSynced(
                 it.name,
                 it.idPrefix,
-                syncs.containsKey(it.idPrefix),
+                synchronized(syncs) { syncs.containsKey(it.idPrefix) },
                 it.authUser() != null,
                 it.icon,
             )
@@ -79,10 +89,11 @@ class SyncViewModel : ViewModel() {
     }
 
     private fun addSync(idPrefix: String, id: String): Boolean {
-        if (syncs[idPrefix] == id) return false
+        synchronized(syncs) {
+            if (syncs[idPrefix] == id) return false
+            syncs[idPrefix] = id
+        }
         Log.i(TAG, "addSync $idPrefix = $id")
-
-        syncs[idPrefix] = id
         //_syncIds.postValue(syncs)
         return true
     }
@@ -161,6 +172,7 @@ class SyncViewModel : ViewModel() {
     }
 
     fun publishUserData() = ioSafe {
+        val gen = generation.get()
         Log.i(TAG, "publishUserData")
         val user = userData.value
         _userDataResponse.postValue(Resource.Loading())
@@ -170,12 +182,12 @@ class SyncViewModel : ViewModel() {
             // map here let a concurrent setSync/addSyncs throw
             // ConcurrentModificationException mid-publish,
             // silently updating only some repos.
-            val current = ArrayList(syncs.toList())
+            val current = snapshotSyncs()
             current.forEach { (prefix, id) ->
                 repos.firstOrNull { it.idPrefix == prefix }?.updateStatus(id, user.value)
             }
         }
-        updateUserData()
+        if (gen == generation.get()) updateUserData(gen)
     }
 
     fun modifyMaxEpisode(episodeNum: Int) {
@@ -194,8 +206,10 @@ class SyncViewModel : ViewModel() {
         ioSafe {
             // Audit-11 #4: snapshot first — same live-map
             // iteration hazard as publishUserData above.
-            val current = ArrayList(syncs.toList())
+            val gen = generation.get()
+            val current = snapshotSyncs()
             current.amap { (prefix, id) ->
+                if (gen != generation.get()) return@amap
                 repos.firstOrNull { it.idPrefix == prefix }?.let { repo ->
                     val result =
                         update(repo.status(id).getOrNull() ?: return@let null) ?: return@let null
@@ -205,7 +219,9 @@ class SyncViewModel : ViewModel() {
             }
         }
 
-    fun updateUserData() = ioSafe {
+    fun updateUserData() = updateUserData(generation.get())
+
+    private fun updateUserData(gen: Int) = ioSafe {
         Log.i(TAG, "updateUserData")
         _userDataResponse.postValue(Resource.Loading())
 
@@ -213,12 +229,13 @@ class SyncViewModel : ViewModel() {
         // updateMetadata below already does — reading the live
         // map inside this async job let a fast popup switch pair
         // one title's metadata with the other title's status.
-        val current = ArrayList(syncs.toList())
+        val current = snapshotSyncs()
         val status = current.firstNotNullOfOrNull { (prefix, id) ->
             repos.firstOrNull { it.idPrefix == prefix }
                 ?.status(id)?.getOrNull()
         }
 
+        if (gen != generation.get()) return@ioSafe
         if (status == null) {
             _userDataResponse.postValue(Resource.Failure(false, "No data"))
         } else {
@@ -227,20 +244,24 @@ class SyncViewModel : ViewModel() {
     }
 
     private fun updateMetadata() = ioSafe {
+        val gen = generation.get()
         Log.i(TAG, "updateMetadata")
 
         _metaResponse.postValue(Resource.Loading())
         var lastError: Resource<SyncAPI.SyncResult> = Resource.Failure(false, "No data")
-        val current = ArrayList(syncs.toList())
+        val current = snapshotSyncs()
 
         current.forEach { (prefix, id) ->
+            if (gen != generation.get()) return@ioSafe
             repos.firstOrNull { it.idPrefix == prefix }?.let { repo ->
                 Log.i(TAG, "updateMetadata loading ${repo.idPrefix}")
                 val result = repo.load(id)
                 val resultValue = result.getOrNull()
                 val resultError = result.exceptionOrNull()
                 if (resultValue != null) {
-                    _metaResponse.postValue(Resource.Success(resultValue))
+                    if (gen == generation.get()) {
+                        _metaResponse.postValue(Resource.Success(resultValue))
+                    }
                     return@ioSafe
                 } else if (resultError != null) {
 
@@ -252,6 +273,7 @@ class SyncViewModel : ViewModel() {
                 }
             }
         }
+        if (gen != generation.get()) return@ioSafe
         _metaResponse.postValue(lastError)
         setEpisodesDelta(0)
     }
@@ -269,12 +291,16 @@ class SyncViewModel : ViewModel() {
     }
 
     fun setSync(syncName: String, syncId: String) {
-        syncs.clear()
-        syncs[syncName] = syncId
+        generation.incrementAndGet()
+        synchronized(syncs) {
+            syncs.clear()
+            syncs[syncName] = syncId
+        }
     }
 
     fun clear() {
-        syncs.clear()
+        generation.incrementAndGet()
+        synchronized(syncs) { syncs.clear() }
         _metaResponse.postValue(null)
         _currentSynced.postValue(getMissing())
         _userDataResponse.postValue(null)
