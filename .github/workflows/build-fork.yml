@@ -57,8 +57,12 @@ jobs:
     # Pushes to master otherwise never executed any test suite —
     # only the PR workflow's `check` did, and this fork lands
     # directly on master.
-    - name: Run library JVM tests
-      run: ./gradlew :library:jvmTest
+    # Audit-27: master/tag also runs the app unit tests (and
+    # shared's jvmTest task, currently source-less) — only
+    # library tests ran here, so app regressions shipped in
+    # releases that PR `check` never saw.
+    - name: Run unit tests
+      run: ./gradlew :library:jvmTest :shared:jvmTest :app:testPrereleaseReleaseUnitTest
 
     - name: Build lite release
       run: ./gradlew assemblePrereleaseRelease
