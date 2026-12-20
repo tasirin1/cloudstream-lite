@@ -806,8 +806,18 @@ object M3u8Helper2 {
         if (parsed != null) {
             // find first with no audio group if audio is required, as otherwise muxing is required
             // as m3u8 files can include separate tracks for dubs/subs
+            // Audit-26 #46: isPlayableStandalone rescans
+            // audios per variant (quadratic on big masters);
+            // precompute muxed-audio groups once. Same
+            // semantics as Variant.mustContainAudio.
+            val muxedAudioGroups = parsed.audios
+                .filter { it.url == null }.mapTo(HashSet()) { it.groupId }
             val variants = (if (requireAudio) {
-                parsed.variants.filter { it.isPlayableStandalone(parsed) }
+                parsed.variants.filter {
+                    !it.isTrickPlay() &&
+                        (it.audioGroupId == null ||
+                            it.audioGroupId in muxedAudioGroups)
+                }
             } else {
                 parsed.variants.filter { !it.isTrickPlay() }
             }).filter {

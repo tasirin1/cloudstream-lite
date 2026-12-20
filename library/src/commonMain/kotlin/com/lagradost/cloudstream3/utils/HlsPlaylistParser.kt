@@ -1636,17 +1636,6 @@ object HlsPlaylistParser {
         }
     }
 
-    private fun getVariantWithVideoGroup(variants: ArrayList<Variant>, groupId: String): Variant? =
-        variants.firstOrNull { variant -> groupId == variant.videoGroupId }
-
-    private fun getVariantWithAudioGroup(variants: ArrayList<Variant>, groupId: String): Variant? =
-        variants.firstOrNull { variant -> groupId == variant.audioGroupId }
-
-    private fun getVariantWithSubtitleGroup(
-        variants: ArrayList<Variant>,
-        groupId: String
-    ): Variant? = variants.firstOrNull { variant -> groupId == variant.subtitleGroupId }
-
     private fun isDolbyVisionFormat(
         videoRange: String?,
         codecs: String?,
@@ -1729,8 +1718,10 @@ object HlsPlaylistParser {
         while (iterator.hasNext()) {
             line = iterator.next().trim()
 
-            if (line.startsWith(TAG_PREFIX)) {
+            if (line.startsWith(TAG_PREFIX) && tags.size < 8192) {
                 // We expose all tags through the playlist.
+                // Audit-26 #46: retention capped — a 10 MB
+                // playlist of tiny tags duplicated itself here.
                 tags.add(line)
             }
             val isIFrameOnlyVariant = line.startsWith(TAG_I_FRAME_STREAM_INF)
@@ -1783,7 +1774,7 @@ object HlsPlaylistParser {
             } else if (line.startsWith(TAG_MEDIA)) {
                 // Media tags are parsed at the end to include codec information from #EXT-X-STREAM-INF
                 // tags.
-                mediaTags.add(line)
+                if (mediaTags.size < 2048) mediaTags.add(line)
             } else if (line.startsWith(TAG_SESSION_KEY)) {
                 val keyFormat: String =
                     parseOptionalStringAttr(
@@ -1931,6 +1922,9 @@ object HlsPlaylistParser {
                         subtitleGroupId = subtitlesGroupId,
                         captionGroupId = closedCaptionsGroupId
                     )
+                // Audit-26 #46: cap retained variants; the
+                // URI line above is already consumed either way.
+                if (variants.size >= 2048) continue
                 variants.add(variant)
                 var variantInfosForUrl: ArrayList<VariantInfo>? = urlToVariantInfos[url]
                 if (variantInfosForUrl == null) {
@@ -1952,7 +1946,17 @@ object HlsPlaylistParser {
 
         // TODO: Don't deduplicate variants by URL.
         val deduplicatedVariants = variants.distinctBy { it.url }
-        
+        // Audit-26 #46: group lookups below were a linear
+        // scan per media tag — O(variants x mediaTags).
+        val variantByVideoGroup = HashMap<String, Variant>()
+        val variantByAudioGroup = HashMap<String, Variant>()
+        val variantBySubtitleGroup = HashMap<String, Variant>()
+        for (v in variants) {
+            v.videoGroupId?.let { variantByVideoGroup.putIfAbsent(it, v) }
+            v.audioGroupId?.let { variantByAudioGroup.putIfAbsent(it, v) }
+            v.subtitleGroupId?.let { variantBySubtitleGroup.putIfAbsent(it, v) }
+        }
+
 
         for (i in mediaTags.indices) {
             line = mediaTags[i]
@@ -1983,7 +1987,7 @@ object HlsPlaylistParser {
             when (parseOptionalStringAttr(line, REGEX_TYPE, variableDefinitions)
                 ?.uppercase()) {
                 TYPE_VIDEO -> {
-                    val variant: Variant? = getVariantWithVideoGroup(variants, groupId)
+                    val variant: Variant? = variantByVideoGroup[groupId]
                     if (variant != null) {
                         val variantFormat: Format = variant.format
                         formatBuilder = formatBuilder.copy(
@@ -2000,7 +2004,7 @@ object HlsPlaylistParser {
 
                 TYPE_AUDIO -> {
                     var sampleMimeType: String? = null
-                    val variant = getVariantWithAudioGroup(variants, groupId)
+                    val variant = variantByAudioGroup[groupId]
                     if (variant != null) {
                         val codecs: String? =
                             Util.getCodecsOfType(variant.format.codecs, C.TRACK_TYPE_AUDIO)
@@ -2041,7 +2045,7 @@ object HlsPlaylistParser {
 
                 TYPE_SUBTITLES -> {
                     var sampleMimeType: String? = null
-                    val variant = getVariantWithSubtitleGroup(variants, groupId)
+                    val variant = variantBySubtitleGroup[groupId]
                     if (variant != null) {
                         val codecs: String? =
                             Util.getCodecsOfType(variant.format.codecs, C.TRACK_TYPE_TEXT)
