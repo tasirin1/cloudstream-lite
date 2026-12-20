@@ -30,6 +30,8 @@ import coil3.util.DebugLogger
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.network.buildDefaultClient
+import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
+import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.nio.ByteBuffer
@@ -38,12 +40,16 @@ object ImageLoader {
     private const val TAG = "CoilImgLoader"
     internal fun buildImageLoader(context: PlatformContext): ImageLoader {
         val isBrokenHardware = hasPotentialBrokenHardware()
+        // Perf2 #2: resolve the layout here too, the singleton
+        // loader can be built before MainActivity.updateTv().
+        context.updateTv()
         // Perf #2: poster cache/decode budget sized for weak
         // STBs. Coil already decodes to the target view size;
         // the heavy parts were the 512 MB disk cache, 10% heap
         // memory cache and the crossfade animation per poster.
         return ImageLoader.Builder(context)
-            .crossfade(100)
+            // Perf2 #2: no per-poster crossfade on TV/STB.
+            .apply { if (animationsEnabled()) crossfade(100) }
             .allowHardware(SDK_INT >= 28 && !isBrokenHardware)
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)

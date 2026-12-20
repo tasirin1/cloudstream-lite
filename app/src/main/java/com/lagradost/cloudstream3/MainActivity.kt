@@ -105,6 +105,7 @@ import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
+import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
@@ -719,10 +720,13 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
 
         val builder = NavOptions.Builder().setLaunchSingleTop(true).setRestoreState(true)
-            .setEnterAnim(R.anim.enter_anim)
-            .setExitAnim(R.anim.exit_anim)
-            .setPopEnterAnim(R.anim.pop_enter)
-            .setPopExitAnim(R.anim.pop_exit)
+        // Perf2 #2: no full-screen scale/fade tab transition on TV/STB.
+        if (animationsEnabled()) {
+            builder.setEnterAnim(R.anim.enter_anim)
+                .setExitAnim(R.anim.exit_anim)
+                .setPopEnterAnim(R.anim.pop_enter)
+                .setPopExitAnim(R.anim.pop_exit)
+        }
         if (item.order and Menu.CATEGORY_SECONDARY == 0) {
             builder.setPopUpTo(
                 navController.graph.findStartDestination().id,
@@ -1164,7 +1168,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     showPreviewPopupDialog().apply {
                         resultviewPreviewLoading.isVisible = true
                         resultviewPreviewResult.isVisible = false
-                        resultviewPreviewLoadingShimmer.startShimmer()
+                        if (animationsEnabled()) resultviewPreviewLoadingShimmer.startShimmer() else resultviewPreviewLoadingShimmer.stopShimmer()
                     }
                 }
 

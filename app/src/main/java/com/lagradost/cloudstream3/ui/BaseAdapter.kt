@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.RecyclerView.ViewHolder
 import androidx.viewbinding.ViewBinding
 import coil3.dispose
+import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
 import java.util.WeakHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -221,6 +222,9 @@ abstract class BaseAdapter<
     }
 
     final override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        // Perf2 #2: no item add/remove/move animations on TV/STB;
+        // list updates apply instantly instead of animating frames.
+        if (!animationsEnabled()) recyclerView.itemAnimator = null
         recyclerView.addOnAttachStateChangeListener(attachListener)
         super.onAttachedToRecyclerView(recyclerView)
     }

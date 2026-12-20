@@ -6,6 +6,9 @@ import android.os.Bundle
 import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -313,7 +316,11 @@ object SettingsFragmentScreen : Screen {
     fun SettingsSearch(textFieldState: TextFieldState) {
         var hasFocus by remember { mutableStateOf(false) }
         var isWritable by remember { mutableStateOf(false) }
-        val focusProgress by animateFloatAsState(targetValue = if (hasFocus) 1.0f else 0.0f)
+        // Perf2 #2: focus padding snaps on TV/STB instead of springing.
+        val focusProgress by animateFloatAsState(
+            targetValue = if (hasFocus) 1.0f else 0.0f,
+            animationSpec = if (Globals.animationsEnabled()) spring() else snap(),
+        )
         val focusManager = LocalFocusManager.current
         val focusRequester = remember { FocusRequester() }
         val isTv = isLayout(TV)
@@ -379,6 +386,8 @@ object SettingsFragmentScreen : Screen {
                 Crossfade(
                     targetState = hasFocus,
                     label = "leftsearch",
+                    // Perf2 #2: no icon crossfade on TV/STB.
+                    animationSpec = if (Globals.animationsEnabled()) tween() else snap(),
                 ) { value ->
                     if (value) {
                         IconButton(onClick = {
@@ -406,6 +415,8 @@ object SettingsFragmentScreen : Screen {
                 Crossfade(
                     targetState = hasFocus,
                     label = "rightsearch",
+                    // Perf2 #2: no icon crossfade on TV/STB.
+                    animationSpec = if (Globals.animationsEnabled()) tween() else snap(),
                 ) { value ->
                     if (value) {
                         IconButton(onClick = {

@@ -43,6 +43,7 @@ import com.lagradost.cloudstream3.ui.search.SearchHelper
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
+import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
@@ -201,6 +202,14 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
     }
 
     private fun View.fade(turnVisible: Boolean) {
+        // Perf2 #2: instant show/hide on TV/STB, no alpha/slide frames.
+        if (!animationsEnabled()) {
+            animate().cancel()
+            alpha = if (turnVisible) 0.97f else 0.0f
+            translationX = if (turnVisible) 0f else if (isRtl()) -100.0f else 100f
+            isVisible = turnVisible
+            return
+        }
         if (turnVisible) {
             isVisible = true
         }

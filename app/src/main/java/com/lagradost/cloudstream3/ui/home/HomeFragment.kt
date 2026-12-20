@@ -59,6 +59,7 @@ import com.lagradost.cloudstream3.ui.setRecycledViewPool
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
+import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
@@ -965,7 +966,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     }
 
                     is Resource.Loading -> {
-                        homeLoadingShimmer.startShimmer()
+                        if (animationsEnabled()) homeLoadingShimmer.startShimmer() else homeLoadingShimmer.stopShimmer()
                         homeLoading.isVisible = true
                         homeLoadingError.isVisible = false
                         homeMasterRecycler.isInvisible = true

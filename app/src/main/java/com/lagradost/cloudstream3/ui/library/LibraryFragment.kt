@@ -44,6 +44,7 @@ import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_SHOW_METADATA
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
+import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadResult
@@ -341,7 +342,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 gridview.adapter =
                     context?.let { LoadingPosterAdapter(it, 6 * 3) }
                 libraryLoadingOverlay.isVisible = true
-                libraryLoadingShimmer.startShimmer()
+                if (animationsEnabled()) libraryLoadingShimmer.startShimmer() else libraryLoadingShimmer.stopShimmer()
                 emptyListTextview.isVisible = false
             }
         }

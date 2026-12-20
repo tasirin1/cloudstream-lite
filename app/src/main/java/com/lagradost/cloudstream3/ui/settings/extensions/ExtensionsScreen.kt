@@ -6,7 +6,11 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -103,6 +107,7 @@ import com.lagradost.cloudstream3.PROVIDER_STATUS_DOWN
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.plugins.PluginManager
+import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen
 import com.lagradost.cloudstream3.ui.settings.SettingsProvidersScreen.toStringRes
 import com.lagradost.cloudstream3.ui.settings.extensions.RepoAdapter.Companion.SHAREABLE_REPO_SEPARATOR
@@ -1452,7 +1457,11 @@ object ExtensionsScreen : Screen {
                             )
                         )
                     }
-                    Crossfade(dialog.loading) { loading ->
+                    // Perf2 #2: no loading crossfade on TV/STB.
+                    Crossfade(
+                        dialog.loading,
+                        animationSpec = if (animationsEnabled()) tween() else snap(),
+                    ) { loading ->
                         if (loading) {
                             Column {
                                 Spacer(modifier = Modifier.height(MaterialTheme.padding.medium))
@@ -1487,7 +1496,12 @@ object ExtensionsScreen : Screen {
                 })
         }
 
-        AnimatedVisibility(error != null, enter = fadeIn(), exit = fadeOut()) {
+        // Perf2 #2: no error fade on TV/STB.
+        AnimatedVisibility(
+            error != null,
+            enter = if (animationsEnabled()) fadeIn() else EnterTransition.None,
+            exit = if (animationsEnabled()) fadeOut() else ExitTransition.None,
+        ) {
             if (error == null) {
                 return@AnimatedVisibility
             }

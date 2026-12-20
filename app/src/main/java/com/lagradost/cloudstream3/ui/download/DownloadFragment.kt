@@ -37,6 +37,7 @@ import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.setLinearListLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
+import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
@@ -130,7 +131,7 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             val hasBytes = it > 0
             if (hasBytes) {
                 binding.downloadLoadingBytes.stopShimmer()
-            } else binding.downloadLoadingBytes.startShimmer()
+            } else if (animationsEnabled()) binding.downloadLoadingBytes.startShimmer() else binding.downloadLoadingBytes.stopShimmer()
 
             binding.downloadBytesBar.isVisible = hasBytes
             binding.downloadLoadingBytes.isGone = hasBytes

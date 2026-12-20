@@ -45,4 +45,15 @@ object Globals {
     fun isLayout(flags: Int): Boolean {
         return (layoutId and flags) != 0
     }
+
+    /**
+     * Perf2 #2: UI animations/transitions are disabled on the TV
+     * layout (weak STBs pay full-screen frames for poster
+     * crossfades, nav scale/fade, RecyclerView item animations,
+     * shimmer and Compose focus animations). Phone/emulator
+     * layouts keep the exact previous behaviour. Before
+     * [updateTv] has run the layout is unknown, so animations
+     * stay enabled (previous behaviour) in that case.
+     */
+    fun animationsEnabled(): Boolean = layoutId == INVALID || !isLayout(TV)
 }

@@ -5,6 +5,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +43,7 @@ import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.player.CustomDecoder
+import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment.Companion.applyStyle
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment.Companion.applyStyleEvent
@@ -110,7 +117,12 @@ object SubtitlesScreen : SearchableSettings {
         }
 
         // Undo, current -> initial last saved value
-        AnimatedVisibility(currentState != initialState) {
+        // Perf2 #2: no expand/fade on TV/STB (phone keeps defaults).
+        AnimatedVisibility(
+            currentState != initialState,
+            enter = if (animationsEnabled()) fadeIn() + expandVertically() else EnterTransition.None,
+            exit = if (animationsEnabled()) fadeOut() + shrinkVertically() else ExitTransition.None,
+        ) {
             IconButton(onClick = {
                 currentState = initialState
             }) {
@@ -123,7 +135,12 @@ object SubtitlesScreen : SearchableSettings {
         }
 
         // Reset, current -> default
-        AnimatedVisibility(currentState != default) {
+        // Perf2 #2: no expand/fade on TV/STB (phone keeps defaults).
+        AnimatedVisibility(
+            currentState != default,
+            enter = if (animationsEnabled()) fadeIn() + expandVertically() else EnterTransition.None,
+            exit = if (animationsEnabled()) fadeOut() + shrinkVertically() else ExitTransition.None,
+        ) {
             IconButton(onClick = {
                 dialogShown = true
             }) {

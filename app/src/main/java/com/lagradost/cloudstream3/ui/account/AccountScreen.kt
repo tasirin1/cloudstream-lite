@@ -4,7 +4,11 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -65,6 +69,7 @@ import coil3.compose.AsyncImage
 import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.Account
@@ -528,8 +533,10 @@ object AccountScreen {
 
             var hasFocus by remember { mutableStateOf(false) }
             val size = 100.dp
+            // Perf2 #2: focus padding snaps on TV/STB instead of springing.
             val innerPadding by animateDpAsState(
                 targetValue = if (hasFocus || isLayout(PHONE or EMULATOR)) 0.dp else MaterialTheme.padding.extraSmall,
+                animationSpec = if (animationsEnabled()) spring() else snap(),
             )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -772,8 +779,10 @@ object AccountScreen {
         val interactionSource = remember { MutableInteractionSource() }
         var hasFocus by remember { mutableStateOf(false) }
         val size = 100.dp
+        // Perf2 #2: focus padding snaps on TV/STB instead of springing.
         val innerPadding by animateDpAsState(
             targetValue = if (hasFocus || isLayout(PHONE or EMULATOR)) 0.dp else MaterialTheme.padding.extraSmall,
+            animationSpec = if (animationsEnabled()) spring() else snap(),
         )
         val focusRequester = remember { FocusRequester() }
         LaunchedEffect(Unit) {
@@ -842,8 +851,9 @@ object AccountScreen {
 
                 this@Column.AnimatedVisibility(
                     visible = edit,
-                    enter = fadeIn(),
-                    exit = fadeOut()
+                    // Perf2 #2: no fade on TV/STB.
+                    enter = if (animationsEnabled()) fadeIn() else EnterTransition.None,
+                    exit = if (animationsEnabled()) fadeOut() else ExitTransition.None
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.edit_24px),

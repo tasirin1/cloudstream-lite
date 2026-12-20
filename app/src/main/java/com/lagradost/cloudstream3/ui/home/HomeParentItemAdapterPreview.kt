@@ -46,6 +46,7 @@ import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_SHOW_METADATA
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
+import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
@@ -554,7 +555,7 @@ class HomeParentItemAdapterPreview(
 
                 homePreviewHiddenNextFocus.setOnFocusChangeListener { _, hasFocus ->
                     if (!hasFocus) return@setOnFocusChangeListener
-                    previewViewpager.setCurrentItem(previewViewpager.currentItem + 1, true)
+                    previewViewpager.setCurrentItem(previewViewpager.currentItem + 1, animationsEnabled())
                     homePreviewInfoBtt.requestFocus()
                 }
 
@@ -566,7 +567,7 @@ class HomeParentItemAdapterPreview(
                             R.id.navigation_home
                         )?.requestFocus()
                     } else {
-                        previewViewpager.setCurrentItem(previewViewpager.currentItem - 1, true)
+                        previewViewpager.setCurrentItem(previewViewpager.currentItem - 1, animationsEnabled())
                         binding.homePreviewInfoBtt.requestFocus()
                         //binding.homePreviewPlayBtt.requestFocus()
                     }
@@ -623,7 +624,7 @@ class HomeParentItemAdapterPreview(
                     previewViewpager.isGone = true
                     previewViewpagerText.isGone = true
                     homePreviewShimmer?.isVisible = true
-                    homePreviewShimmer?.startShimmer()
+                    if (animationsEnabled()) homePreviewShimmer?.startShimmer() else homePreviewShimmer?.stopShimmer()
                 }
 
                 else -> {
