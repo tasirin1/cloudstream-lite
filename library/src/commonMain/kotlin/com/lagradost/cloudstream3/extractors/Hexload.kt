@@ -1,7 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
 import com.fasterxml.jackson.annotation.JsonProperty
-import com.lagradost.api.Log
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.utils.ExtractorApi
@@ -32,7 +31,8 @@ class Hexload: ExtractorApi() {
         val requestArgs = jsDictEntryRegex.findAll(respData).associate {
             it.groupValues[1] to it.groupValues[2]
         }
-        Log.d("requestArgs", requestArgs.toString())
+        // Audit-28 (Rendah): requestArgs carries the
+        // download token/hash — never log it.
         val streamResponse = app.post("$mainUrl/download", data = requestArgs)
             .parsedSafe<StreamResponse>() ?: return // Audit-7 #44
 

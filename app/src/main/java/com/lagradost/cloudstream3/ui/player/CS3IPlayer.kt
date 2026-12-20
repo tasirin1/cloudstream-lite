@@ -2513,6 +2513,26 @@ class CS3IPlayer : IPlayer {
             // fails the load with a clear error instead
             // of a mid-playback DRM failure.
             val originPublic = linkOriginIsPublic(link)
+            // Audit-28 (Rendah): cap DRM signature/metadata
+            // fields — kid/key/kty are short base64url
+            // values and a license URL is a URL; megabyte
+            // fields only bloat the ClearKey JSON / license
+            // request built from them.
+            if (link is DrmExtractorLink &&
+                ((link.kid?.length ?: 0) > 4096 ||
+                    (link.key?.length ?: 0) > 4096 ||
+                    (link.kty?.length ?: 0) > 256 ||
+                    (link.licenseUrl?.length ?: 0) > 16_384)
+            ) {
+                event(
+                    ErrorEvent(
+                        ErrorLoadingException(
+                            "DRM metadata fields too large"
+                        )
+                    )
+                )
+                return
+            }
             if (link is DrmExtractorLink && originPublic &&
                 !link.licenseUrl.isNullOrBlank() &&
                 !isPublicHttpUrlInternal(link.licenseUrl)

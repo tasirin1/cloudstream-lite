@@ -137,7 +137,7 @@ open class GDMirrorbot : ExtractorApi() {
             } catch (e: Exception) {
                 // Audit-27 (Rendah): mirror URL may carry
                 // tokens; log the name only.
-                Log.e("GDMirrorbot", "Failed to extract from $friendlyName: $e")
+                Log.e("GDMirrorbot", "Failed to extract from $friendlyName: ${e::class.simpleName}")
             }
         }
     }

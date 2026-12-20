@@ -22,7 +22,6 @@ open class CloudMailRu : ExtractorApi() {
     override val requiresReferer = false
 
     override suspend fun getUrl(url: String, referer: String?, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit) {
-//        Log.d("kraptor_${this.name}","url = $url")
         val headers = mapOf(
             "Accept" to "*/*",
             "Connection" to "keep-alive",
@@ -40,7 +39,6 @@ open class CloudMailRu : ExtractorApi() {
         // string "null" as the video host.
         val videoMatch = regex.find(videoReq)?.groupValues?.getOrNull(1) ?: return
         val videoUrl   = "$videoMatch/0p/$vidIdEnc.m3u8?double_encode=1"
-//        Log.d("kraptor_${this.name}","videoMatch = $videoMatch hani base64 = $vidIdEnc vidurl = $videoUrl")
 
 
         callback.invoke(

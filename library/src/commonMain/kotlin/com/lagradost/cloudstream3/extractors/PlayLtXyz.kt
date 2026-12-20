@@ -55,7 +55,8 @@ open class PlayLtXyz : ExtractorApi() {
             val data = app.post(postUrl, headers = ajaxHead, data = ajaxData)
             if (data.isSuccessful) {
                 val itemStr = data.text
-                Log.i(this.name, "Result => (data) $itemStr")
+                // Audit-28 (Rendah): the response body
+                // carries the signed stream URL — no log.
                 tryParseJson<ResponseData>(itemStr)?.let { item ->
                     val linkUrl = item.data ?: ""
                     if (linkUrl.isNotBlank()) {

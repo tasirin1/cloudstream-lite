@@ -1004,6 +1004,12 @@ suspend fun loadExtractor(
     // Ensure this coroutine has not timed out
     coroutineScope { ensureActive() }
 
+    // Audit-28 (Rendah): cap the match input — a
+    // multi-megabyte "URL" from a hostile page made every
+    // extractor comparison (normalize, site label,
+    // Levenshtein) walk it. Real embed URLs, signed
+    // tokens included, fit far below this.
+    if (url.length > 16_384) return false
     val currentUrl = unshortenLinkSafe(url)
     // Audit-25 #42: subtitle URLs are second-order remote
     // content in every extractor; guard them centrally
@@ -1122,6 +1128,7 @@ suspend fun loadExtractor(
         callback(link)
     }
     val compareUrl = normalizeExtractorMatchUrl(currentUrl)
+        .take(4096)
 
     // Snapshot under the lock (audit sesi 15 #7): iterating the live
     // list by index races plugin unload, which shrinks the list
@@ -1191,7 +1198,7 @@ suspend fun loadExtractor(
         }
     }
 
-    val currentSite = siteNameLabel(currentUrl)
+    val currentSite = siteNameLabel(currentUrl.take(4096))
     for (index in apisSnapshot.lastIndex downTo 0) {
         val extractor = apisSnapshot[index]
         if (siteNameLabel(extractor.mainUrl) == currentSite &&

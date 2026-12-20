@@ -44,7 +44,10 @@ open class Dailymotion : ExtractorApi() {
 
         val response = app.get(metadataUrl, referer = embedUrl).text
         val meta = tryParseJson<Metadata>(response) ?: return // Audit-7 #44
-        meta.qualities?.get("auto")?.forEach { quality ->
+        // Audit-28 (Rendah): cap the signed-metadata
+        // lists — a hostile/compromised metadata response
+        // could name unbounded qualities/subtitles.
+        meta.qualities?.get("auto")?.take(64)?.forEach { quality ->
             val videoUrl = quality.url
             if (!videoUrl.isNullOrEmpty() && videoUrl.contains(".m3u8")) {
                 callback.invoke(
@@ -58,8 +61,8 @@ open class Dailymotion : ExtractorApi() {
             }
         }
 
-        meta.subtitles?.data?.forEach { (_, subData) ->
-            subData.urls.forEach { subUrl ->
+        meta.subtitles?.data?.entries?.take(64)?.forEach { (_, subData) ->
+            subData.urls.take(16).forEach { subUrl ->
                 subtitleCallback(
                     newSubtitleFile(
                         subData.label,
