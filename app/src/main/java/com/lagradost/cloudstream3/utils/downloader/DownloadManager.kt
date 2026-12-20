@@ -48,6 +48,7 @@ import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DOWNLOAD_EPISODE_CACHE
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
 import com.lagradost.cloudstream3.utils.DataStore.getFolderName
+import com.lagradost.cloudstream3.utils.DataStore.getKeys
 import com.lagradost.cloudstream3.utils.DataStore.getKey
 import com.lagradost.cloudstream3.utils.DataStore.removeKey
 import com.lagradost.cloudstream3.utils.Event
@@ -669,6 +670,12 @@ object VideoDownloadManager {
 
         private fun updateFileInfo() {
             if (id == null) return
+            // Audit-25 #16: a stopped download's file is deleted
+            // by the download loop, so persisting its info here
+            // only resurrects the KEY_DOWNLOAD_INFO entry that
+            // deleteFile just removed (close() runs after the
+            // delete). Pause/failure still persist for resume.
+            if (internalType == DownloadType.IsStopped) return
             downloadFileInfoTemplate?.let { template ->
                 /** This looks strange, but fixes an issue where we do an instant retry, and it fails immediately,
                  * eg. by turning off wifi */
@@ -2225,6 +2232,37 @@ object VideoDownloadManager {
                 }
             }
             val results = deleteJobs.awaitAll()
+            // Audit-25 #16: clean the visual cache keys after
+            // ALL parallel deletes finished — per-file cleanup
+            // raced itself (each delete still saw its siblings)
+            // and the header of a fully deleted series, or of a
+            // download deleted while active (pruning is skipped
+            // while anything is downloading), stayed orphaned.
+            val deletedIds = results.filter { it.second }.map { it.first }.toSet()
+            if (deletedIds.isNotEmpty()) {
+                val children = context.getKeys(DOWNLOAD_EPISODE_CACHE)
+                    .mapNotNull { key ->
+                        context.getKey<DownloadObjects.DownloadEpisodeCached>(key)
+                    }
+                val affectedParents = children
+                    .filter { it.id in deletedIds }
+                    .map { it.parentId }.toSet()
+                children.filter { it.id in deletedIds }.forEach { child ->
+                    context.removeKey(
+                        getFolderName(DOWNLOAD_EPISODE_CACHE, child.parentId.toString()),
+                        child.id.toString()
+                    )
+                }
+                // Movie headers are keyed by the episode id itself.
+                (affectedParents + deletedIds).forEach { parentId ->
+                    val hasRemainingChild = children.any {
+                        it.parentId == parentId && it.id !in deletedIds
+                    }
+                    if (!hasRemainingChild) {
+                        context.removeKey(DOWNLOAD_HEADER_CACHE, parentId.toString())
+                    }
+                }
+            }
 
             val (successfulResults, failedResults) = results.partition { it.second }
             val successfulIds = successfulResults.map { it.first }.toSet()
@@ -2247,6 +2285,15 @@ object VideoDownloadManager {
         // download for this episode first, so it cannot write
         // its file back after the delete below removes it.
         DownloadUtils.cancelSingleSubtitleDownload(id)
+        // Audit-25 #16: cancel the active instance / queued
+        // entry and drop its resume registration BEFORE
+        // deleting. The Stop event in deleteFile only reaches
+        // a live metadata and the queue service; a queued or
+        // paused download whose file does not exist yet
+        // survived the delete and downloaded later anyway.
+        DownloadQueueManager.cancelDownload(id)
+        context.removeKey(KEY_RESUME_PACKAGES, id.toString())
+        context.removeKey(KEY_RESUME_IN_QUEUE, id.toString())
         val success = deleteFile(context, id)
         if (success) context.removeKey(KEY_DOWNLOAD_INFO, id.toString())
         // Audit-4 #39: never serve a deleted file from the cache.
@@ -2256,7 +2303,12 @@ object VideoDownloadManager {
 
     private fun deleteFile(context: Context, id: Int): Boolean {
         val info =
-            context.getKey<DownloadedFileInfo>(KEY_DOWNLOAD_INFO, id.toString()) ?: return false
+            context.getKey<DownloadedFileInfo>(KEY_DOWNLOAD_INFO, id.toString())
+                // Audit-25 #16: no info key means no file was
+                // ever created (queued/paused before start);
+                // the delete still has to succeed so the
+                // caller cleans the cache keys.
+                ?: return true
         val file = info.toFile(context)
 
         // Audit-6 #24: a null handle (the series folder was
@@ -2645,6 +2697,10 @@ object VideoDownloadManager {
             subs: List<SubtitleData>?
         ) {
             val downloadItem = downloadQueueWrapper.downloadItem ?: return
+            // Audit-25 #16: a delete/stop landing before this
+            // entry must not write the header/episode cache
+            // keys back after the delete cleaned them.
+            if (isCancelled) return
             try {
                 // Prepare visual keys
                 setKey(
