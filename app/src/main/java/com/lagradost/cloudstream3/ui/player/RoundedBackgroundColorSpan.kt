@@ -39,6 +39,15 @@ class RoundedBackgroundColorSpan(
         isAntiAlias = true
     }
 
+    // Audit-26 #39: drawBackground runs per frame per line; the
+    // StaticLayout + TextPaint used to be rebuilt every call.
+    // Cache the last layout keyed by everything it depends on.
+    private var cachedLayout: StaticLayout? = null
+    private var cachedText: String? = null
+    private var cachedWidth: Int = -1
+    private var cachedTextSize: Float = -1f
+    private var cachedTypeface: android.graphics.Typeface? = null
+
     override fun drawBackground(
         c: Canvas,
         p: Paint,
@@ -59,12 +68,25 @@ class RoundedBackgroundColorSpan(
         }
 
         val width = p.measureText(text, start, end)
-        val textLayout: StaticLayout = StaticLayout.Builder
-                .obtain(text, 0, text.length, TextPaint(p), width.toInt())
+        val widthPx = width.toInt().coerceAtLeast(1)
+        val textString = text.toString()
+        val textLayout: StaticLayout =
+            cachedLayout?.takeIf {
+                cachedText == textString && cachedWidth == widthPx &&
+                    cachedTextSize == p.textSize && cachedTypeface == p.typeface
+            } ?: StaticLayout.Builder
+                .obtain(text, 0, text.length, TextPaint(p), widthPx)
                 .setAlignment(alignment)
                 .setLineSpacing(0.0f, 1.0f)
                 .setIncludePad(true)
                 .build()
+                .also {
+                    cachedLayout = it
+                    cachedText = textString
+                    cachedWidth = widthPx
+                    cachedTextSize = p.textSize
+                    cachedTypeface = p.typeface
+                }
 
         val center = (left + right).toFloat() * 0.5f
 
