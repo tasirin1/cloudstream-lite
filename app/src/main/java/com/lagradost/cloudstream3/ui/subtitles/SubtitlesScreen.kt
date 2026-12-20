@@ -252,7 +252,7 @@ object SubtitlesScreen : SearchableSettings {
                         preference = store.field(SaveCaptionStyle::font) { newValue -> copy(font = newValue, typefaceFilePath = null) },
                         icon = painterResource(R.drawable.font_download_24px),
                         title = stringResource(R.string.subs_font),
-                        entries = mapOf(null to stringResource(R.string.normal)) + SubtitleFont.entries.associateWith { it.label },
+                        entries = mapOf(null to stringResource(R.string.normal)) + SubtitleFont.selectable.associateWith { it.label },
                         onValueChanged = { value ->
                             if (value?.resource == 0) {
                                 subtitleFileSelector.launchSafe(

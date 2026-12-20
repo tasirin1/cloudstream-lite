@@ -70,6 +70,12 @@ enum class SubtitleFont(
     @FontRes val resource: Int,
     val label: String
 ) {
+    // Audit-25 #7: Open/Futura/Consola/Lucida/STIX/TimesNewRoman/
+    // Verdana/Ubuntu/Comic/Poppins all pointed at R.font.gotham
+    // after their duplicate font files were deleted, so their
+    // labels lied. They stay in the enum only so old saved
+    // styles still deserialize; pickers offer `selectable` and
+    // loaded styles are normalized to Gotham.
     @JsonProperty("Trebuchet")
     @SerialName("Trebuchet")
     Trebuchet(R.font.trebuchet_ms, "Trebuchet MS"),
@@ -115,6 +121,14 @@ enum class SubtitleFont(
     @JsonProperty("Custom")
     @SerialName("Custom")
     Custom(0, "Custom"),
+    ;
+
+    val normalized: SubtitleFont
+        get() = if (resource == R.font.gotham) Gotham else this
+
+    companion object {
+        val selectable = listOf(Trebuchet, Netflix, Google, Gotham, Custom)
+    }
 }
 
 @Serializable
@@ -322,7 +336,10 @@ class SubtitlesFragment : BaseDialogFragment<SubtitleSettingsBinding>(
             fixedTextSize = null,
         )
         val subtitleStyleState =
-            mutableStateOf((getKey<SaveCaptionStyle>(SUBTITLE_KEY) ?: defaultSubtitleStyle))
+            mutableStateOf(
+                (getKey<SaveCaptionStyle>(SUBTITLE_KEY) ?: defaultSubtitleStyle)
+                    .let { it.copy(font = it.font?.normalized) }
+            )
 
         fun getCurrentSavedStyle(): SaveCaptionStyle {
             return subtitleStyleState.value
@@ -712,17 +729,7 @@ class SubtitlesFragment : BaseDialogFragment<SubtitleSettingsBinding>(
                     R.font.trebuchet_ms to "Trebuchet MS",
                     R.font.netflix_sans to "Netflix Sans",
                     R.font.google_sans to "Google Sans",
-                    R.font.gotham to "Open Sans",
-                    R.font.gotham to "Futura",
-                    R.font.gotham to "Consola",
                     R.font.gotham to "Gotham",
-                    R.font.gotham to "Lucida Grande",
-                    R.font.gotham to "STIX General",
-                    R.font.gotham to "Times New Roman",
-                    R.font.gotham to "Verdana",
-                    R.font.gotham to "Ubuntu",
-                    R.font.gotham to "Comic Sans",
-                    R.font.gotham to "Poppins",
                 )
                 val savedFontTypes = textView.context.getSavedFonts()
 
