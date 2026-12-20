@@ -567,7 +567,7 @@ class CS3IPlayer : IPlayer {
      * @return True if the player should be reloaded
      * */
     override fun setPreferredSubtitles(subtitle: SubtitleData?): Boolean {
-        Log.i(TAG, "setPreferredSubtitles init $subtitle")
+        Log.i(TAG, "setPreferredSubtitles init ${subtitle?.name}")
         currentSubtitles = subtitle
         val trackSelector = exoPlayer?.trackSelector as? DefaultTrackSelector ?: return false
         // Disable subtitles if null
@@ -1042,10 +1042,10 @@ class CS3IPlayer : IPlayer {
 
             val source = if (interceptor == null) {
                 if (engine == null) {
-                    Log.d(TAG, "Using DefaultHttpDataSource for $link")
+                    Log.d(TAG, "Using DefaultHttpDataSource for ${link.name} (${link.type})")
                     OkHttpDataSource.Factory(app.baseClient).setUserAgent(userAgent)
                 } else {
-                    Log.d(TAG, "Using CronetDataSource for $link")
+                    Log.d(TAG, "Using CronetDataSource for ${link.name} (${link.type})")
                     CronetDataSource.Factory(
                         engine,
                         // Audit-4 #50: was an unlocked
@@ -1059,7 +1059,7 @@ class CS3IPlayer : IPlayer {
                         .setHandleSetCookieRequests(true)
                 }
             } else {
-                Log.d(TAG, "Using OkHttpDataSource for $link")
+                Log.d(TAG, "Using OkHttpDataSource for ${link.name} (${link.type})")
                 val client = app.baseClient.newBuilder()
                     .addInterceptor(interceptor)
                     .build()
@@ -2252,7 +2252,7 @@ class CS3IPlayer : IPlayer {
                 val dataSourceFactory = createOnlineSource(audio.headers, interceptor)
                 DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(mediaItem)
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to create audio source for ${audio.url}: ${e.message}")
+                Log.e(TAG, "Failed to create audio source: ${e.message}")
                 null
             }
         }
@@ -2267,7 +2267,7 @@ class CS3IPlayer : IPlayer {
     // Audit-14 #64: the retry parameter was never read by
     // the body and never passed by either caller — removed.
     private fun loadOnlinePlayer(context: Context, link: ExtractorLink) {
-        Log.i(TAG, "loadOnlinePlayer $link")
+        Log.i(TAG, "loadOnlinePlayer ${link.name} (${link.type})")
         try {
             val mime = when (link.type) {
                 ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8

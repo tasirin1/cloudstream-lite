@@ -139,7 +139,7 @@ class RepoLinkGenerator(
                 }
             },
             callback = { link ->
-                Log.d(TAG, "Loaded ExtractorLink: $link")
+                Log.d(TAG, "Loaded ExtractorLink: ${link.name} (${link.type})")
                 if (link.url.isBlank() || !currentLinksUrls.add(link.url)) {
                     return@loadLinks
                 }

@@ -190,7 +190,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             index: Int,
             syncData: HashMap<String, String>? = null
         ): Bundle {
-            Log.i(TAG, "newInstance = $syncData")
+            Log.i(TAG, "newInstance syncKeys=${syncData?.size ?: 0}")
             val uuid = UUID.randomUUID().toString()
             generators[uuid] = generator
             synchronized(generatorOrder) {
@@ -995,7 +995,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
                 val file = SafeFile.fromUri(ctx, uri)
                 val fileName = file?.name()
-                println("Loaded subtitle file. Selected URI path: $uri - Name: $fileName")
+                Log.i(TAG, "Loaded subtitle file: $fileName")
                 // DO NOT REMOVE THE FILE EXTENSION FROM NAME, IT'S NEEDED FOR MIME TYPES
                 val name = fileName ?: uri.toString()
 
@@ -2198,7 +2198,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     private fun unwrapBundle(savedInstanceState: Bundle?) {
-        Log.i(TAG, "unwrapBundle = $savedInstanceState")
+        Log.i(TAG, "unwrapBundle present=${savedInstanceState != null}")
         savedInstanceState?.let { bundle ->
             sync.addSyncs(bundle.getSafeSerializable<HashMap<String, String>>("syncData"))
         }
