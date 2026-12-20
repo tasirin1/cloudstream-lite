@@ -630,15 +630,25 @@ class HomeViewModel : ViewModel() {
                 if (fromUI) DataStoreHelper.currentHomePage = noneApi.name
                 loadAndCancel(noneApi)
             } else if (preferredApiName == randomApi.name) {
-                // randomize the api, if none exist like if not loaded or not installed
-                // then use nothing
-                val validAPIs = context?.filterProviderByPreferredMedia()
-                if (validAPIs.isNullOrEmpty()) {
-                    loadAndCancel(noneApi)
+                if (!PluginManager.loadedOnlinePlugins && !PluginManager.isSafeMode()) {
+                    // Perf2 #1: random needs every provider, not
+                    // just the startup-loaded home one. Load the
+                    // deferred plugins; afterPluginsLoaded then
+                    // re-runs this with the full provider set.
+                    PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded()
+                    _page.postValue(Resource.Loading())
+                    _apiName.postValue(randomApi.name)
                 } else {
-                    val apiRandom = validAPIs.random()
-                    loadAndCancel(apiRandom)
-                    if (fromUI) DataStoreHelper.currentHomePage = apiRandom.name
+                    // randomize the api, if none exist like if not loaded or not installed
+                    // then use nothing
+                    val validAPIs = context?.filterProviderByPreferredMedia()
+                    if (validAPIs.isNullOrEmpty()) {
+                        loadAndCancel(noneApi)
+                    } else {
+                        val apiRandom = validAPIs.random()
+                        loadAndCancel(apiRandom)
+                        if (fromUI) DataStoreHelper.currentHomePage = apiRandom.name
+                    }
                 }
             } else if (api == null) {
                 // API is not found aka not loaded or removed, post the loading
@@ -646,6 +656,9 @@ class HomeViewModel : ViewModel() {
                 if (PluginManager.loadedOnlinePlugins || PluginManager.isSafeMode()) {
                     loadAndCancel(noneApi)
                 } else {
+                    // Perf2 #1: home provider is not loaded yet
+                    // (clone, local, or removed) — first use.
+                    PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded()
                     _page.postValue(Resource.Loading())
                     if (preferredApiName != null)
                         _apiName.postValue(preferredApiName)

@@ -50,6 +50,7 @@ import com.lagradost.cloudstream3.ui.settings.extensions.REPOSITORIES_KEY
 import com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettings
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UiText
@@ -57,11 +58,14 @@ import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.saniti
 import com.lagradost.cloudstream3.utils.extractorApis
 import com.lagradost.cloudstream3.utils.txt
 import dalvik.system.PathClassLoader
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.lang.ref.WeakReference
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -397,6 +401,108 @@ object PluginManager {
     var loadedOnlinePlugins = false
         private set
 
+    // Perf2 #1: bulk plugin load is deferred until first use
+    // (search/provider picker/any screen beyond home, queued
+    // downloads, or a home provider that is not the single
+    // startup-loaded one). Startup only loads the home plugin
+    // and runs the update check. The activity is held weakly
+    // and re-registered on every MainActivity create, so a
+    // destroyed activity is never retained or used.
+    @Volatile
+    private var deferredActivityRef: WeakReference<Activity>? = null
+
+    @Volatile
+    var deferredPluginsLoaded = false
+        private set
+
+    // Serializes the deferred bulk load against the download
+    // phase of the startup update check, so a plugin file is
+    // never swapped (.bak/.new) while the bulk load reads it.
+    // The update metadata fetch stays outside the lock.
+    private val bulkPluginLoadMutex = Mutex()
+
+    // Perf2 #1: plugins the update check found disabled. The
+    // bulk load may run after that check, so it must skip them
+    // instead of resurrecting a provider marked down.
+    @Volatile
+    private var disabledOnlinePluginPaths: Set<String> = emptySet()
+
+    @Suppress("FunctionName")
+    @InternalAPI
+    fun ___DO_NOT_CALL_FROM_A_PLUGIN_registerDeferredPluginLoad(activity: Activity) {
+        if (!deferredPluginsLoaded) {
+            deferredActivityRef = WeakReference(activity)
+        }
+    }
+
+    /** Fire-and-forget first-use trigger; idempotent. */
+    @Suppress("FunctionName")
+    @InternalAPI
+    fun ___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded() {
+        if (!deferredPluginsLoaded) {
+            ioSafe { ___DO_NOT_CALL_FROM_A_PLUGIN_ensureDeferredPluginsLoaded() }
+        }
+    }
+
+    /**
+     * Loads every online + local plugin exactly once, however
+     * many first-use triggers race. Returns false when there is
+     * nothing to load with yet (safe mode, or no activity has
+     * registered, e.g. a sticky download-service restart), so a
+     * later trigger can retry.
+     */
+    @Suppress("FunctionName")
+    @InternalAPI
+    @Throws
+    suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_ensureDeferredPluginsLoaded(): Boolean {
+        if (deferredPluginsLoaded) return true
+        assertNonRecursiveCallstack()
+        if (isSafeMode()) return false
+        return bulkPluginLoadMutex.withLock {
+            if (deferredPluginsLoaded) return@withLock true
+            val activity = deferredActivityRef?.get() ?: return@withLock false
+            Log.i(TAG, "Loading deferred plugins on first use")
+            coroutineScope {
+                val online = async {
+                    try {
+                        ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(activity)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logError(e)
+                    }
+                    loadedOnlinePlugins = true
+                    afterPluginsLoadedEvent.invoke(false)
+                }
+                val local = async {
+                    // The local opt-in toggle may have loaded them
+                    // already; loading again would wipe
+                    // PLUGINS_KEY_LOCAL and then duplicate-skip
+                    // every file, losing the local plugin list.
+                    if (!loadedLocalPlugins) {
+                        try {
+                            ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(
+                                activity,
+                                false
+                            )
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            logError(e)
+                            loadedLocalPlugins = true
+                        }
+                    }
+                }
+                online.await()
+                local.await()
+            }
+            deferredPluginsLoaded = true
+            deferredActivityRef = null
+            afterPluginsLoadedEvent.invoke(false)
+            true
+        }
+    }
+
     private suspend fun maybeLoadPlugin(context: Context, file: File) {
         val name = file.name
         // Audit-25 #41: .CS3/.ZIP from a file manager were
@@ -465,7 +571,10 @@ object PluginManager {
     @Suppress("FunctionName")
     @InternalAPI
     @Throws
-    suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_updateAllOnlinePluginsAndLoadThem(activity: Activity) {
+    suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_updateAllOnlinePluginsAndLoadThem(
+        activity: Activity,
+        loadAllFirst: Boolean = true
+    ) {
         assertNonRecursiveCallstack()
         // Audit-24 #30: safe mode gated only local plugins;
         // online plugins (the usual crash-loop culprit) still
@@ -477,9 +586,14 @@ object PluginManager {
         }
 
 
-        // Load all plugins as fast as possible!
-        ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(activity)
-        afterPluginsLoadedEvent.invoke(false)
+        // Perf2 #1: at startup (loadAllFirst = false) only the
+        // update check runs; outdated plugins are downloaded
+        // and loaded below, the rest stay deferred until first
+        // use. Other callers keep the load-everything behavior.
+        if (loadAllFirst) {
+            ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(activity)
+            afterPluginsLoadedEvent.invoke(false)
+        }
 
         val urls = (getKey<Array<RepositoryData>>(REPOSITORIES_KEY)
             ?: emptyArray()) + PREBUILT_REPOSITORIES
@@ -503,12 +617,20 @@ object PluginManager {
             "Outdated plugins: ${outdatedPlugins.filter { it.isOutdated }}"
         }
 
+        disabledOnlinePluginPaths = outdatedPlugins
+            .filter { it.isDisabled }
+            .map { it.savedData.filePath }
+            .toSet()
+
         // Audit-14 #33: filled from parallel amap children —
         // a plain ArrayList loses/corrupts entries under
         // concurrent add().
         val updatedPlugins =
             java.util.Collections.synchronizedList(mutableListOf<String>())
 
+        // Perf2 #1: file swaps/downloads serialize against a
+        // concurrently triggered deferred bulk load.
+        bulkPluginLoadMutex.withLock {
         outdatedPlugins.amap { pluginData ->
             if (pluginData.isDisabled) {
                 //updatedPlugins.add(activity.getString(R.string.single_plugin_disabled, pluginData.onlineData.second.name))
@@ -527,6 +649,7 @@ object PluginManager {
                 }
             }
         }
+        }
 
         main {
             val uitext = txt(R.string.plugins_updated, updatedPlugins.size)
@@ -537,7 +660,12 @@ object PluginManager {
         }
 
         // ioSafe {
-        loadedOnlinePlugins = true
+        // Perf2 #1: with the bulk load deferred, online plugins
+        // are not all loaded yet; ensureDeferredPluginsLoaded
+        // owns this flag in that mode.
+        if (loadAllFirst) {
+            loadedOnlinePlugins = true
+        }
         afterPluginsLoadedEvent.invoke(false)
         // }
 
@@ -690,7 +818,8 @@ object PluginManager {
         // but whose .bak survived — an update interrupted between
         // parking and swapping (process death, power loss) must
         // not lose the plugin.
-        val onlinePlugins = (getPluginsOnline()).toList()
+        val onlinePlugins = getPluginsOnline()
+            .filterNot { it.filePath in disabledOnlinePluginPaths }
         for (pluginData in onlinePlugins) {
             val pluginFile = File(pluginData.filePath)
             // Audit-10 #10: a leftover ".new" staging file from

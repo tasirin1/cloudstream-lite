@@ -208,6 +208,12 @@ class DownloadQueueService : Service() {
         // Early return, to prevent waiting for plugins in safe mode
         if (lastError != null) return@ioSafe
 
+        // Perf2 #1: a queued/resumed download is a first use
+        // of the providers/extractors, so trigger the deferred
+        // load now instead of only waiting for it. Fire-and-
+        // forget keeps the 15s wait cap below as the bound.
+        PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded()
+
         // Try to ensure all plugins are loaded before starting the downloader.
         // To prevent infinite stalls we use a timeout of 15 seconds, it is judged as long enough
         val timeout = 15.seconds

@@ -24,6 +24,7 @@ import com.lagradost.cloudstream3.databinding.QuickSearchBinding
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.observe
+import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.home.HomeFragment
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.loadHomepageList
@@ -129,6 +130,8 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
     }
 
     fun search(context: Context?, query: String, isQuickSearch: Boolean): Boolean {
+        // Perf2 #1: searching is a first use of all providers.
+        PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded()
         (providers ?: context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false)
             ?.map { it.name }?.toSet())?.let { active ->
             searchViewModel.searchAndCancel(

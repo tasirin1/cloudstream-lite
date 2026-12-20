@@ -78,7 +78,6 @@ import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.network.initClient
 import com.lagradost.cloudstream3.plugins.PluginManager
-import com.lagradost.cloudstream3.plugins.PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins
 import com.lagradost.cloudstream3.plugins.PluginManager.loadSinglePlugin
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STRING
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STRING_PLAYER
@@ -1045,6 +1044,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 showToast(R.string.safe_mode_file, Toast.LENGTH_LONG)
             }
         } else if (lastError == null) {
+            // Perf2 #1: do not load every plugin at startup.
+            // Register the bulk load for first use (see the
+            // destination listener below); startup only loads
+            // the home plugin and checks for plugin updates.
+            PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_registerDeferredPluginLoad(this)
             ioSafe {
                 DataStoreHelper.currentHomePage?.let { homeApi ->
                     mainPluginsLoadedEvent.invoke(loadSinglePlugin(this@MainActivity, homeApi))
@@ -1052,32 +1056,20 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     mainPluginsLoadedEvent.invoke(false)
                 }
 
-                ioSafe {
-                    if (settingsManager.getBoolean(
-                            getString(R.string.auto_update_plugins_key),
-                            true
-                        )
-                    ) {
-                        PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_updateAllOnlinePluginsAndLoadThem(
-                            this@MainActivity
-                        )
-                    } else {
-                        ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(this@MainActivity)
-                    }
-
-                    //Automatically download not existing plugins, using mode specified.
-                    
-                }
-
-                ioSafe {
-                    PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(
-                        this@MainActivity,
-                        false
+                // The update check still runs at startup; only
+                // outdated plugins get downloaded and loaded.
+                if (settingsManager.getBoolean(
+                        getString(R.string.auto_update_plugins_key),
+                        true
                     )
+                ) {
+                    ioSafe {
+                        PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_updateAllOnlinePluginsAndLoadThem(
+                            this@MainActivity,
+                            loadAllFirst = false
+                        )
+                    }
                 }
-
-// Add your channel creation here
-
             }
         } else {
             val builder: AlertDialog.Builder = AlertDialog.Builder(this)
@@ -1357,6 +1349,20 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 bundle?.apply {
                     this.putString(SearchFragment.SEARCH_QUERY, nextSearchQuery)
                 }
+            }
+
+            // Perf2 #1: the first screen beyond home/setup
+            // needs providers (search, library, result, player,
+            // settings, downloads, ...), so load the deferred
+            // plugins then. Idempotent and concurrent-safe.
+            if (!navDestination.matchDestination(R.id.navigation_home) &&
+                !navDestination.matchDestination(R.id.navigation_setup_language) &&
+                !navDestination.matchDestination(R.id.navigation_setup_extensions) &&
+                !navDestination.matchDestination(R.id.navigation_setup_provider_languages) &&
+                !navDestination.matchDestination(R.id.navigation_setup_media) &&
+                !navDestination.matchDestination(R.id.navigation_setup_layout)
+            ) {
+                PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded()
             }
 
             if (navDestination.matchDestination(R.id.navigation_home)) {
