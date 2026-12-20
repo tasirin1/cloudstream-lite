@@ -84,23 +84,18 @@ class SubDlApi : SubtitleAPI() {
             null -> "film_name=${queryText.encodeUrl()}&languages=${langSubdlCode.toString().encodeUrl()}$epQuery$seasonQuery$yearQuery"
             else -> "${idQuery.removePrefix("&")}&languages=${langSubdlCode.toString().encodeUrl()}$epQuery$seasonQuery$yearQuery"
         }
-        // Audit-26 #66: API key in the query string leaks into
-        // logs/crash reports; send it as a header (documented
-        // for the API) and only fall back to the legacy query
-        // form if the server rejects header auth.
-        var req = app.get(
+        // Audit-26 #66 + Audit-27: API key only ever in the
+        // header. The query-string fallback leaked the key
+        // into logs/crash reports/proxies whenever the server
+        // answered 401/403 — exactly when the key may already
+        // be compromised or wrong.
+        val req = app.get(
             url = "$APIENDPOINT?$params",
             headers = mapOf(
                 "Accept" to "application/json",
                 "X-API-Key" to apiKey
             )
         )
-        if (req.code == 401 || req.code == 403) {
-            req = app.get(
-                url = "$APIENDPOINT?api_key=${apiKey.encodeUrl()}&$params",
-                headers = mapOf("Accept" to "application/json")
-            )
-        }
 
         return req.parsedSafe<ApiResponse>()?.subtitles?.mapNotNull { subtitle ->
             // Audit-26 #68: a missing url became "...null".

@@ -62,7 +62,13 @@ class OpenSubtitlesApi : SubtitleAPI() {
     }
 
     override suspend fun refreshToken(token: AuthToken): AuthToken? {
-        return login(parseJson<AuthLoginResponse>(token.payload ?: return null))
+        // Audit-27: the password is no longer stored (see
+        // login), so an expired JWT means logging in again.
+        // A legacy payload still carrying the password is
+        // used this once; login() writes a clean payload.
+        val form = parseJson<AuthLoginResponse>(token.payload ?: return null)
+        if (form.password.isNullOrEmpty()) return null
+        return login(form)
     }
 
     override suspend fun user(token: AuthToken?): AuthUser? {
@@ -94,7 +100,15 @@ class OpenSubtitlesApi : SubtitleAPI() {
                 ?: throw ErrorLoadingException("Invalid password or username"),
             /// JWT token is valid 24 hours after successfully authentication of user
             accessTokenLifetime = APIHolder.unixTime + 60 * 60 * 24,
-            payload = form.toJson()
+            // Audit-27: username only — the password used to
+            // be persisted in the token payload forever for
+            // silent re-login. JWT expiry now asks the user.
+            payload = AuthLoginResponse(
+                password = null,
+                username = username,
+                email = null,
+                server = null
+            ).toJson()
         )
     }
 
