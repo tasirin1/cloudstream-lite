@@ -1204,6 +1204,29 @@ object PluginManager {
             // plugin whose load() threw used to stay registered, look
             // loaded, and block every retry via the duplicate check.
             loadedInstance?.let { instance ->
+                // Audit-26 #12: load() may have registered
+                // providers/extractors/actions before throwing;
+                // removing only the plugin maps left those ghost
+                // entries searchable/playable with no plugin
+                // behind them. Mirror unloadPlugin's sweep.
+                APIHolder.apis
+                    .filter { it.sourcePlugin == instance.filename }
+                    .forEach { removePluginMapping(it) }
+                APIHolder.allProviders.withLock {
+                    APIHolder.allProviders.removeAll {
+                        it.sourcePlugin == instance.filename
+                    }
+                }
+                extractorApis.withLock {
+                    extractorApis.removeAll {
+                        it.sourcePlugin == instance.filename
+                    }
+                }
+                VideoClickActionHolder.allVideoClickActions.withLock {
+                    VideoClickActionHolder.allVideoClickActions.removeAll {
+                        it.sourcePlugin == instance.filename
+                    }
+                }
                 synchronized(plugins) {
                     if (plugins[filePath] === instance) plugins.remove(filePath)
                 }
