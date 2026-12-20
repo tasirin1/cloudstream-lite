@@ -93,8 +93,17 @@ abstract class AccountManager {
         ) {
             val context = CloudStreamApp.context ?: return
             val json = array.toJsonLiteral()
+            // Audit-26 #65: never silently persist plaintext
+            // tokens when encryption is unavailable/fails.
+            val encrypted = encryptTokenJson(json) ?: run {
+                android.util.Log.e(
+                    "AccountManager",
+                    "Token encryption unavailable; refusing plaintext storage for $prefix"
+                )
+                return
+            }
             context.getSharedPrefs().edit {
-                putString(tokenPrefsKey(prefix, profile), encryptTokenJson(json))
+                putString(tokenPrefsKey(prefix, profile), encrypted)
             }
         }
 
@@ -146,8 +155,8 @@ abstract class AccountManager {
             }
         }.getOrNull()
 
-        private fun encryptTokenJson(json: String): String {
-            val key = tokenKey() ?: return json
+        private fun encryptTokenJson(json: String): String? {
+            val key = tokenKey() ?: return null
             return runCatching {
                 val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
@@ -155,7 +164,7 @@ abstract class AccountManager {
                 ENCRYPTED_PREFIX + android.util.Base64.encodeToString(
                     cipher.iv + body, android.util.Base64.NO_WRAP
                 )
-            }.getOrElse { json }
+            }.getOrNull()
         }
 
         private fun decryptTokenJson(stored: String): String? {
