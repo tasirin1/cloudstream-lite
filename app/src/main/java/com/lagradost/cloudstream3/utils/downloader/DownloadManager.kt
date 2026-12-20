@@ -1268,14 +1268,27 @@ object VideoDownloadManager {
         require(chuckSize > 1000)
 
         val headRequest = app.head(url = url, headers = headers, referer = referer)
-        var contentLength = headRequest.size
+        // Audit-26 #19: the HEAD status was never checked. A
+        // 403/404/405 error page's Content-Length, Accept-Ranges
+        // and ETag were trusted as the file's — the download
+        // then "resumed" against a bogus total/validator or
+        // wrote the error page. Many hosts also reject HEAD
+        // while serving GET fine, so a failed HEAD falls back
+        // to the GET range probe below instead of failing.
+        val headOk = headRequest.code in 200..299
+        var contentLength = if (headOk) headRequest.size else null
         if (contentLength != null && contentLength <= 0) contentLength = null
+        var probeValidator: String? = null
 
-        val hasRangeSupport = when (headRequest.headers["Accept-Ranges"]?.lowercase()?.trim()) {
+        val hasRangeSupport = when {
+            !headOk -> probeRangeSupport(url, headers, referer, contentLength) { length, validator ->
+                contentLength = length
+                probeValidator = validator
+            }
             // server has stated it has no support
-            "none" -> false
+            headRequest.headers["Accept-Ranges"]?.lowercase()?.trim() == "none" -> false
             // server has stated it has support
-            "bytes" -> true
+            headRequest.headers["Accept-Ranges"]?.lowercase()?.trim() == "bytes" -> true
             // if null or undefined (as bytes is the only range unit formally defined)
             // If the get request returns partial content we support range
             else -> {
