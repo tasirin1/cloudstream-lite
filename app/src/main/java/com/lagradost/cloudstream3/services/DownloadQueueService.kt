@@ -168,14 +168,10 @@ class DownloadQueueService : Service() {
             DOWNLOAD_QUEUE_CHANNEL_NAME,
             DOWNLOAD_QUEUE_CHANNEL_DESCRIPTION
         )
-        if (SDK_INT >= 29) {
-            startForeground(
-                DOWNLOAD_QUEUE_NOTIFICATION_ID,
-                baseNotification.build(),
-                FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            startForeground(DOWNLOAD_QUEUE_NOTIFICATION_ID, baseNotification.build())
+        if (!tryStartForeground()) {
+            isRunning = false
+            stopSelf()
+            return
         }
 
         downloadEvent += downloadEventListener
@@ -438,20 +434,42 @@ class DownloadQueueService : Service() {
         // Revive the collector here; onCreate is not called
         // again for a running service. startForeground must
         // also answer every startForegroundService() call.
-        if (SDK_INT >= 29) {
-            startForeground(
-                DOWNLOAD_QUEUE_NOTIFICATION_ID,
-                baseNotification.build(),
-                FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            startForeground(DOWNLOAD_QUEUE_NOTIFICATION_ID, baseNotification.build())
+        if (!tryStartForeground()) {
+            isRunning = false
+            stopSelf()
+            return START_NOT_STICKY
         }
         if (queueJob?.isActive != true) {
             launchQueueCollector(this)
             DownloadQueueManager.init(this)
         }
         return START_STICKY // We want the service restarted if its killed
+    }
+
+    // Audit-27: startForeground itself can throw (FGS type
+    // restrictions / exhausted dataSync budget); crashing
+    // the service process helps nobody. Log it, report
+    // failure, and let the caller stop cleanly — the queue
+    // stays persisted for the next attempt.
+    private fun tryStartForeground(): Boolean {
+        return try {
+            if (SDK_INT >= 29) {
+                startForeground(
+                    DOWNLOAD_QUEUE_NOTIFICATION_ID,
+                    baseNotification.build(),
+                    FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(
+                    DOWNLOAD_QUEUE_NOTIFICATION_ID,
+                    baseNotification.build()
+                )
+            }
+            true
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to start foreground service", t)
+            false
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

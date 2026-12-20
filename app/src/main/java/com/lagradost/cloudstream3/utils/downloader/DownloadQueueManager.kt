@@ -3,7 +3,10 @@ package com.lagradost.cloudstream3.utils.downloader
 import android.content.Context
 import android.util.Log
 import androidx.core.content.ContextCompat
+import android.widget.Toast
 import com.lagradost.cloudstream3.CloudStreamApp
+import com.lagradost.cloudstream3.CommonActivity.showToast
+import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKeys
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.removeKey
@@ -316,9 +319,19 @@ object DownloadQueueManager {
         ) {
             return
         }
-        ioSafe {
+        // Audit-27: startForegroundService can throw
+        // (background-start restrictions on Android 12+,
+        // dataSync budget exhausted). Inside ioSafe that
+        // was only logError'd while the UI kept showing
+        // IsPending forever. Start synchronously, log the
+        // failure, and tell the user; the queue entry stays
+        // persisted and init() retries on next foreground.
+        try {
             val intent = DownloadQueueService.getIntent(context)
             ContextCompat.startForegroundService(context, intent)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to start download queue service", t)
+            showToast(R.string.download_failed, Toast.LENGTH_LONG)
         }
     }
 
