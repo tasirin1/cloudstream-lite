@@ -473,6 +473,11 @@ class HomeViewModel : ViewModel() {
                         home?.items?.forEach { list ->
                             val filteredList =
                                 context?.filterHomePageListByFilmQuality(list) ?: list
+                            // Bug nyata 2026-12-20: provider
+                            // sections with no items (MovieBoxHD
+                            // Series/Fantasy/DC) rendered as bare
+                            // headers. Hide empty sections.
+                            if (filteredList.list.isEmpty()) return@forEach
                             expandable[list.name] =
                                 ExpandableHomepageList(
                                     filteredList.copy(
