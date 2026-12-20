@@ -11,6 +11,7 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.throwAbleToResource
 import com.lagradost.cloudstream3.syncproviders.AccountManager
+import com.lagradost.cloudstream3.syncproviders.AuthRepo
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
@@ -47,14 +48,31 @@ class LibraryViewModel : ViewModel() {
     private val availableSyncApis
         get() = AccountManager.syncApis.filter { it.isAvailable }
 
-    var currentSyncApi = availableSyncApis.let { allApis ->
+    // Audit-28: the sync API was resolved once at ViewModel
+    // creation from the then-current account. Switching
+    // account fired reloadLibraryEvent, but reloadPages kept
+    // fetching the OLD account's sync API (and its persisted
+    // selection), so the library showed the previous
+    // profile's lists. Resolve per account, and only persist
+    // an explicit user switch — a refresh must not overwrite
+    // the stored selection when a provider is temporarily
+    // unavailable.
+    private fun resolveSyncApi() = availableSyncApis.let { allApis ->
         val lastSelection = getKey<String>("$currentAccount/$LAST_SYNC_API_KEY")
-        availableSyncApis.firstOrNull { it.name == lastSelection } ?: allApis.firstOrNull()
+        allApis.firstOrNull { it.name == lastSelection } ?: allApis.firstOrNull()
     }
-        private set(value) {
-            field = value
-            setKey("$currentAccount/$LAST_SYNC_API_KEY", field?.name)
+
+    private var _currentSyncApi = resolveSyncApi()
+    val currentSyncApi get() = _currentSyncApi
+
+    private fun setCurrentSyncApi(api: AuthRepo?, persist: Boolean) {
+        _currentSyncApi = api
+        if (persist) {
+            setKey("$currentAccount/$LAST_SYNC_API_KEY", api?.name)
         }
+    }
+
+    private var loadedAccount: String = currentAccount
 
     val availableApiNames: List<String>
         get() = availableSyncApis.map { it.name }
@@ -73,7 +91,10 @@ class LibraryViewModel : ViewModel() {
         // and any drift between the two live-backed lists
         // selected the wrong API. Unknown name now keeps the
         // current API.
-        currentSyncApi = availableSyncApis.firstOrNull { it.name == name } ?: currentSyncApi
+        setCurrentSyncApi(
+            availableSyncApis.firstOrNull { it.name == name } ?: currentSyncApi,
+            persist = true
+        )
         _currentApiName.postValue(currentSyncApi?.name)
         reloadPages(true)
     }
@@ -134,6 +155,22 @@ class LibraryViewModel : ViewModel() {
     @Volatile private var libraryLoadIndex = 0
 
     fun reloadPages(forceReload: Boolean) {
+        // Audit-28: account switch (reloadLibraryEvent(true))
+        // or a sync login/logout changing availability must
+        // re-resolve the sync API for the CURRENT account
+        // before fetching, and drop the old account's sorting
+        // state and page position.
+        val accountChanged = loadedAccount != currentAccount
+        if (accountChanged ||
+            (forceReload && availableSyncApis.none { it === currentSyncApi })
+        ) {
+            loadedAccount = currentAccount
+            setCurrentSyncApi(resolveSyncApi(), persist = false)
+            sortingMethods = emptyList()
+            currentSortingMethod = null
+            _currentPage.postValue(0)
+            _currentApiName.postValue(currentSyncApi?.name ?: "")
+        }
         // Only skip loading if its not forced and pages is not empty
         if (!forceReload && (pages.value as? Resource.Success)?.value?.isNotEmpty() == true &&
             currentSyncApi?.requireLibraryRefresh != true
@@ -141,8 +178,17 @@ class LibraryViewModel : ViewModel() {
 
         val loadIndex = ++libraryLoadIndex
         val repo = currentSyncApi
+        if (repo == null) {
+            // Audit-28: no sync API for this account — post an
+            // honest empty library instead of leaving the
+            // previous account's pages (and loading overlay)
+            // on screen forever.
+            _currentApiName.postValue("")
+            _pages.postValue(Resource.Success(emptyList()))
+            return
+        }
         ioSafe {
-            repo?.let { repo ->
+            repo.let { repo ->
                 if (loadIndex != libraryLoadIndex) return@let
                 _currentApiName.postValue(repo.name)
                 _pages.postValue(Resource.Loading())
