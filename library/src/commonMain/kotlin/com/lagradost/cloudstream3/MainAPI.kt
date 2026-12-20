@@ -1864,7 +1864,7 @@ interface LoadResponse {
          * This adds a database service (like imdb) to the string and returns the new string.
          */
         fun addIdToString(idString: String?, database: SimklSyncServices, id: String?): String? {
-            if (id == null) return idString
+            if (id.isNullOrBlank()) return idString
             return (readIdFromString(idString) + mapOf(database to id)).toJson()
         }
 
@@ -1899,9 +1899,12 @@ interface LoadResponse {
             database: SimklSyncServices,
             id: String?
         ) {
+            // Audit-25 #40: id.toString() turned a null id
+            // into the literal string "null" in syncData.
+            if (id.isNullOrBlank()) return
             safe {
                 this.syncData[simklIdPrefix] =
-                    addIdToString(this.syncData[simklIdPrefix], database, id.toString())
+                    addIdToString(this.syncData[simklIdPrefix], database, id)
                         ?: return@safe
             }
         }
@@ -1949,7 +1952,7 @@ interface LoadResponse {
         }
 
         fun LoadResponse.addSimklId(id: Int?) {
-            this.addSimklId(SimklSyncServices.Simkl, id.toString())
+            this.addSimklId(SimklSyncServices.Simkl, id?.toString())
         }
 
         fun LoadResponse.addImdbUrl(url: String?) {
@@ -2049,45 +2052,45 @@ interface LoadResponse {
 }
 
 fun getDurationFromString(input: String?): Int? {
-    val cleanInput = input?.trim()?.replace(" ", "") ?: return null
-    //Use first as sometimes the text passes on the 2 other Regex, but failed to provide accurate return value
-    Regex("(\\d+\\shr)|(\\d+\\shour)|(\\d+\\smin)|(\\d+\\ssec)").findAll(input).let { values ->
-        var seconds = 0
-        values.forEach {
-            val timeText = it.value
-            if (timeText.isNotBlank()) {
-                val time = timeText.filter { s -> s.isDigit() }.trim().toInt()
-                val scale = timeText.filter { s -> !s.isDigit() }.trim()
-                //println("Scale: $scale")
-                val timeval = when (scale) {
-                    "hr", "hour" -> time * 60 * 60
-                    "min" -> time * 60
-                    "sec" -> time
-                    else -> 0
-                }
-                seconds += timeval
-            }
+    val trimmed = input?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+
+    // Audit-25 #40: colon form (1:30, 01:30:00), unit case and
+    // plurals (2 Hours 15 Mins), and no NumberFormatException
+    // or Int overflow on absurd digit counts — the old parser
+    // crashed on those and missed every form above.
+    Regex("^(\\d+):([0-5]?\\d)(?::([0-5]?\\d))?$").find(trimmed)?.let { m ->
+        val first = m.groupValues[1].toLongOrNull() ?: return null
+        val second = m.groupValues[2].toLong()
+        val third = m.groupValues[3].toLongOrNull()
+        val seconds = when {
+            third != null -> first * 3600 + second * 60 + third
+            // Two-part colon is h:mm for a film (1:30) and
+            // m:ss for a short episode (24:30); split on size.
+            first <= 6 -> first * 3600 + second * 60
+            else -> first * 60 + second
         }
-        if (seconds > 0) {
-            return seconds / 60
-        }
+        return ((seconds + 30) / 60).coerceIn(0, 100_000).toInt()
+            .takeIf { seconds > 0 }
     }
-    Regex("([0-9]*)h.*?([0-9]*)m").find(cleanInput)?.groupValues?.let { values ->
-        if (values.size == 3) {
-            val hours = values[1].toIntOrNull()
-            val minutes = values[2].toIntOrNull()
-            if (minutes != null && hours != null) {
-                return hours * 60 + minutes
-            }
+
+    var seconds = 0L
+    var matched = false
+    val unitRegex = Regex(
+        "(\\d+)\\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    for (m in unitRegex.findAll(trimmed)) {
+        val value = m.groupValues[1].toLongOrNull() ?: continue
+        val scale = when (m.groupValues[2].lowercase()) {
+            "h", "hr", "hrs", "hour", "hours" -> 3600L
+            "m", "min", "mins", "minute", "minutes" -> 60L
+            else -> 1L
         }
+        seconds += value.coerceAtMost(1_000_000L) * scale
+        matched = true
     }
-    Regex("([0-9]*)m").find(cleanInput)?.groupValues?.let { values ->
-        if (values.size == 2) {
-            val returnValue = values[1].toIntOrNull()
-            if (returnValue != null) {
-                return returnValue
-            }
-        }
+    if (matched && seconds > 0) {
+        return ((seconds + 30) / 60).coerceIn(1, 100_000).toInt()
     }
     return null
 }
@@ -2717,9 +2720,20 @@ fun fetchUrls(text: String?): List<String> {
     if (text.isNullOrEmpty()) {
         return listOf()
     }
+    // Audit-25 #40: the TLD was capped at 6 chars, mangling
+    // .technology/.international and friends; trailing
+    // sentence punctuation is not part of the URL either.
     val linkRegex =
-        Regex("""(https?://(www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_+.~#?&/=]*))""")
-    return linkRegex.findAll(text).map { it.value.trim().removeSurrounding("\"") }.toList()
+        Regex("""(https?://(www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z][a-zA-Z0-9-]{1,62}\b([-a-zA-Z0-9()@:%_+.~#?&/=]*))""")
+    return linkRegex.findAll(text).map {
+        it.value.trim().removeSurrounding("\"")
+            .trimEnd('.', ',', ';', ':', '!', '?')
+            .let { url ->
+                if (url.endsWith(")") && url.count { c -> c == '(' } <
+                    url.count { c -> c == ')' }
+                ) url.dropLast(1) else url
+            }
+    }.toList()
 }
 
 fun isUpcoming(dateString: String?): Boolean {

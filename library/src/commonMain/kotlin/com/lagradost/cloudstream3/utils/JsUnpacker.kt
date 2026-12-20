@@ -1,7 +1,6 @@
 package com.lagradost.cloudstream3.utils
 
 import com.lagradost.cloudstream3.mvvm.logError
-import kotlin.math.pow
 
 // https://github.com/cylonu87/JsUnpacker
 class JsUnpacker(packedJS: String?) {
@@ -13,7 +12,8 @@ class JsUnpacker(packedJS: String?) {
      * @return true if it's P.A.C.K.E.R. coded.
      */
     fun detect(): Boolean {
-        val js = packedJS!!.replace(" ", "")
+        // Audit-25 #40: null input is simply not packed.
+        val js = packedJS?.replace(" ", "") ?: return false
         return Regex("eval\\(function\\(p,a,c,k,e,[rd]").containsMatchIn(js)
     }
 

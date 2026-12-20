@@ -1,0 +1,61 @@
+package com.lagradost.cloudstream3.utils
+
+import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.SimklSyncServices
+import com.lagradost.cloudstream3.fetchUrls
+import com.lagradost.cloudstream3.getDurationFromString
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+
+class LibraryMiscTest {
+
+    // Audit-25 #40
+    @Test
+    fun quality720p60() {
+        assertEquals(720, getQualityFromName("720p60"))
+        assertEquals(720, getQualityFromName("720p"))
+        assertEquals(1080, getQualityFromPLabel("movie.1080p60fps.mkv"))
+        assertEquals(2160, getQualityFromName("4K"))
+    }
+
+    @Test
+    fun durationForms() {
+        assertEquals(135, getDurationFromString("2 Hours 15 Mins"))
+        assertEquals(90, getDurationFromString("1h30m"))
+        assertEquals(90, getDurationFromString("1:30"))
+        assertEquals(90, getDurationFromString("01:30:00"))
+        assertEquals(25, getDurationFromString("24:30"))
+        assertNull(getDurationFromString("99999999999999999999 hours"))
+        assertNull(getDurationFromString(null))
+    }
+
+    @Test
+    fun fetchUrlsLongTld() {
+        assertEquals(
+            listOf("https://example.technology/path"),
+            fetchUrls("see https://example.technology/path.")
+        )
+        assertEquals(
+            listOf("https://example.international/x"),
+            fetchUrls("(https://example.international/x)")
+        )
+    }
+
+    @Test
+    fun addIdNullIsNoOp() {
+        assertNull(
+            LoadResponse.addIdToString(null, SimklSyncServices.Imdb, null)
+        )
+        assertEquals(
+            "keep",
+            LoadResponse.addIdToString("keep", SimklSyncServices.Imdb, " ")
+        )
+    }
+
+    @Test
+    fun unpackerDetectNull() {
+        assertFalse(JsUnpacker(null).detect())
+    }
+}

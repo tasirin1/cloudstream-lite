@@ -883,14 +883,19 @@ fun getQualityFromName(qualityName: String?): Int {
     if (qualityName == null)
         return Qualities.Unknown.value
 
-    val match = qualityName.lowercase().replace("p", "").trim()
-    return when (match) {
-        "4k" -> Qualities.P2160
-        else -> null
-    }?.value ?: match.toIntOrNull() ?: Qualities.Unknown.value
+    val match = qualityName.lowercase().trim()
+    if (match == "4k") return Qualities.P2160.value
+    // Audit-25 #40: "720p60" used to strip the p and parse
+    // 72060 as the quality. The p-label (with optional fps
+    // suffix) wins; a bare number is taken as-is.
+    pLabelRegex.find(match)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ?.let { return it }
+    return match.toIntOrNull()?.takeIf { it in 1..4320 }
+        ?: Qualities.Unknown.value
 }
 
-private val pLabelRegex = Regex("(\\d{3,4})[pP]")
+private val pLabelRegex =
+    Regex("(?<!\\d)(\\d{3,4})[pP](?:\\d{2,3}(?:fps)?)?(?!\\d)")
 
 /**
  * Audit-3 #44: Gofile, Mediafire and HubCloud each carried a private
