@@ -22,8 +22,11 @@ on:
       - '**/wcokey.txt'
   workflow_dispatch:
 
+# Audit-27: least privilege — the build job (which runs
+# Gradle/plugin code from the tree) is read-only; only the
+# tag-only release job below gets contents: write.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: "fork-build-${{ github.ref }}"
@@ -92,12 +95,24 @@ jobs:
         name: cloudstream-stb-lite
         path: "app/build/outputs/apk/prerelease/release/cloudstream-stb-lite.apk"
 
-    # Fork addition: automatic GitHub release. Pushing a version tag
-    # (v4.9.x) publishes a full release with the lite APK from this
-    # same build; branch pushes only produce artifacts for testing.
+  # Fork addition: automatic GitHub release. Pushing a version tag
+  # (v4.9.x) publishes a full release with the lite APK from the
+  # build job; branch pushes only produce artifacts for testing.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - name: Download lite Artifact
+      uses: actions/download-artifact@v7
+      with:
+        name: cloudstream-stb-lite
+
     - name: Publish GitHub release (tag builds only)
-      if: startsWith(github.ref, 'refs/tags/v')
       env:
+        GH_REPO: ${{ github.repository }}
         GH_TOKEN: ${{ github.token }}
       run: |
         cat > release-notes.md <<'NOTES'
@@ -110,11 +125,11 @@ jobs:
         # exists replaces the APK instead of failing the whole run.
         if gh release view "${{ github.ref_name }}" > /dev/null 2>&1; then
           gh release upload "${{ github.ref_name }}" \
-            app/build/outputs/apk/prerelease/release/cloudstream-stb-lite.apk \
+            cloudstream-stb-lite.apk \
             --clobber
         else
           gh release create "${{ github.ref_name }}" \
             --title "${{ github.ref_name }}" \
             --notes-file release-notes.md \
-            app/build/outputs/apk/prerelease/release/cloudstream-stb-lite.apk
+            cloudstream-stb-lite.apk
         fi
