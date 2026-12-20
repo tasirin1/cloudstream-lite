@@ -136,15 +136,21 @@ class DownloadAdapter(
                 handleChildDownload(card, formattedSize)
             } else handleParentDownload(card, formattedSize)
 
+            // Audit-26 #27: clear the listener BEFORE assigning
+            // isChecked. The old order installed the new item's
+            // listener first, so binding a recycled holder whose
+            // checkbox state differed fired onItemSelectionChanged
+            // for the new id with the old holder's state —
+            // selecting/deselecting items the user never touched.
+            deleteCheckbox.setOnCheckedChangeListener(null)
+            deleteCheckbox.apply {
+                isVisible = isMultiDeleteState
+                isChecked = card.isSelected
+            }
             if (isMultiDeleteState) {
                 deleteCheckbox.setOnCheckedChangeListener { _, isChecked ->
                     onItemSelectionChanged.invoke(data.id, isChecked)
                 }
-            } else deleteCheckbox.setOnCheckedChangeListener(null)
-
-            deleteCheckbox.apply {
-                isVisible = isMultiDeleteState
-                isChecked = card.isSelected
             }
         }
     }
@@ -359,15 +365,17 @@ class DownloadAdapter(
                 }
             }
 
+            // Audit-26 #27: see bindHeader — no callback while
+            // binding the recycled checkbox.
+            deleteCheckbox.setOnCheckedChangeListener(null)
+            deleteCheckbox.apply {
+                isVisible = isMultiDeleteState
+                isChecked = card.isSelected
+            }
             if (isMultiDeleteState) {
                 deleteCheckbox.setOnCheckedChangeListener { _, isChecked ->
                     onItemSelectionChanged.invoke(data.id, isChecked)
                 }
-            } else deleteCheckbox.setOnCheckedChangeListener(null)
-
-            deleteCheckbox.apply {
-                isVisible = isMultiDeleteState
-                isChecked = card.isSelected
             }
         }
     }
@@ -415,9 +423,10 @@ class DownloadAdapter(
     }
 
     private fun toggleIsChecked(checkbox: CheckBox, itemId: Int) {
-        val isChecked = !checkbox.isChecked
-        checkbox.isChecked = isChecked
-        onItemSelectionChanged.invoke(itemId, isChecked)
+        // Audit-26 #27: assigning isChecked already fires the
+        // checked-change listener bound in multi-delete state;
+        // the extra manual invoke delivered every toggle twice.
+        checkbox.isChecked = !checkbox.isChecked
     }
 
     class DiffCallback : DiffUtil.ItemCallback<VisualDownloadCached>() {
