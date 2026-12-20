@@ -17,6 +17,7 @@ import com.lagradost.cloudstream3.ui.BaseDiffCallback
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.newSharedPool
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
+import com.lagradost.cloudstream3.ui.result.LinearListLayout
 import com.lagradost.cloudstream3.ui.result.setLinearListLayout
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
@@ -38,6 +39,10 @@ open class ParentItemAdapter(
     private val clickCallback: (SearchClickCallback) -> Unit,
     private val moreInfoClickCallback: (HomeViewModel.ExpandableHomepageList) -> Unit,
     private val expandCallback: ((String) -> Unit)? = null,
+    // Perf2 #3: opt-in (home only, Search/QuickSearch keep
+    // the previous behaviour) — cap child-row poster
+    // prefetch on the TV layout.
+    private val limitChildPrefetch: Boolean = false,
 ) : BaseAdapter<HomeViewModel.ExpandableHomepageList, Bundle>(
     id,
     diffCallback = BaseDiffCallback(
@@ -144,6 +149,18 @@ open class ParentItemAdapter(
                 nextLeft = startFocus,
                 nextRight = endFocus,
             )
+            if (limitChildPrefetch && isLayout(TV)) {
+                // Perf2 #3: posters outside the visible part
+                // of the row are not prefetched/bound (hence
+                // not Coil-loaded) on TV/STB; they load when
+                // scrolled/focused into view. The row data
+                // itself is submitted in full as before.
+                homeChildRecyclerview.setItemViewCacheSize(1)
+                homeChildRecyclerview.layoutManager?.apply {
+                    isItemPrefetchEnabled = false
+                    (this as? LinearListLayout)?.initialPrefetchItemCount = 0
+                }
+            }
             homeChildMoreInfo.text = info.name
 
             // Audit-4 #15: this bind runs for every (re)bind and the

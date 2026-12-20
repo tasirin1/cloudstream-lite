@@ -22,6 +22,7 @@ import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
@@ -87,6 +88,17 @@ import com.lagradost.cloudstream3.utils.SubtitleHelper.getFlagFromIso
 import com.lagradost.cloudstream3.utils.UIHelper.popupMenuNoIconsAndNoStringRes
 
 private const val TAG = "HomeFragment"
+
+// Perf2 #3: on the TV layout the home rows are revealed in
+// waves instead of submitting every row at once, so a weak
+// STB does not bind (and Coil-load posters for) rows far
+// below the fold at startup. The full row list is kept in
+// the fragment and every row is revealed on scroll (or
+// immediately while the screen cannot scroll yet), so the
+// home content stays complete. Phone/emulator submit all
+// rows exactly as before.
+private const val HOME_INITIAL_ROWS_TV = 6
+private const val HOME_ROW_WAVE_TV = 6
 
 class HomeFragment : BaseFragment<FragmentHomeBinding>(
     BindingCreator.Bind(FragmentHomeBinding::bind)
@@ -684,6 +696,76 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     private var bottomSheetDialog: BottomSheetDialog? = null
     private var homeMasterAdapter: HomeParentItemAdapterPreview? = null
 
+    // Perf2 #3: full home row list + how many rows are
+    // currently submitted to the adapter (TV waves). Rows
+    // are never dropped, only revealed later.
+    private var homeRowsFull: List<HomeViewModel.ExpandableHomepageList> = emptyList()
+    private var homeRowsRevealed = HOME_INITIAL_ROWS_TV
+    private var homeRowsRevealPending = false
+
+    /** Perf2 #3: store the full home rows, submit only the revealed wave on TV. */
+    private fun submitHomeRows(
+        recycler: RecyclerView,
+        rows: List<HomeViewModel.ExpandableHomepageList>
+    ) {
+        // Same stable empty-rows-last order ParentItemAdapter
+        // applies, so a wave never shows an empty row while a
+        // non-empty row is still hidden below it.
+        val sorted = rows.sortedBy { it.list.list.isEmpty() }
+        val isNewHome = homeRowsFull.isEmpty()
+        homeRowsFull = sorted
+        homeRowsRevealed = when {
+            !isLayout(TV) -> sorted.size
+            // First success after Loading/Failure cleared the
+            // list: start from the first wave again.
+            isNewHome -> minOf(HOME_INITIAL_ROWS_TV, sorted.size)
+            // Expand/re-emission of the same home: keep the
+            // already revealed depth so scroll/focus position
+            // is not thrown back to the first wave.
+            else -> homeRowsRevealed.coerceIn(
+                minOf(HOME_INITIAL_ROWS_TV, sorted.size), sorted.size
+            )
+        }
+        submitRevealedHomeRows(recycler)
+    }
+
+    private fun submitRevealedHomeRows(recycler: RecyclerView) {
+        homeRowsRevealPending = true
+        (recycler.adapter as? ParentItemAdapter)?.submitList(
+            homeRowsFull.take(homeRowsRevealed)
+        ) {
+            homeRowsRevealPending = false
+            ensureHomeRowsFillScreen(recycler)
+        }
+    }
+
+    private fun revealMoreHomeRows(recycler: RecyclerView) {
+        if (homeRowsRevealPending || homeRowsRevealed >= homeRowsFull.size) return
+        homeRowsRevealed = minOf(homeRowsFull.size, homeRowsRevealed + HOME_ROW_WAVE_TV)
+        submitRevealedHomeRows(recycler)
+    }
+
+    /**
+     * Perf2 #3 completeness guard: if the revealed rows do
+     * not fill the screen yet there is nothing to scroll, so
+     * the scroll trigger could never fire and hidden rows
+     * would stay unreachable. Reveal another wave (chained
+     * from the submit commit callback) until the list can
+     * scroll or every row is revealed.
+     */
+    private fun ensureHomeRowsFillScreen(recycler: RecyclerView) {
+        if (!isLayout(TV) || homeRowsRevealed >= homeRowsFull.size) return
+        recycler.post {
+            if (recycler.height == 0 || !recycler.isVisible) return@post
+            val layoutManager = recycler.layoutManager as? LinearLayoutManager
+                ?: return@post
+            if (layoutManager.findLastVisibleItemPosition() ==
+                RecyclerView.NO_POSITION
+            ) return@post
+            if (!recycler.canScrollVertically(1)) revealMoreHomeRows(recycler)
+        }
+    }
+
     var lastSavedHomepage: String? = null
 
     fun saveHomepageToTV(page: Map<String, HomeViewModel.ExpandableHomepageList>) {
@@ -744,6 +826,18 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             )
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             homeMasterRecycler.adapter = homeMasterAdapter
+            if (isLayout(TV)) {
+                // Perf2 #3: no GapWorker prefetch of off-screen
+                // home rows on TV/STB — binding a prefetched row
+                // also Coil-loads its visible posters. Rows bind
+                // when scrolled/focused into view instead, and
+                // only one detached row holder is cached.
+                homeMasterRecycler.setItemViewCacheSize(1)
+                homeMasterRecycler.layoutManager?.apply {
+                    isItemPrefetchEnabled = false
+                    (this as? LinearLayoutManager)?.initialPrefetchItemCount = 0
+                }
+            }
 
             homeApiFab.isVisible = isLayout(PHONE)
 
@@ -795,6 +889,24 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
             homeMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    // Perf2 #3: reveal the next home-row wave
+                    // before the end is reached (itemCount
+                    // includes the preview header), so D-pad
+                    // focus/scroll never hits a hard stop while
+                    // more rows exist.
+                    if (isLayout(TV)) {
+                        val layoutManager =
+                            recyclerView.layoutManager as? LinearLayoutManager
+                        val lastVisible =
+                            layoutManager?.findLastVisibleItemPosition()
+                                ?: RecyclerView.NO_POSITION
+                        val itemCount = recyclerView.adapter?.itemCount ?: 0
+                        if (lastVisible != RecyclerView.NO_POSITION &&
+                            lastVisible >= itemCount - 3
+                        ) {
+                            revealMoreHomeRows(recyclerView)
+                        }
+                    }
                     if (isLayout(PHONE)) {
                         // Fab is only relevant to Phone
                         if (dy > 0) { //check for scroll down
@@ -888,7 +1000,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 when (data) {
                     is Resource.Success -> {
                         val d = data.value
-                        (homeMasterRecycler.adapter as? ParentItemAdapter)?.submitList(d.values.map {
+                        // Perf2 #3: full list kept, TV submits
+                        // it in waves (see submitHomeRows).
+                        submitHomeRows(homeMasterRecycler, d.values.map {
                             it.copy(
                                 list = it.list.copy(list = it.list.list.toMutableList())
                             )
@@ -959,6 +1073,11 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             activity.navigate(R.id.navigation_downloads)
                         }
 
+                        // Perf2 #3: next success is a new home,
+                        // restart the TV row waves from the top.
+                        homeRowsFull = emptyList()
+                        homeRowsRevealed = HOME_INITIAL_ROWS_TV
+                        homeRowsRevealPending = false
                         (homeMasterRecycler.adapter as? ParentItemAdapter)?.apply {
                             submitList(null)
                             clearState()
@@ -970,6 +1089,11 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         homeLoading.isVisible = true
                         homeLoadingError.isVisible = false
                         homeMasterRecycler.isInvisible = true
+                        // Perf2 #3: next success is a new home,
+                        // restart the TV row waves from the top.
+                        homeRowsFull = emptyList()
+                        homeRowsRevealed = HOME_INITIAL_ROWS_TV
+                        homeRowsRevealPending = false
                         (homeMasterRecycler.adapter as? ParentItemAdapter)?.apply {
                             submitList(null)
                             clearState()

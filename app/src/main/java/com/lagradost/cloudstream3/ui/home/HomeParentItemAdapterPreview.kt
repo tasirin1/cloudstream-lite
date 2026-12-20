@@ -40,6 +40,7 @@ import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultViewModel2
 import com.lagradost.cloudstream3.ui.result.START_ACTION_RESUME_LATEST
 import com.lagradost.cloudstream3.ui.result.getId
+import com.lagradost.cloudstream3.ui.result.LinearListLayout
 import com.lagradost.cloudstream3.ui.result.setLinearListLayout
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_SHOW_METADATA
@@ -71,7 +72,7 @@ class HomeParentItemAdapterPreview(
         viewModel.popup(it)
     }, expandCallback = {
         viewModel.expand(it)
-    }) {
+    }, limitChildPrefetch = true) {
     override val headers = 1
     override fun onCreateHeader(parent: ViewGroup): ViewHolderState<Bundle> {
         val inflater = LayoutInflater.from(parent.context)
@@ -478,6 +479,23 @@ class HomeParentItemAdapterPreview(
                 nextLeft = R.id.nav_rail_view,
                 nextRight = FOCUS_SELF
             )
+
+            if (isLayout(TV)) {
+                // Perf2 #3: header rows follow the same rule
+                // as home rows on TV/STB — no prefetch binding
+                // (poster Coil loads) beyond the visible
+                // posters, one cached holder, and the preview
+                // pager keeps at most one off-screen backdrop
+                // page bound on each side.
+                previewViewpager.offscreenPageLimit = 1
+                listOf(resumeRecyclerView, bookmarkRecyclerView).forEach { row ->
+                    row.setItemViewCacheSize(1)
+                    row.layoutManager?.apply {
+                        isItemPrefetchEnabled = false
+                        (this as? LinearListLayout)?.initialPrefetchItemCount = 0
+                    }
+                }
+            }
 
             fixPaddingStatusbarMargin(topPadding)
 
