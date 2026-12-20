@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Audit-28: arrays whose labels are literals in
+         values/array.xml (the @string-referencing arrays
+         already localise through strings.xml). Item counts
+         must match the default arrays exactly: entries are
+         paired by index with their *_values arrays. -->
+
+    <array name="limit_title_pref_names">
+        <item>@string/none</item>
+        <item>16 karakter</item>
+        <item>32 karakter</item>
+        <item>64 karakter</item>
+        <item>128 karakter</item>
+        <item>Sembunyikan Judul</item>
+    </array>
+
+    <array name="video_buffer_length_names">
+        <item>@string/automatic</item>
+        <item>1 mnt</item>
+        <item>1 mnt 30 dtk</item>
+        <item>2 mnt</item>
+        <item>2 mnt 30 dtk</item>
+        <item>3 mnt</item>
+        <item>3 mnt 30 dtk</item>
+        <item>4 mnt</item>
+        <item>5 mnt</item>
+        <item>6 mnt</item>
+        <item>7 mnt</item>
+        <item>8 mnt</item>
+        <item>9 mnt</item>
+        <item>10 mnt</item>
+        <item>15 mnt</item>
+        <item>20 mnt</item>
+        <item>30 mnt</item>
+    </array>
+
+    <string-array name="extension_statuses">
+        <item>Mati</item>
+        <item>OK</item>
+        <item>Lambat</item>
+        <item>Beta</item>
+    </string-array>
+
+    <string-array name="subtitles_encoding_list" tools:ignore="TypographyDashes">
+        <item>@string/automatic</item>
+        <item>Universal (UTF-8)</item>
+        <item>Universal (UTF-16)</item>
+        <item>Universal (UTF-16 big endian)</item>
+        <item>Universal (UTF-16 little endian)</item>
+        <item>Universal, Tionghoa (GB18030)</item>
+        <item>Eropa Barat (Latin-9)</item>
+        <item>Eropa Barat (Windows-1252)</item>
+        <item>Eropa Barat (IBM 00850)</item>
+        <item>Eropa Timur (Latin-2)</item>
+        <item>Eropa Timur (Windows-1250)</item>
+        <item>Esperanto (Latin-3)</item>
+        <item>Nordik (Latin-6)</item>
+        <item>Sirilik (Windows-1251)</item>
+        <item>Rusia (KOI8-R)</item>
+        <item>Ukraina (KOI8-U)</item>
+        <item>Arab (ISO 8859-6)</item>
+        <item>Arab (Windows-1256)</item>
+        <item>Yunani (ISO 8859-7)</item>
+        <item>Yunani (Windows-1253)</item>
+        <item>Ibrani (ISO 8859-8)</item>
+        <item>Ibrani (Windows-1255)</item>
+        <item>Turki (ISO 8859-9)</item>
+        <item>Turki (Windows-1254)</item>
+        <item>Thai (TIS 620-2533/ISO 8859-11)</item>
+        <item>Thai (Windows-874)</item>
+        <item>Baltik (Latin-7)</item>
+        <item>Baltik (Windows-1257)</item>
+        <item>Keltik (Latin-8)</item>
+        <item>Eropa Tenggara (Latin-10)</item>
+        <item>Tionghoa Sederhana (ISO-2022-CN-EXT)</item>
+        <item>Unix Tionghoa Sederhana (EUC-CN)</item>
+        <item>Jepang (JIS 7-bit/ISO-2022-JP-2)</item>
+        <item>Unix Jepang (EUC-JP)</item>
+        <item>Jepang (Shift JIS)</item>
+        <item>Korea (EUC-KR/CP949)</item>
+        <item>Korea (ISO-2022-KR)</item>
+        <item>Tionghoa Tradisional (Big5)</item>
+        <item>Unix Tionghoa Tradisional (EUC-TW)</item>
+        <item>Tambahan Hong Kong (HKSCS)</item>
+        <item>Vietnam (VISCII)</item>
+        <item>Vietnam (Windows-1258)</item>
+    </string-array>
+</resources>
