@@ -1695,16 +1695,14 @@ class GeneratorPlayer : FullScreenPlayer() {
             viewModel.modifyState { this.addError(link) }
         }
 
-        val currentUrl =
-            currentSelectedLink?.let { it.first?.url ?: it.second?.uri?.toString() } ?: "unknown"
-        val headers = currentSelectedLink?.first?.headers?.toString() ?: "none"
-        val referer = currentSelectedLink?.first?.referer ?: "none"
+        // Audit-26 #31: never log the stream URL/headers/referer
+        // (signed URLs and auth headers leak into logcat).
         Log.e(
             TAG,
-            "playerError: $currentSelectedLink, " +
+            "playerError: ${currentSelectedLink?.first?.name} " +
+                    "(${currentSelectedLink?.first?.type}), " +
                     "type=${exception::class.qualifiedName}, " +
-                    "message=${exception.message}, url=$currentUrl, headers=$headers, " +
-                    "referer=$referer, position=${player.getPosition() ?: "unknown"}, " +
+                    "message=${exception.message}, position=${player.getPosition() ?: "unknown"}, " +
                     "duration=${player.getDuration() ?: "unknown"}, " +
                     "isPlaying=${player.getIsPlaying()}", exception
         )
