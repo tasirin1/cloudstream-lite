@@ -34,6 +34,7 @@ import com.lagradost.cloudstream3.extractors.D0000d
 import com.lagradost.cloudstream3.extractors.D000dCom
 import com.lagradost.cloudstream3.extractors.DBfilm
 import com.lagradost.cloudstream3.extractors.Dailymotion
+import com.lagradost.cloudstream3.extractors.helper.headersForTarget
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.cloudstream3.extractors.helper.resolvePublicHttpUrl
 import com.lagradost.cloudstream3.extractors.DatabaseGdrive
@@ -1042,7 +1043,71 @@ suspend fun loadExtractor(
         } else {
             urlAllowed(link.url)
         }
-        if (allowed) callback(link)
+        if (!allowed) return@guardedCallback
+
+        // Audit-27 #7: the link URL was vetted, but its
+        // side URLs were not — a public embed could hand
+        // the player a LAN DRM licenseUrl (POSTed to by
+        // HttpMediaDrmCallback) or LAN audioTracks, and
+        // credential headers minted for the embed host
+        // rode along to whatever host the link named.
+        // Resolve relative side URLs against the page,
+        // drop audio tracks that leave the public
+        // internet, drop the whole link when its license
+        // URL does, and strip sensitive headers whenever
+        // the target host differs from the page host
+        // (same rule as getPublic/HLS, Audit-26 #47).
+        fun resolveSideUrl(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            return if (isPublicHttpUrl(currentUrl)) {
+                resolvePublicHttpUrl(trimmed, currentUrl)
+            } else {
+                try {
+                    HlsPlaylistParser.UrlUtil
+                        .resolveToUrl(currentUrl, trimmed).toString()
+                        .takeIf { urlAllowed(it) }
+                } catch (e: Exception) {
+                    null
+                }
+            }
+        }
+        link.audioTracks = link.audioTracks.mapNotNull { track ->
+            val resolved = resolveSideUrl(track.url)
+                ?: return@mapNotNull null
+            track.url = resolved
+            track.headers = track.headers?.let {
+                headersForTarget(it, currentUrl, resolved)
+            }
+            track
+        }
+        if (link is DrmExtractorLink) {
+            val license = link.licenseUrl
+            if (!license.isNullOrBlank()) {
+                val resolved = resolveSideUrl(license)
+                    ?: return@guardedCallback
+                link.licenseUrl = resolved
+                val params = headersForTarget(
+                    link.keyRequestParameters, currentUrl, resolved
+                )
+                if (params.size != link.keyRequestParameters.size) {
+                    link.keyRequestParameters = HashMap(params)
+                }
+            }
+        }
+        val headerTarget = if (link is ExtractorLinkPlayList) {
+            link.playlist.firstOrNull()?.url
+        } else {
+            link.url
+        }
+        if (!headerTarget.isNullOrBlank() &&
+            !headerTarget.startsWith("magnet:", ignoreCase = true)
+        ) {
+            link.headers = headersForTarget(
+                link.headers, currentUrl, headerTarget
+            )
+        }
+        callback(link)
     }
     val compareUrl = normalizeExtractorMatchUrl(currentUrl)
 
