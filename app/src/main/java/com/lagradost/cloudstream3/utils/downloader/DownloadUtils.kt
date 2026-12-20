@@ -44,6 +44,14 @@ object DownloadUtils {
         ): Boolean = size > 32
     }
     private const val FAILED_BITMAP_RETRY_MS = 10 * 60 * 1000L
+    // Audit-27: striped locks for in-flight poster fetches.
+    // On a cache miss every concurrent caller (progress
+    // notifications ~1x/sec per download, several downloads
+    // sharing a poster) fetched the same URL at once; the
+    // cache/failed checks above only help after the first
+    // fetch lands. Same key always maps to the same stripe,
+    // waiters re-check the cache inside and reuse it.
+    private val bitmapFetchStripes = Array(64) { Any() }
     // Notification/media large icons never need a full-size
     // poster; decoding one held megabytes per cached bitmap.
     private const val MAX_BITMAP_PX = 512
@@ -61,6 +69,25 @@ object DownloadUtils {
             if (headers.isNullOrEmpty()) ""
             else "#" + headers.entries.sortedBy { it.key }
                 .joinToString("&") { "${it.key}=${it.value}" }
+        synchronized(cachedBitmaps) { cachedBitmaps[cacheKey] }?.let {
+            return@safe it
+        }
+        synchronized(failedBitmaps) {
+            val failedAt = failedBitmaps[cacheKey]
+            if (failedAt != null &&
+                System.currentTimeMillis() - failedAt < FAILED_BITMAP_RETRY_MS
+            ) {
+                return@safe null
+            }
+        }
+
+        val stripe = bitmapFetchStripes[
+            (cacheKey.hashCode() and Int.MAX_VALUE) % bitmapFetchStripes.size
+        ]
+        synchronized(stripe) {
+        // Audit-27: re-check inside the stripe — the caller
+        // ahead of us may have just cached this poster (or
+        // recorded its failure).
         synchronized(cachedBitmaps) { cachedBitmaps[cacheKey] }?.let {
             return@safe it
         }
@@ -107,6 +134,7 @@ object DownloadUtils {
         }
 
         return@safe bitmap
+        }
     }
 
     //calculate the time
