@@ -33,6 +33,7 @@ import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.puttingAll
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.collections.immutable.toPersistentSet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -515,11 +516,19 @@ class ExtensionsViewModel2(
 
             ExtensionsAction.ClearPluginSearch -> {
                 updateState {
-                    val newPluginFilter = pluginFilter.copy(repository = null)
+                    // Audit-28: clearing only the repository
+                    // left the query, type and language filters
+                    // (and query sorting) in effect, so the
+                    // "cleared" list stayed filtered. Reset the
+                    // whole filter and the sorting.
+                    val newPluginFilter = FilterPlugin()
                     copy(
                         searchPlugins = false,
                         pluginFilter = newPluginFilter,
-                        plugins = plugins.filteringBy(newPluginFilter),
+                        plugins = plugins.searchBy(
+                            newSorting = SortByName { it.info.name },
+                            newFilter = newPluginFilter
+                        ),
                     )
                 }
             }
@@ -983,6 +992,19 @@ class ExtensionsViewModel2(
                 }
             )
         }.onFailure { t ->
+            if (t is CancellationException) {
+                // Audit-28: runCatching swallowed cancellation
+                // and reported it as a failed download; the
+                // caller (update-all counting, cancel) must
+                // see the cancellation. Reset the stuck
+                // Downloading status first.
+                updateState {
+                    copy(plugins = plugins.updating(plugin.uuid) {
+                        copy(status = PluginStatus.Idle)
+                    })
+                }
+                throw t
+            }
             updateState {
                 copy(plugins = plugins.updating(plugin.uuid) {
                     copy(status = PluginStatus.Failed(t))
