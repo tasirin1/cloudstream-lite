@@ -167,17 +167,6 @@ class SubtitlesFragment : BaseDialogFragment<SubtitleSettingsBinding>(
 ) {
     companion object {
         val applyStyleEvent = Event<SaveCaptionStyle>()
-
-        // Audit-26 #39: createFromFile/getFont ran on every style
-        // application. Cache by path+mtime+length (custom) and by
-        // resource id (bundled); a replaced custom font file
-        // changes mtime/length and misses the cache.
-        private val typefaceCache = HashMap<String, Typeface>()
-
-        private fun cachedTypeface(key: String, load: () -> Typeface?): Typeface? =
-            synchronized(typefaceCache) {
-                typefaceCache[key] ?: load()?.also { typefaceCache[key] = it }
-            }
         private val captionRegex = Regex("""(-\s?|)[\[({][\S\s]*?[])}]\s*""")
 
         fun setSubtitleViewStyle(
@@ -285,24 +274,24 @@ class SubtitlesFragment : BaseDialogFragment<SubtitleSettingsBinding>(
                 data.windowColor,
                 data.edgeType,
                 data.edgeColor,
-                data.typefaceFilePath?.let { path ->
-                    val file = File(path)
-                    cachedTypeface("file:$path:${file.lastModified()}:${file.length()}") {
-                        try {
-                            Typeface.createFromFile(file)
-                        } catch (_: Exception) {
-                            null
-                        }
+                data.typefaceFilePath?.let {
+                    try {
+                        // RuntimeException: Font asset not found
+                        // Fuck android, they have no good way to load a font from a uri without a copy
+                        Typeface.createFromFile(File(it))
+                    } catch (_: Exception) {
+                        null
                     }
                 } ?: data.font?.let { font ->
                     if(font.resource != 0) {
-                        cachedTypeface("res:${font.resource}") {
-                            try {
-                                ResourcesCompat.getFont(this, font.resource)
-                            } catch (_ : Throwable) {
-                                null
-                            }
-                        } ?: Typeface.SANS_SERIF
+                        try {
+                            ResourcesCompat.getFont(
+                                this,
+                                font.resource
+                            )
+                        } catch (_ : Throwable) {
+                            Typeface.SANS_SERIF
+                        }
                     } else {
                         Typeface.SANS_SERIF
                     }
