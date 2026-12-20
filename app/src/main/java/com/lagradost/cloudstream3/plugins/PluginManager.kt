@@ -992,9 +992,6 @@ object PluginManager {
                 pluginClass.getDeclaredConstructor().newInstance() as BasePlugin
             loadedInstance = pluginInstance
 
-            // Sets with the proper version
-            setPluginData(data.copy(version = version))
-
             if (synchronized(plugins) { plugins.containsKey(filePath) }) {
                 Log.i(TAG, "Plugin with name $name already exists")
                 currentlyLoading = null
@@ -1031,6 +1028,11 @@ object PluginManager {
             } else {
                 pluginInstance.load()
             }
+            // Audit-25 #12: persist the plugin record only after
+            // load() succeeded — writing it before meant a plugin
+            // whose load() threw was still registered with the new
+            // version, so update checks considered it installed.
+            setPluginData(data.copy(version = version))
             Log.i(TAG, "Loaded plugin ${data.internalName} successfully")
             currentlyLoading = null
             true
