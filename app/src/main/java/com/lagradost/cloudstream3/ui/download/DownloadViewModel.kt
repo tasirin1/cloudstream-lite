@@ -366,13 +366,24 @@ class DownloadViewModel : ViewModel() {
             // as a download so its header survives too.
             val hasResumePackage = getDownloadResumePackage(context, child.id) != null ||
                 getDownloadQueuePackage(context, child.id) != null
+            // Audit-28 #8: queued/active pending downloads have
+            // no resume key yet (written at start) — the queue
+            // and instance lists are the pending truth.
+            val isPending = hasResumePackage ||
+                DownloadQueueManager.queue.value.any { it.id == child.id } ||
+                downloadInstances.value.any {
+                    it.downloadQueueWrapper.id == child.id &&
+                        !it.isCompleted && !it.isFailed &&
+                        !it.isCancelled && !it.isSuperseded
+                }
 
             if (childFile == null) {
                 // It may not be a redundant child if something is currently downloading.
                 // DOWNLOAD_EPISODE_CACHE gets created before KEY_DOWNLOAD_INFO in the downloader
                 // leading to valid situations where getDownloadFileInfo is null, but we do not want to remove DOWNLOAD_EPISODE_CACHE
-                if (hasResumePackage) {
+                if (isPending) {
                     totalDownloads.merge(child.parentId, 1, Int::plus)
+                    unknownTotalParents.add(child.parentId)
                 } else if (!DownloadQueueService.isRunning && downloadInstances.value.isEmpty() && DownloadQueueManager.queue.value.isEmpty()) {
                     redundantDownloads.add(child.parentId to child.id)
                 }
@@ -386,8 +397,9 @@ class DownloadViewModel : ViewModel() {
                 // a permanent ghost entry the user could not see
                 // or delete. Treat them like missing file info
                 // above: redundant when nothing is downloading.
-                if (hasResumePackage) {
+                if (isPending) {
                     totalDownloads.merge(child.parentId, 1, Int::plus)
+                    unknownTotalParents.add(child.parentId)
                 } else if (!DownloadQueueService.isRunning && downloadInstances.value.isEmpty() && DownloadQueueManager.queue.value.isEmpty()) {
                     redundantDownloads.add(child.parentId to child.id)
                 }
@@ -438,7 +450,9 @@ class DownloadViewModel : ViewModel() {
             val bytes = totalBytesUsedByChild[it.id] ?: 0
             val currentBytes = currentBytesUsedByChild[it.id] ?: 0
 
-            if (bytes <= 0 || downloads <= 0) {
+            // Audit-28 #8: a pending download has downloads > 0
+            // with 0 bytes; filtering on bytes hid it.
+            if (downloads <= 0) {
                 return@mapNotNull null
             }
 
@@ -499,7 +513,30 @@ class DownloadViewModel : ViewModel() {
                 context.getKey<DownloadObjects.DownloadEpisodeCached>(key)
             }.mapNotNull {
                 val isSelected = selectedItemIds.value?.contains(it.id) ?: false
-                val info = getDownloadFileInfo(context, it.id) ?: return@mapNotNull null
+                val info = getDownloadFileInfo(context, it.id)
+                if (info == null) {
+                    // Audit-28 #8: pending child with no file
+                    // yet still shows (0 / unknown); a cancelled
+                    // ghost cache entry does not, because it is
+                    // in neither queue, instances, nor resume.
+                    val isPending =
+                        DownloadQueueManager.queue.value.any { q -> q.id == it.id } ||
+                            downloadInstances.value.any { instance ->
+                                instance.downloadQueueWrapper.id == it.id &&
+                                    !instance.isCompleted && !instance.isFailed &&
+                                    !instance.isCancelled && !instance.isSuperseded
+                            } ||
+                            getDownloadResumePackage(context, it.id) != null ||
+                            getDownloadQueuePackage(context, it.id) != null
+                    if (!isPending) return@mapNotNull null
+                    return@mapNotNull VisualDownloadCached.Child(
+                        currentBytes = 0,
+                        totalBytes = 0,
+                        isSelected = isSelected,
+                        data = it,
+                        isComplete = false,
+                    )
+                }
                 VisualDownloadCached.Child(
                     currentBytes = info.fileLength,
                     // Audit-28 #6: unfinished + estimate/unknown

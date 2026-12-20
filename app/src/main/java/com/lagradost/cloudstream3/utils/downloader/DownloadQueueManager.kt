@@ -16,6 +16,9 @@ import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.services.DownloadQueueService
 import com.lagradost.cloudstream3.services.DownloadQueueService.Companion.downloadInstances
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.DOWNLOAD_EPISODE_CACHE
+import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
+import com.lagradost.cloudstream3.utils.DataStore.getFolderName
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadQueueWrapper
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.KEY_RESUME_IN_QUEUE
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadStatus
@@ -429,9 +432,98 @@ object DownloadQueueManager {
         if (isComplete) return@safe
 
         if (add(downloadQueueWrapper)) {
+            // Audit-28 #8: write the visual header/episode
+            // cache at queue time, not only when the download
+            // starts — a pending (queued) download was
+            // invisible in Downloads until it popped. The
+            // start path rewrites the same keys with the same
+            // values; a queued cancel leaves the cache for the
+            // redundant-key pruning, and the pending display
+            // checks queue/instance presence, so no ghost.
+            writePendingVisualCache(downloadQueueWrapper)
             setQueueStatus(downloadQueueWrapper.id, VideoDownloadManager.DownloadType.IsPending)
             startQueueService(context)
         }
+    }
+
+    private fun writePendingVisualCache(wrapper: DownloadQueueWrapper) {
+        val now = System.currentTimeMillis()
+        val item = wrapper.downloadItem
+        if (item != null) {
+            setKey(
+                DOWNLOAD_HEADER_CACHE,
+                item.resultId.toString(),
+                DownloadObjects.DownloadHeaderCached(
+                    apiName = item.apiName,
+                    url = item.resultUrl,
+                    type = item.resultType,
+                    name = item.resultName,
+                    poster = item.resultPoster,
+                    id = item.resultId,
+                    cacheTime = now,
+                )
+            )
+            setKey(
+                getFolderName(
+                    DOWNLOAD_EPISODE_CACHE,
+                    item.resultId.toString()
+                ),
+                item.episode.id.toString(),
+                DownloadObjects.DownloadEpisodeCached(
+                    name = item.episode.name,
+                    poster = item.episode.poster,
+                    episode = item.episode.episode,
+                    season = item.episode.season,
+                    id = item.episode.id,
+                    parentId = item.episode.parentId,
+                    score = item.episode.score,
+                    description = item.episode.description,
+                    cacheTime = now,
+                )
+            )
+            return
+        }
+        val ep = wrapper.resumePackage?.item?.ep ?: return
+        // Resume packages normally already have a header from
+        // the first start; only fill a missing one (its result
+        // URL is not stored in the package).
+        if (getKey<DownloadObjects.DownloadHeaderCached>(
+                DOWNLOAD_HEADER_CACHE,
+                ep.parentId.toString()
+            ) == null && ep.type != null
+        ) {
+            setKey(
+                DOWNLOAD_HEADER_CACHE,
+                ep.parentId.toString(),
+                DownloadObjects.DownloadHeaderCached(
+                    apiName = ep.sourceApiName ?: "",
+                    url = "",
+                    type = ep.type,
+                    name = ep.mainName,
+                    poster = ep.poster,
+                    id = ep.parentId,
+                    cacheTime = now,
+                )
+            )
+        }
+        setKey(
+            getFolderName(
+                DOWNLOAD_EPISODE_CACHE,
+                ep.parentId.toString()
+            ),
+            ep.id.toString(),
+            DownloadObjects.DownloadEpisodeCached(
+                name = ep.name,
+                poster = ep.poster,
+                episode = ep.episode ?: 0,
+                season = ep.season,
+                id = ep.id,
+                parentId = ep.parentId,
+                score = null,
+                description = null,
+                cacheTime = now,
+            )
+        )
     }
 
 

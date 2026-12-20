@@ -154,6 +154,10 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
             } else {
                 baseText
             }
+            // Audit-28 #8: pending/active changes refresh the
+            // header list too, so a queued download appears
+            // (and a finished one updates) without re-entering.
+            downloadViewModel.updateHeaderList(context)
         }
 
         observe(downloadViewModel.selectedBytes) {
