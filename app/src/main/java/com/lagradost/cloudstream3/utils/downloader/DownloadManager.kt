@@ -1043,6 +1043,9 @@ object VideoDownloadManager {
         // whether the remote file is still the same content the
         // partial bytes came from.
         val contentValidator: String? = null,
+        // Audit-26 #30: declared media type from HEAD/probe,
+        // for rejecting error pages served as the file.
+        val contentType: String? = null,
     ) {
         val size get() = chuckStartByte.size
 
@@ -1269,7 +1272,7 @@ object VideoDownloadManager {
         headers: Map<String, String>,
         referer: String,
         knownLength: Long?,
-        onProbe: (length: Long?, validator: String?) -> Unit,
+        onProbe: (length: Long?, validator: String?, contentType: String?) -> Unit,
     ): Boolean {
         val getRequest = app.get(
             url,
@@ -1306,7 +1309,8 @@ object VideoDownloadManager {
             onProbe(
                 length,
                 getRequest.headers["ETag"]
-                    ?: getRequest.headers["Last-Modified"]
+                    ?: getRequest.headers["Last-Modified"],
+                getRequest.headers["Content-Type"]
             )
             // supports range if status is partial content
             // https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/206
@@ -1346,11 +1350,13 @@ object VideoDownloadManager {
         var contentLength = if (headOk) headRequest.size else null
         if (contentLength != null && contentLength <= 0) contentLength = null
         var probeValidator: String? = null
+        var probeContentType: String? = null
 
         val hasRangeSupport = when {
-            !headOk -> probeRangeSupport(url, headers, referer, contentLength) { length, validator ->
+            !headOk -> probeRangeSupport(url, headers, referer, contentLength) { length, validator, contentType ->
                 contentLength = length
                 probeValidator = validator
+                probeContentType = contentType
             }
             // server has stated it has no support
             headRequest.headers["Accept-Ranges"]?.lowercase()?.trim() == "none" -> false
@@ -1362,9 +1368,10 @@ object VideoDownloadManager {
                 headRequest.headers["Accept-Ranges"]?.let { range ->
                     Log.v(TAG, "Unknown Accept-Ranges tag: $range")
                 }
-                probeRangeSupport(url, headers, referer, contentLength) { length, validator ->
+                probeRangeSupport(url, headers, referer, contentLength) { length, validator, contentType ->
                     if (contentLength == null) contentLength = length
                     probeValidator = validator
+                    probeContentType = contentType
                 }
             }
         }
@@ -1446,7 +1453,10 @@ object VideoDownloadManager {
             contentValidator = if (headOk) {
                 headRequest.headers["ETag"]
                     ?: headRequest.headers["Last-Modified"]
-            } else null ?: probeValidator
+            } else null ?: probeValidator,
+            contentType = if (headOk) {
+                headRequest.headers["Content-Type"] ?: probeContentType
+            } else probeContentType
         )
     }
 
@@ -1523,6 +1533,27 @@ object VideoDownloadManager {
                     )
                 )
             )
+
+            // Audit-26 #30: an HTML/JSON error or geo-block
+            // page served with HTTP 200 (and a plausible
+            // Content-Length) was downloaded and marked done as
+            // an .mp4. The declared type is not proof of
+            // validity, but text/html is never a video or
+            // subtitle file, and application/json is never the
+            // mp4 this path writes.
+            val declaredType = items.contentType
+                ?.substringBefore(';')?.trim()?.lowercase()
+            if (declaredType == "text/html" ||
+                declaredType == "application/xhtml+xml" ||
+                (extension == "mp4" && declaredType == "application/json")
+            ) {
+                fileStream.closeQuietly()
+                if (stream.startAt <= 0) {
+                    metadata.onDelete()
+                    stream.delete()
+                }
+                return@withContext DOWNLOAD_INVALID_INPUT
+            }
 
             // too short file, treat it as a invalid link
             if (items.totalLength != null && items.totalLength < minimumSize) {
@@ -1827,8 +1858,19 @@ object VideoDownloadManager {
             // (the partial file is kept for resume, like other
             // failures) instead of reporting success
             val knownTotal = metadata.totalBytes
-            if (knownTotal != null &&
-                (metadata.bytesWritten < knownTotal || pendingData.isNotEmpty())
+            // Audit-26 #30: a pending gap means missing bytes
+            // in the middle regardless of whether the total was
+            // known (the old check only looked when it was), and
+            // a gross overshoot past the declared total means
+            // the tail is not this file. A small overshoot is
+            // tolerated: some hosts understate Content-Length
+            // on HEAD while serving the real, longer file.
+            val overshootLimit = knownTotal?.let {
+                it + maxOf(1_048_576L, it / 100)
+            }
+            if (pendingData.isNotEmpty() ||
+                (knownTotal != null && metadata.bytesWritten < knownTotal) ||
+                (overshootLimit != null && metadata.bytesWritten > overshootLimit)
             ) {
                 metadata.type = DownloadType.IsFailed
                 return@withContext metadata.failedStatus()
@@ -2204,7 +2246,13 @@ object VideoDownloadManager {
             // while segments are missing. A segment dropped on a
             // cancellation race used to leave a hole in the file yet
             // report success, and the file was never resumed.
-            if (metadata.hlsWrittenProgress < items.size) {
+            if (metadata.hlsWrittenProgress < items.size ||
+                pendingData.isNotEmpty() ||
+                metadata.bytesWritten <= 0
+            ) {
+                // Audit-26 #30: all segments "written" but zero
+                // bytes (or unwritten pending segments) is not
+                // a finished file.
                 metadata.type = DownloadType.IsFailed
                 return@withContext metadata.failedStatus()
             }
