@@ -291,9 +291,7 @@ object SettingsGeneralScreen : SearchableSettings {
                                             context, true
                                         )
                                 } else {
-                                    PluginManager.getPluginsLocal().forEach {
-                                        PluginManager.unloadPlugin(it.filePath)
-                                    }
+                                    PluginManager.unloadAllLocalPlugins()
                                     com.lagradost.cloudstream3.MainActivity
                                         .afterPluginsLoadedEvent.invoke(true)
                                 }

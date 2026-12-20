@@ -522,6 +522,33 @@ object PluginManager {
         }
     }
 
+    private fun filesContentEqual(a: File, b: File): Boolean {
+        if (a.length() != b.length()) return false
+        a.inputStream().buffered(64 * 1024).use { inputA ->
+            b.inputStream().buffered(64 * 1024).use { inputB ->
+                val bufA = ByteArray(64 * 1024)
+                val bufB = ByteArray(64 * 1024)
+                while (true) {
+                    val readA = inputA.read(bufA)
+                    if (readA < 0) return inputB.read() < 0
+                    var offset = 0
+                    while (offset < readA) {
+                        val readB = inputB.read(bufB, offset, readA - offset)
+                        if (readB < 0) return false
+                        offset += readB
+                    }
+                    if (!bufA.contentEquals(bufB)) {
+                        // contentEquals compares whole buffers;
+                        // tail beyond readA may differ stale data.
+                        for (i in 0 until readA) {
+                            if (bufA[i] != bufB[i]) return false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private suspend fun maybeLoadPlugin(context: Context, file: File) {
         val name = file.name
         // Audit-25 #41: .CS3/.ZIP from a file manager were
@@ -917,7 +944,24 @@ object PluginManager {
     @Suppress("FunctionName")
     @InternalAPI
     @Throws
-    suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(context: Context, forceReload: Boolean) {
+    // Audit-26 #62: serializes local load/unload so rapid
+    // toggle flips cannot interleave load-after-unload.
+    private val localPluginMutex = Mutex()
+
+    suspend fun unloadAllLocalPlugins() {
+        localPluginMutex.withLock {
+            getPluginsLocal().forEach { unloadPlugin(it.filePath) }
+        }
+    }
+
+    suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(
+        context: Context,
+        forceReload: Boolean
+    ) = localPluginMutex.withLock {
+        loadAllLocalPluginsLocked(context, forceReload)
+    }
+
+    private suspend fun loadAllLocalPluginsLocked(context: Context, forceReload: Boolean) {
         assertNonRecursiveCallstack()
 
         // Audit-23 #34: safe mode must gate every entry point,
@@ -995,16 +1039,41 @@ object PluginManager {
                 // Plugin files are a few MB; comparing SHA-256 is
                 // cheap and definitive. A hash failure counts as
                 // "changed" (re-copy from the source).
+                // Audit-26 #62: size first, then a streaming
+                // byte compare with early exit — hashing BOTH
+                // files fully (the old way) read every byte
+                // twice even when sizes already differed.
                 val needsCopy = !destinationFile.exists() ||
-                    runCatching { sha256(destinationFile) != sha256(file) }
-                        .getOrDefault(true)
+                    destinationFile.length() != file.length() ||
+                    !runCatching { filesContentEqual(destinationFile, file) }
+                        .getOrDefault(false)
                 if (needsCopy) {
-
-                    // Copy the file to the app-specific plugin directory
-                    file.copyTo(destinationFile, overwrite = true)
-
-                    // After copying, set the destination file's modification time
-                    // to match the source file.
+                    // Copy via temp + move: copyTo(overwrite)
+                    // truncated the destination in place, so a
+                    // crash mid-copy (or overwriting a mapped
+                    // dex) corrupted the installed copy.
+                    val tmp = File(pluginDirectory, file.name + ".tmp")
+                    try {
+                        file.inputStream().use { input ->
+                            tmp.outputStream().use { output ->
+                                input.copyTo(output, 64 * 1024)
+                            }
+                        }
+                        try {
+                            Files.move(
+                                tmp.toPath(), destinationFile.toPath(),
+                                StandardCopyOption.REPLACE_EXISTING,
+                                StandardCopyOption.ATOMIC_MOVE
+                            )
+                        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                            Files.move(
+                                tmp.toPath(), destinationFile.toPath(),
+                                StandardCopyOption.REPLACE_EXISTING
+                            )
+                        }
+                    } finally {
+                        tmp.delete()
+                    }
                     destinationFile.setLastModified(file.lastModified())
                 }
 
