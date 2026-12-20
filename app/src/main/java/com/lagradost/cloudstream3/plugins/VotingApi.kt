@@ -36,13 +36,19 @@ object VotingApi {
     // or lose entries. ConcurrentHashMap makes each operation
     // safe; the remaining getVotes race can only cause a
     // duplicate idempotent fetch.
-    private val votesCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    // Audit-26 #75: cache entries expire (votes never
+    // refreshed for the process lifetime) and a failed fetch
+    // is not cached as a real 0.
+    private val votesCache =
+        java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Int>>()
+    private const val VOTES_TTL_MS = 15 * 60 * 1000L
 
-    private suspend fun readVote(pluginUrl: String): Int {
+    private suspend fun readVote(pluginUrl: String): Int? {
         val id = transformUrl(pluginUrl)
         val url = "$API_DOMAIN/get-total/$id"
         Log.d(LOGKEY, "Requesting GET: $url")
-        return app.get(url).parsedSafe<CountifyResult>()?.count ?: 0
+        return app.get(url).parsedSafe<CountifyResult>()?.count
+            ?.coerceAtLeast(0)
     }
 
     private suspend fun writeVote(pluginUrl: String): Boolean {
@@ -53,10 +59,17 @@ object VotingApi {
             .parsedSafe<CountifyResult>()?.count != null
     }
 
-    suspend fun getVotes(pluginUrl: String): Int =
-        votesCache[pluginUrl] ?: readVote(pluginUrl).also {
-            votesCache[pluginUrl] = it
+    suspend fun getVotes(pluginUrl: String): Int {
+        votesCache[pluginUrl]?.let { (at, count) ->
+            if (System.currentTimeMillis() - at <= VOTES_TTL_MS) {
+                return count
+            }
         }
+        val fresh = readVote(pluginUrl)
+            ?: return votesCache[pluginUrl]?.second ?: 0
+        votesCache[pluginUrl] = System.currentTimeMillis() to fresh
+        return fresh
+    }
 
     fun hasVoted(pluginUrl: String): Boolean =
         getKey<Boolean>("cs3-votes/${transformUrl(pluginUrl)}") ?: false
@@ -92,7 +105,8 @@ object VotingApi {
 
             if (writeVote(pluginUrl)) {
                 setKey("cs3-votes/${transformUrl(pluginUrl)}", true)
-                votesCache[pluginUrl] = votesCache[pluginUrl]?.plus(1) ?: 1
+                votesCache[pluginUrl] = System.currentTimeMillis() to
+                    ((votesCache[pluginUrl]?.second ?: 0) + 1)
             }
 
             return getVotes(pluginUrl)
