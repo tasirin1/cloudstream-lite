@@ -176,6 +176,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     var selectedSearchTypes = mutableListOf<TvType>()
     var selectedApis = mutableSetOf<String>()
 
+    // Audit-26 #2: a query submitted before the deferred
+    // plugin load finished searched only the startup-loaded
+    // provider (usually none) and stayed empty; remember it
+    // and re-run once plugins arrive.
+    private var pendingQueryAfterPluginLoad: String? = null
+
     /**
      * Will filter all providers by preferred media and selectedSearchTypes.
      * If that results in no available providers then only filter
@@ -184,6 +190,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     fun search(query: String?) {
         if (query == null) return
         // Perf2 #1: searching is a first use of all providers.
+        if (!PluginManager.deferredPluginsLoaded && query.isNotBlank()) {
+            pendingQueryAfterPluginLoad = query
+        }
         PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded()
         searchViewModel.clearSuggestions()
         // don't resume state from prev search
@@ -220,6 +229,17 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     private fun reloadRepos(success: Boolean = false) = main {
         searchViewModel.reloadRepos()
+        // Audit-26 #2: provider picker chips/list above are
+        // rebuilt from the now-loaded providers; also re-run
+        // the query that raced the deferred load.
+        if (PluginManager.deferredPluginsLoaded) {
+            pendingQueryAfterPluginLoad?.let { pending ->
+                pendingQueryAfterPluginLoad = null
+                if (binding?.mainSearch?.query?.toString() == pending) {
+                    search(pending)
+                }
+            }
+        }
         context?.filterProviderByPreferredMedia()?.let { validAPIs ->
             bindChips(
                 binding?.tvtypesChipsScroll?.tvtypesChips,
@@ -253,6 +273,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         binding: FragmentSearchBinding,
         savedInstanceState: Bundle?
     ) {
+        // Audit-26 #2: opening search (incl. its provider
+        // picker) is first use — start the deferred load now
+        // instead of on first submit, so the picker is not
+        // empty when opened immediately.
+        PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded()
         reloadRepos()
         binding.apply {
             val adapter =

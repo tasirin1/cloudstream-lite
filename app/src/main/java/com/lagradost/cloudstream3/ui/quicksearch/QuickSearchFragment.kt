@@ -92,6 +92,8 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
     }
 
     private var providers: Set<String>? = null
+    // Audit-26 #2: query that raced the deferred plugin load.
+    private var pendingSearch: Triple<Context?, String, Boolean>? = null
     private lateinit var searchViewModel: SearchViewModel
 
     private var bottomSheetDialog: BottomSheetDialog? = null
@@ -131,6 +133,9 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
 
     fun search(context: Context?, query: String, isQuickSearch: Boolean): Boolean {
         // Perf2 #1: searching is a first use of all providers.
+        if (!PluginManager.deferredPluginsLoaded && query.isNotBlank()) {
+            pendingSearch = Triple(context?.applicationContext, query, isQuickSearch)
+        }
         PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded()
         (providers ?: context?.filterProviderByPreferredMedia(hasHomePageIsRequired = false)
             ?.map { it.name }?.toSet())?.let { active ->
@@ -153,6 +158,12 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
     // whole lifetime. Mirror SearchFragment.
     private fun reloadRepos(success: Boolean = false) {
         searchViewModel.reloadRepos()
+        if (PluginManager.deferredPluginsLoaded) {
+            pendingSearch?.let { (ctx, query, quick) ->
+                pendingSearch = null
+                search(ctx, query, quick)
+            }
+        }
     }
 
     override fun onResume() {
