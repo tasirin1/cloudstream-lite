@@ -208,7 +208,18 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
             val settings = ctx.getApiSettings()
 
-            val notFilteredBySelectedTypes = selectedApis.filter { name ->
+            // Audit-28 #6: the default (all-providers) mode
+            // used to pass providersActive = null, skipping
+            // the language, preferred-media and selected-type
+            // filters entirely — NSFW-only and wrong-type
+            // providers were swept in exactly when the user
+            // had not picked an explicit provider set. The
+            // candidate set is every language-active provider;
+            // the same filters then apply as for an explicit
+            // selection.
+            val candidateApis =
+                if (selectedApis.isEmpty()) settings else selectedApis
+            val notFilteredBySelectedTypes = candidateApis.filter { name ->
                 settings.contains(name)
             }.map { name ->
                 name to getApiFromNameNull(name)?.supportedTypes
@@ -218,14 +229,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
             searchViewModel.searchAndCancel(
                 query = query,
-                // Empty selectedApis is the persisted
-                // "all providers" sentinel -> null. A non-empty
-                // selection filtering to zero stays empty =
-                // search none, never sweep all (#80).
-                providersActive = if (selectedApis.isEmpty()) null else
-                    notFilteredBySelectedTypes.filter { (_, types) ->
-                        types?.any { selectedSearchTypes.contains(it) } == true
-                    }.map { it.first }.toSet()
+                // Filtering down to zero stays empty = search
+                // none, never sweep all (Audit-26 #80/#27).
+                providersActive = notFilteredBySelectedTypes.filter { (_, types) ->
+                    types?.any { selectedSearchTypes.contains(it) } == true
+                }.map { it.first }.toSet()
             )
         }
     }
@@ -592,8 +600,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         // on screen when a (simple-mode) search
                         // returned nothing, presented as if they
                         // matched the new query.
+                        // Audit-28 #6: the simple/default mode
+                        // submitted the raw list — the film
+                        // quality and dub/sub filters the
+                        // advanced mode applies were skipped.
+                        val filtered = (context?.filterSearchResultByFilmQuality(data.list)
+                            ?: data.list).filterSearchResponse()
                         (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(
-                            data.list
+                            filtered
                         )
                     }
                     searchExitIcon?.alpha = 1f
@@ -630,7 +644,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     val newItems = sortedList.map { (providerName, providerData) ->
                         val dataList = providerData.list
                         val dataListFiltered =
-                            context?.filterSearchResultByFilmQuality(dataList) ?: dataList
+                            (context?.filterSearchResultByFilmQuality(dataList)
+                                ?: dataList).filterSearchResponse()
 
                         val homePageList = HomePageList(
                             providerName,
