@@ -431,6 +431,51 @@ object M3u8Helper2 {
         return false
     }
 
+    // Audit-27 (Rendah): variants without RESOLUTION (or
+    // with only a width) were labelled Unknown quality and
+    // scored with height = -1 in selection, so a 1080p
+    // variant could lose to a 360p one. Estimate from
+    // width (16:9 snap to a standard rung) or, failing
+    // that, from bandwidth with conservative tiers.
+    private fun effectiveQuality(
+        format: HlsPlaylistParser.Format,
+    ): Int? {
+        if (format.height > 0) return format.height
+        if (format.width > 0) {
+            val estimated = format.width * 9 / 16
+            val rungs = listOf(
+                144, 240, 360, 480, 540, 720, 1080, 1440, 2160
+            )
+            return rungs.minByOrNull {
+                kotlin.math.abs(it - estimated)
+            } ?: estimated
+        }
+        val bitrate = maxOf(format.averageBitrate, format.bitrate)
+        return when {
+            bitrate >= 12_000_000 -> 1080
+            bitrate >= 5_000_000 -> 720
+            bitrate >= 2_500_000 -> 480
+            bitrate >= 1_200_000 -> 360
+            bitrate >= 600_000 -> 240
+            bitrate > 0 -> 144
+            else -> null
+        }
+    }
+
+    private fun variantScore(
+        variant: HlsPlaylistParser.Variant,
+    ): Long {
+        val height = effectiveQuality(variant.format) ?: 0
+        val width = if (variant.format.width > 0) {
+            variant.format.width
+        } else {
+            height * 16 / 9
+        }
+        return width.toLong() * height * 1000L +
+            variant.format.averageBitrate.toLong()
+                .coerceAtLeast(0)
+    }
+
     @Throws
     suspend fun m3u8Generation(
         m3u8: M3u8Helper.M3u8Stream,
@@ -480,11 +525,10 @@ object M3u8Helper2 {
                     continue
                 }
                 anyFound = true
-                val quality = video.format.height
                 list.add(
                     M3u8Helper.M3u8Stream(
                         streamUrl = video.url.toString(),
-                        quality = if (quality > 0) quality else null,
+                        quality = effectiveQuality(video.format),
                         headers = headersForTarget(
                             m3u8.headers, m3u8.streamUrl,
                             video.url.toString()
@@ -927,26 +971,20 @@ object M3u8Helper2 {
             // height not exceeding it, else the smallest.
             val wantedQuality = playlistStream.quality
             val bestVideo = if (selectBest && wantedQuality != null && wantedQuality > 0) {
-                variants.filter { it.format.height in 1..wantedQuality }
-                    .maxByOrNull { it.format.height }
-                    ?: variants.minBy { it.format.width.toLong() * it.format.height * 1000L + it.format.averageBitrate.toLong() }
+                variants.filter {
+                    (effectiveQuality(it.format) ?: 0) in 1..wantedQuality
+                }.maxByOrNull { effectiveQuality(it.format) ?: 0 }
+                    ?: variants.minBy { variantScore(it) }
             } else if (selectBest) {
-                // Sort by pixels, while this normally is a bad idea if one is -1,
-                // in the m3u8 parsing must contains both or neither, so NO_VALUE => 1
-                // Tie break on averageBitrate
-                // Audit-10 #17: widen to Long BEFORE multiplying — a huge
-                // provider-declared RESOLUTION overflowed Int and wrapped
-                // negative, inverting best/worst variant selection.
-                variants.maxBy { it.format.width.toLong() * it.format.height * 1000L + it.format.averageBitrate.toLong() }
+                variants.maxBy { variantScore(it) }
             } else {
-                variants.minBy { it.format.width.toLong() * it.format.height * 1000L + it.format.averageBitrate.toLong() }
+                variants.minBy { variantScore(it) }
             }
 
-            val quality = bestVideo.format.height
             return hslLazy(
                 playlistStream = M3u8Helper.M3u8Stream(
                     bestVideo.url.toString(),
-                    if (quality > 0) quality else null,
+                    effectiveQuality(bestVideo.format),
                     headersForTarget(
                         playlistStream.headers,
                         playlistStream.streamUrl,
