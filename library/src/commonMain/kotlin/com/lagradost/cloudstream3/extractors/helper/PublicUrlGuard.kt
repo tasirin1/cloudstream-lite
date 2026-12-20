@@ -203,7 +203,7 @@ internal fun resolvePublicHttpUrl(candidate: String?, base: String): String? {
         raw.contains("://") -> raw.substringAfter("://")
         raw.startsWith("//") -> raw.substring(2)
         else -> null
-    }?.substringBefore('/').substringBefore('?')
+    }?.substringBefore('/')?.substringBefore('?')
         ?.substringBefore('#')
     if (rawAuthority?.contains('\\') == true) return null
     if (raw.contains("://") &&
