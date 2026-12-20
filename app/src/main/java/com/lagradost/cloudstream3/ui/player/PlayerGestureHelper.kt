@@ -485,7 +485,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                 Settings.System.putInt(
                     (context as? Activity)?.contentResolver,
                     Settings.System.SCREEN_BRIGHTNESS,
-                    min(1, (brightness.coerceIn(0.0f, 1.0f) * 255).toInt())
+                    max(1, (brightness.coerceIn(0.0f, 1.0f) * 255).toInt())
                 )
             } catch (_: Exception) {
                 useTrueSystemBrightness = false
