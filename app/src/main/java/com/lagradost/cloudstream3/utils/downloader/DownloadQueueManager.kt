@@ -22,6 +22,7 @@ import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.getDownl
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.getDownloadResumePackage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
@@ -70,9 +71,21 @@ object DownloadQueueManager {
     fun init(context: Context) {
         if (queuePersistenceStarted.compareAndSet(false, true)) {
             ioSafe {
-                _queue.collect { queue ->
-                    setKey(QUEUE_KEY, queue)
-                }
+                // Audit-26 #20: every emission re-serialized the
+                // whole queue (links, headers and all) into
+                // SharedPreferences — including forceRefreshQueue
+                // copyOf() emissions with identical contents,
+                // which fire on every completion/failure/cancel.
+                // Persist only on a real content change; the
+                // initial emission still writes once, which also
+                // normalizes a legacy stored queue.
+                _queue
+                    .distinctUntilChanged { old, new ->
+                        old.contentEquals(new)
+                    }
+                    .collect { queue ->
+                        setKey(QUEUE_KEY, queue)
+                    }
             }
         }
 
