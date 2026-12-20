@@ -27,6 +27,7 @@ import com.lagradost.cloudstream3.databinding.LockPinDialogBinding
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
 import com.lagradost.cloudstream3.utils.DataStoreHelper
+import com.lagradost.cloudstream3.utils.ProfilePin
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getDefaultAccount
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
@@ -160,14 +161,14 @@ object AccountHelper {
                             return@showPinInputDialog
                         }
 
-                        currentEditAccount = currentEditAccount.copy(lockPin = pin)
+                        currentEditAccount = currentEditAccount.copy(lockPin = ProfilePin.hash(pin))
                     }
                 }
             } else {
                 if (currentEditAccount.lockPin != null) {
                     // Ask for the current PIN
                     showPinInputDialog(context, currentEditAccount.lockPin, true) { pin ->
-                        if (pin == null || pin != currentEditAccount.lockPin) {
+                        if (pin == null || !ProfilePin.matches(pin, currentEditAccount.lockPin)) {
                             canSetPin = false
                             binding.lockProfileCheckbox.isChecked = true
                         } else {
@@ -341,7 +342,7 @@ object AccountHelper {
 
             if (isEnteredPinValid) {
                 if (isPinSet) {
-                    if (enteredPin != currentPin) {
+                    if (!ProfilePin.matches(enteredPin, currentPin)) {
                         binding.pinEditTextError.visibleWithText(R.string.pin_error_incorrect)
                         binding.pinEditText.text = null
                         isPinValid = false

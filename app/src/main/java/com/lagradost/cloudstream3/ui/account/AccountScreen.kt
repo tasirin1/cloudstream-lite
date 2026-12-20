@@ -68,6 +68,7 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen.launchSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.Account
+import com.lagradost.cloudstream3.utils.ProfilePin
 import com.lagradost.cloudstream4.compose.ActionDialog
 import com.lagradost.cloudstream4.compose.BlackButton
 import com.lagradost.cloudstream4.compose.BlackTextField
@@ -241,7 +242,7 @@ object AccountScreen {
                 SetPinDialog(
                     onDismissRequest = onDismissRequest,
                     onSet = { newLockPin ->
-                        onAction(AccountAction.EditAccount(account.copy(lockPin = newLockPin)))
+                        onAction(AccountAction.EditAccount(account.copy(lockPin = ProfilePin.hash(newLockPin))))
                     })
             }
 
@@ -604,8 +605,8 @@ object AccountScreen {
                     PinTextField(
                         value = inputText,
                         onValueChange = { newText ->
-                            if (newText.length == expected.length) {
-                                if (newText == expected) {
+                            if (newText.length == ProfilePin.pinLength(expected)) {
+                                if (ProfilePin.matches(newText, expected)) {
                                     onCorrect()
                                     onDismissRequest()
                                 } else {

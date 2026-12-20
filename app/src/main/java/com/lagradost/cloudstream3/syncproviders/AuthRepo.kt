@@ -47,7 +47,23 @@ abstract class AuthRepo(open val api: AuthAPI) {
         refreshMutexFor(idPrefix).withLock {
             val data = authData() ?: return@withLock null
             if (data.token.isAccessTokenExpired()) {
-                val newToken = api.refreshToken(data.token) ?: return@withLock null
+                // Audit-25 #41: a failed/unsupported refresh used
+                // to vanish silently (or throw NotImplementedError
+                // at callers), leaving "logged in but broken"
+                // with no trace. Log the provider only, never
+                // token material, and treat it as logged out.
+                val newToken = try {
+                    api.refreshToken(data.token)
+                } catch (t: Throwable) {
+                    logError(t)
+                    null
+                } ?: run {
+                    android.util.Log.w(
+                        "AuthRepo",
+                        "Token refresh failed for $idPrefix; treating as logged out"
+                    )
+                    return@withLock null
+                }
                 val newAuth = AuthData(user = data.user, token = newToken)
                 refreshUser(newAuth)
                 return@withLock newAuth

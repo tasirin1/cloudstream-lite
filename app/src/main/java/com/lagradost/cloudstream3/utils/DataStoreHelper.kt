@@ -84,6 +84,40 @@ class UserPreferenceDelegate<T : Any>(
     }
 }
 
+/**
+ * Audit-25 #41: profile lock PINs were stored in plaintext in
+ * the account record. New PINs are stored hashed; legacy
+ * plaintext values still verify (and are replaced on next set).
+ * A 4-digit PIN hash is only obfuscation-grade — the profile
+ * lock is a convenience gate, not device security.
+ */
+object ProfilePin {
+    private const val PREFIX = "sha256:"
+
+    fun hash(pin: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("cs3-profile-pin:$pin".toByteArray(Charsets.UTF_8))
+        return PREFIX + digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun isHashed(stored: String?): Boolean = stored?.startsWith(PREFIX) == true
+
+    fun matches(entered: String, stored: String?): Boolean {
+        if (stored == null) return false
+        return if (isHashed(stored)) {
+            java.security.MessageDigest.isEqual(
+                hash(entered).toByteArray(Charsets.UTF_8),
+                stored.toByteArray(Charsets.UTF_8)
+            )
+        } else {
+            entered == stored
+        }
+    }
+
+    /** Length of PIN to type before verifying. */
+    fun pinLength(stored: String?): Int = if (isHashed(stored)) 4 else stored?.length ?: 4
+}
+
 object DataStoreHelper {
     // be aware, don't change the index of these as Account uses the index for the art
     val profileImages = arrayOf(

@@ -17,7 +17,11 @@ class SubtitleRepo(override val api: SubtitleAPI) : AuthRepo(api) {
             val query: SubtitleSearch,
             val idPrefix: String,
             // Audit-13 #27: see SavedResourceResponse.account.
-            val account: String
+            val account: String,
+            // Audit-25 #41: search results are also produced
+            // with a provider user's token/quota; scope like
+            // the resource cache (Audit-14 #35).
+            val userKey: String?
         )
 
         data class SavedResourceResponse(
@@ -91,11 +95,12 @@ class SubtitleRepo(override val api: SubtitleAPI) : AuthRepo(api) {
         return runCatching {
             // Audit-13 #27: see resource().
             val account = currentAccount
+            val userKey = authData()?.user?.let { "${it.id}:${it.name}" }
             val cached = searchCache.withLock {
                 var found: List<SubtitleEntity>? = null
                 for (item in searchCache) {
                     // 120 min save
-                    if (item.account == account && item.idPrefix == idPrefix && item.query == query && (unixTime - item.unixTime) < 60 * 120) {
+                    if (item.account == account && item.userKey == userKey && item.idPrefix == idPrefix && item.query == query && (unixTime - item.unixTime) < 60 * 120) {
                         found = item.response
                         break
                     }
@@ -108,7 +113,7 @@ class SubtitleRepo(override val api: SubtitleAPI) : AuthRepo(api) {
 
             // only cache valid return values
             if (returnValue.isNotEmpty()) {
-                val add = SavedSearchResponse(unixTime, returnValue, query, idPrefix, account)
+                val add = SavedSearchResponse(unixTime, returnValue, query, idPrefix, account, userKey)
                 searchCache.withLock {
                     // Audit-15 #17: same off-by-one as the
                     // resource cache above.
