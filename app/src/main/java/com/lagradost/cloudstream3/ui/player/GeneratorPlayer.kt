@@ -991,10 +991,14 @@ class GeneratorPlayer : FullScreenPlayer() {
                 // It lies, it can be null if file manager quits.
                 if (uri == null) return@safe
                 val ctx = context ?: CloudStreamApp.context ?: return@safe
-                // RW perms for the path
+                // Audit-28 #8: read-only. OpenDocument only
+                // grants read here, so asking to persist WRITE
+                // too threw SecurityException (swallowed by
+                // safe {}) and the picked subtitle never loaded
+                // on providers that don't offer write.
                 ctx.contentResolver.takePersistableUriPermission(
                     uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
 
                 val file = SafeFile.fromUri(ctx, uri)
