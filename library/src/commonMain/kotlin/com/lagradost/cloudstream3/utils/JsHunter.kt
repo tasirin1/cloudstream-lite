@@ -50,7 +50,6 @@ class JsHunter(private val hunterJS: String) {
         var i = 0
         while (i < h.length) {
             var value = 0L
-            var any = false
             while (i < h.length && h[i] != separator) {
                 val mapped = digitOf[h[i]]
                 val digit = when {
@@ -60,13 +59,12 @@ class JsHunter(private val hunterJS: String) {
                     h[i] in 'A'..'Z' -> h[i] - 'A' + 36
                     else -> -1
                 }
-                if (digit in 0 until e) {
-                    value = value * e + digit
-                    any = true
-                }
+                // Ignored digits still occupy a place, as in
+                // the original pow() formulation.
+                value = value * e + if (digit in 0 until e) digit else 0
                 i++
             }
-            if (any) result.append((value - t).toInt().toChar())
+            result.append((value - t).toInt().toChar())
             i++ // separator (or past end)
             if (result.length > 16_000_000) break
         }
