@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3.syncproviders
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.NONE_ID
 import kotlinx.coroutines.sync.withLock
+import com.lagradost.cloudstream3.ErrorLoadingException
 
 /** General-purpose repo */
 class PlainAuthRepo(api: AuthAPI) : AuthRepo(api)
