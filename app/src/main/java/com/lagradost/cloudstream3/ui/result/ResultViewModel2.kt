@@ -133,6 +133,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.TimeUnit
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
@@ -975,11 +976,16 @@ class ResultViewModel2 : ViewModel() {
     }
 
     fun postPopup(text: UiText, options: List<UiText>, callback: suspend (Int?) -> Unit) {
+        val delivered = AtomicBoolean(false)
         _selectPopup.postValue(
             SelectPopup.SelectText(
                 text,
                 options
             ) { value ->
+                // Audit-28 #1: picking an item fires the click
+                // callback AND then the dismiss callback (null),
+                // so the consumer ran twice. First delivery wins.
+                if (!delivered.compareAndSet(false, true)) return@SelectText
                 viewModelScope.launchSafe {
                     _selectPopup.postValue(null)
                     callback.invoke(value)
@@ -994,11 +1000,14 @@ class ResultViewModel2 : ViewModel() {
         options: List<Pair<UiText, Int>>,
         callback: suspend (Int?) -> Unit
     ) {
+        val delivered = AtomicBoolean(false)
         _selectPopup.postValue(
             SelectPopup.SelectArray(
                 text,
                 options,
             ) { value ->
+                // Audit-28 #1: see SelectText overload above.
+                if (!delivered.compareAndSet(false, true)) return@SelectArray
                 viewModelScope.launchSafe {
                     _selectPopup.postValue(null)
                     callback.invoke(value)
