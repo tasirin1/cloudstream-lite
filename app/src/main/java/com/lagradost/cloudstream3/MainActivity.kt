@@ -334,10 +334,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         // This specific intent is used for the gradle deployWithAdb
                         // https://github.com/recloudstream/gradle/blob/master/src/main/kotlin/com/lagradost/cloudstream3/gradle/tasks/DeployWithAdbTask.kt#L46
                         if (str == "$APP_STRING:") {
-                            ioSafe {
-                                PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_hotReloadAllLocalPlugins(
-                                    activity
-                                )
+                            return confirmExternal(
+                                getString(R.string.confirm_reload_local_plugins)
+                            ) {
+                                ioSafe {
+                                    PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_hotReloadAllLocalPlugins(
+                                        activity
+                                    )
+                                }
                             }
                         }
                     } else if (safeURI(str)?.scheme == APP_STRING_REPO) {
@@ -390,16 +394,33 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             }
                         }
 
-                        navigate(
-                            R.id.global_to_navigation_player,
-                            GeneratorPlayer.newInstance(
-                                LinkGenerator(
-                                    listOf(BasicLink(url, name)),
-                                    extract = true,
-                                    id = url.hashCode()
-                                ), 0
+                        // Audit-27: only http(s)/magnet targets,
+                        // confirmed with the host shown — a
+                        // browsable link must not silently start
+                        // playback (extract=true) of any scheme.
+                        val target = safeURI(url)
+                        val scheme = target?.scheme?.lowercase()
+                        val label = when {
+                            scheme == "magnet" -> "magnet:…"
+                            (scheme == "http" || scheme == "https") &&
+                                !target?.host.isNullOrBlank() ->
+                                "$scheme://${target?.host}/…"
+                            else -> return false
+                        }
+                        return confirmExternal(
+                            getString(R.string.confirm_play_external_link, label)
+                        ) {
+                            navigate(
+                                R.id.global_to_navigation_player,
+                                GeneratorPlayer.newInstance(
+                                    LinkGenerator(
+                                        listOf(BasicLink(url, name)),
+                                        extract = true,
+                                        id = url.hashCode()
+                                    ), 0
+                                )
                             )
-                        )
+                        }
                     } else if (safeURI(str)?.scheme == APP_STRING_RESUME_WATCHING) {
                         val id =
                             str.substringAfter("$APP_STRING_RESUME_WATCHING://").toIntOrNull()
