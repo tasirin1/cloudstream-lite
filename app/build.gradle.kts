@@ -110,7 +110,14 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = libs.versions.versionCode.get().toInt()
-        versionName = libs.versions.versionName.get()
+        // Audit-26 #77: versionName follows the release tag
+        // (CI tag builds set GITHUB_REF_NAME=vX.Y.Z); local
+        // builds fall back to the catalog value. versionCode
+        // is intentionally untouched.
+        versionName = System.getenv("GITHUB_REF_NAME")
+            ?.takeIf { it.matches(Regex("v\\d+\\.\\d+\\.\\d+")) }
+            ?.removePrefix("v")
+            ?: libs.versions.versionName.get()
 
         manifestPlaceholders["target_sdk_version"] = libs.versions.targetSdk.get()
 
