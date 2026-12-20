@@ -159,6 +159,12 @@ object DownloadObjects {
         @JsonProperty("basePath") @SerialName("basePath") val basePath: String? = null, // null is for legacy downloads. See getBasePath()
         // Hash of the link associated with this DownloadFile, used so not override old data in the DownloadedFileInfo
         @JsonProperty("linkHash") @SerialName("linkHash") val linkHash: Int? = null,
+        // Audit-25 #3: explicit completion marker. For HLS the
+        // stored totalBytes is only an estimate extrapolated
+        // from downloaded segments, so fileLength >= totalBytes
+        // never proved the file was finished. Null = written
+        // before this field existed.
+        @JsonProperty("isComplete") @SerialName("isComplete") val isComplete: Boolean? = null,
     )
 
     @Serializable
@@ -169,7 +175,21 @@ object DownloadObjects {
         @JsonProperty("path") @SerialName("path")
         @Serializable(with = UriSerializer::class)
         val path: Uri,
-    )
+        // Audit-25 #3: totalBytes is an HLS estimate, and
+        // isComplete is the explicit completion marker.
+        @JsonProperty("totalIsEstimate") @SerialName("totalIsEstimate") val totalIsEstimate: Boolean = false,
+        @JsonProperty("isComplete") @SerialName("isComplete") val isComplete: Boolean = false,
+    ) {
+        /** Audit-25 #3: an estimated total can undershoot the
+         * bytes already written for a partial HLS file, so it
+         * must never be read as completion. Only the explicit
+         * marker, or a full byte count against an exact total,
+         * means done. */
+        @JsonIgnore
+        val isDownloadComplete: Boolean
+            get() = isComplete ||
+                (!totalIsEstimate && totalBytes > 0 && fileLength >= totalBytes)
+    }
 
     @Serializable
     data class ResumeWatching(

@@ -594,6 +594,13 @@ object VideoDownloadManager {
         @Volatile
         var hlsPlaylistFingerprint: String? = null
 
+        // Audit-25 #3: set only when the download verified
+        // complete (all HLS segments written / full plain
+        // byte count); persisted as DownloadedFileInfo.isComplete
+        // so an HLS size estimate is never read as completion.
+        @Volatile
+        var downloadCompleted: Boolean = false
+
         // Audit-4 #37: segment index of the checkpoint as of the
         // last updateFileInfo() persist (any path). notify() uses
         // it to avoid re-persisting every second.
@@ -689,6 +696,7 @@ object VideoDownloadManager {
                     template.copy(
                         linkHash = linkHash,
                         totalBytes = totalBytesValue,
+                        isComplete = downloadCompleted,
                         extraInfo = if (isHLS) {
                             // Audit-4 #1: persist the (segment count,
                             // file byte length) checkpoint pair.
@@ -747,6 +755,9 @@ object VideoDownloadManager {
         var type
             get() = internalType
             set(value) {
+                // Audit-25 #3: IsDone is only assigned after
+                // the completeness checks pass.
+                if (value == DownloadType.IsDone) downloadCompleted = true
                 internalType = value
                 notify()
             }
@@ -832,7 +843,8 @@ object VideoDownloadManager {
                     val advanced = hlsCheckpoint.first - lastPersistedHlsIndex
                     if (advanced >= 10 ||
                         snapshot.type == DownloadType.IsStopped ||
-                        snapshot.type == DownloadType.IsFailed
+                        snapshot.type == DownloadType.IsFailed ||
+                        snapshot.type == DownloadType.IsDone
                     ) {
                         updateFileInfo()
                     }
@@ -2160,10 +2172,28 @@ object VideoDownloadManager {
             // top of the length query below. lengthOrThrow() already
             // throws for a missing file, which the catch turns into
             // the same null result.
+            // Audit-25 #3: HLS entries store the segment
+            // checkpoint in extraInfo ("count:bytes[:fp]") and
+            // an estimated totalBytes; plain entries store a
+            // "v1:" validator or nothing and an exact total.
+            val totalIsEstimate = info.extraInfo?.matches(
+                Regex("""\d+(:\d+(:[0-9a-fA-F]+)?)?""")
+            ) == true
+            // Legacy HLS entries have no completion marker.
+            // A partial HLS file always keeps its resume/queue
+            // package (pause/failure/kill) or is deleted (stop),
+            // while a finished one has both removed — so no
+            // package means the legacy file was completed.
+            val isComplete = info.isComplete == true ||
+                (info.isComplete == null && totalIsEstimate &&
+                    getDownloadResumePackage(context, id) == null &&
+                    getDownloadQueuePackage(context, id) == null)
             val result = DownloadedFileInfoResult(
                 file.lengthOrThrow(),
                 info.totalBytes,
-                file.uriOrThrow()
+                file.uriOrThrow(),
+                totalIsEstimate = totalIsEstimate,
+                isComplete = isComplete
             )
             // Audit-4 #39: see fileInfoCache.
             if (cacheable) {

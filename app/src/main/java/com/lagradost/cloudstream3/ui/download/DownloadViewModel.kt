@@ -284,7 +284,8 @@ class DownloadViewModel : ViewModel() {
                 cached,
                 downloadStats.totalBytesUsedByChild,
                 downloadStats.currentBytesUsedByChild,
-                downloadStats.totalDownloads
+                downloadStats.totalDownloads,
+                downloadStats.completeDownloads
             )
         }
 
@@ -320,6 +321,9 @@ class DownloadViewModel : ViewModel() {
         val totalBytesUsedByChild: Map<Int, Long>,
         val currentBytesUsedByChild: Map<Int, Long>,
         val totalDownloads: Map<Int, Int>,
+        // Audit-25 #3: per-parent count of downloads resolved
+        // complete without trusting an HLS estimate.
+        val completeDownloads: Map<Int, Int>,
         /** Parent ID to child ID. Keys to be removed. */
         val redundantDownloads: List<Pair<Int, Int>>
     )
@@ -334,6 +338,7 @@ class DownloadViewModel : ViewModel() {
         val currentBytesUsedByChild = mutableMapOf<Int, Long>()
         // parentId : downloadsCount
         val totalDownloads = mutableMapOf<Int, Int>()
+        val completeDownloads = mutableMapOf<Int, Int>()
         val redundantDownloads = mutableListOf<Pair<Int, Int>>()
 
         children.forEach { child ->
@@ -382,11 +387,15 @@ class DownloadViewModel : ViewModel() {
             totalBytesUsedByChild.merge(child.parentId, len, Long::plus)
             currentBytesUsedByChild.merge(child.parentId, flen, Long::plus)
             totalDownloads.merge(child.parentId, 1, Int::plus)
+            if (childFile.isDownloadComplete) {
+                completeDownloads.merge(child.parentId, 1, Int::plus)
+            }
         }
         return DownloadStats(
             totalBytesUsedByChild,
             currentBytesUsedByChild,
             totalDownloads,
+            completeDownloads,
             redundantDownloads
         )
     }
@@ -396,7 +405,8 @@ class DownloadViewModel : ViewModel() {
         cached: List<DownloadObjects.DownloadHeaderCached>,
         totalBytesUsedByChild: Map<Int, Long>,
         currentBytesUsedByChild: Map<Int, Long>,
-        totalDownloads: Map<Int, Int>
+        totalDownloads: Map<Int, Int>,
+        completeDownloads: Map<Int, Int>
     ): List<VisualDownloadCached.Header> {
         return cached.mapNotNull {
             val downloads = totalDownloads[it.id] ?: 0
@@ -422,6 +432,10 @@ class DownloadViewModel : ViewModel() {
                 currentOngoingDownloads = 0,
                 totalDownloads = downloads,
                 isSelected = isSelected,
+                // Audit-25 #3: header is done only when every
+                // counted child resolved complete.
+                isComplete = downloads > 0 &&
+                    (completeDownloads[it.id] ?: 0) >= downloads,
             )
             // Prevent order being almost completely random,
             // making things difficult to find.
@@ -458,9 +472,12 @@ class DownloadViewModel : ViewModel() {
                 val info = getDownloadFileInfo(context, it.id) ?: return@mapNotNull null
                 VisualDownloadCached.Child(
                     currentBytes = info.fileLength,
-                    totalBytes = info.totalBytes,
+                    // Audit-25 #3: an HLS estimate below the
+                    // written bytes is not a real total.
+                    totalBytes = maxOf(info.totalBytes, info.fileLength),
                     isSelected = isSelected,
                     data = it,
+                    isComplete = info.isDownloadComplete,
                 )
             }
         }.sortedWith(

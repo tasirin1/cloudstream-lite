@@ -281,12 +281,12 @@ object DownloadQueueManager {
         val context = CloudStreamApp.context ?: return@safe
         // Audit-18 #8: fresh read for the queue decision.
         val fileInfo = getDownloadFileInfo(context, downloadQueueWrapper.id, forceRefresh = true)
-        val isComplete = fileInfo != null &&
-                fileInfo.totalBytes > 0 &&
-                // Fork fix (audit #17): 98% is not complete. A download
-                // that died at 98.5% used to be treated as finished and
-                // could never be resumed; only a full byte count is done.
-                fileInfo.fileLength >= fileInfo.totalBytes
+        // Audit-25 #3: isDownloadComplete requires the explicit
+        // marker or a full byte count against an exact total;
+        // an HLS estimate undershooting the written bytes used
+        // to reject resume of a partial file forever. (Fork fix
+        // audit #17: 98% is not complete either.)
+        val isComplete = fileInfo?.isDownloadComplete == true
         // Do not queue completed files!
         if (isComplete) return@safe
 

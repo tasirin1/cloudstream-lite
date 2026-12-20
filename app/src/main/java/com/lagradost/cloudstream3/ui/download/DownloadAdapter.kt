@@ -37,12 +37,16 @@ sealed class VisualDownloadCached {
     abstract val totalBytes: Long
     abstract val data: DownloadObjects.DownloadCached
     abstract var isSelected: Boolean
+    // Audit-25 #3: resolved completion (explicit marker or
+    // exact total), never inferred from an HLS estimate.
+    abstract val isComplete: Boolean
 
     data class Child(
         override val currentBytes: Long,
         override val totalBytes: Long,
         override val data: DownloadObjects.DownloadEpisodeCached,
         override var isSelected: Boolean,
+        override val isComplete: Boolean = false,
     ) : VisualDownloadCached()
 
     data class Header(
@@ -53,6 +57,7 @@ sealed class VisualDownloadCached {
         val child: DownloadObjects.DownloadEpisodeCached?,
         val currentOngoingDownloads: Int,
         val totalDownloads: Int,
+        override val isComplete: Boolean = false,
     ) : VisualDownloadCached()
 }
 
@@ -172,14 +177,14 @@ class DownloadAdapter(
         }
 
         downloadButton.resetView()
-        val status = downloadButton.getStatus(card.child.id, card.currentBytes, card.totalBytes)
+        val status = downloadButton.getStatus(card.child.id, card.currentBytes, card.totalBytes, card.isComplete)
         if (status == DownloadStatusTell.IsDone) {
             // We do this here instead if we are finished downloading
             // so that we can use the value from the view model
             // rather than extra unneeded disk operations and to prevent a
             // delay in updating download icon state.
             downloadButton.setProgress(card.currentBytes, card.totalBytes)
-            downloadButton.applyMetaData(card.child.id, card.currentBytes, card.totalBytes)
+            downloadButton.applyMetaData(card.child.id, card.currentBytes, card.totalBytes, card.isComplete)
             // We will let the view model handle this
             downloadButton.doSetProgress = false
             downloadButton.progressBar.progressDrawable =
@@ -279,14 +284,14 @@ class DownloadAdapter(
             }
 
             downloadButton.resetView()
-            val status = downloadButton.getStatus(data.id, card.currentBytes, card.totalBytes)
+            val status = downloadButton.getStatus(data.id, card.currentBytes, card.totalBytes, card.isComplete)
             if (status == DownloadStatusTell.IsDone) {
                 // We do this here instead if we are finished downloading
                 // so that we can use the value from the view model
                 // rather than extra unneeded disk operations and to prevent a
                 // delay in updating download icon state.
                 downloadButton.setProgress(card.currentBytes, card.totalBytes)
-                downloadButton.applyMetaData(data.id, card.currentBytes, card.totalBytes)
+                downloadButton.applyMetaData(data.id, card.currentBytes, card.totalBytes, card.isComplete)
                 // We will let the view model handle this
                 downloadButton.doSetProgress = false
                 downloadButton.progressBar.progressDrawable =

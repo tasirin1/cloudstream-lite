@@ -76,7 +76,11 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
                     val totalBytes = savedData.totalBytes
 
                     setProgress(downloadedBytes, totalBytes)
-                    applyMetaData(id, downloadedBytes, totalBytes)
+                    // Audit-25 #3: pass the resolved completion
+                    // verdict; the byte comparison alone would
+                    // call a partial HLS file done when its
+                    // estimated total undershoots.
+                    applyMetaData(id, downloadedBytes, totalBytes, savedData.isDownloadComplete)
                 }
             }
         }
@@ -84,16 +88,32 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
 
     abstract fun setStatus(status: VideoDownloadManager.DownloadType?)
 
-    fun getStatus(id: Int, downloadedBytes: Long, totalBytes: Long): DownloadStatusTell {
+    fun getStatus(
+        id: Int,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        // Audit-25 #3: when the caller resolved completion from
+        // the stored file info (explicit marker / exact total),
+        // that verdict is authoritative — an HLS estimated total
+        // must not be compared against the written bytes.
+        knownComplete: Boolean? = null
+    ): DownloadStatusTell {
         // some extra padding for just in case
         return VideoDownloadManager.downloadStatus[id]
-            ?: if (downloadedBytes > 1024L && downloadedBytes + 1024L >= totalBytes) {
+            ?: if (knownComplete ?: (totalBytes > 0 && downloadedBytes > 1024L &&
+                    downloadedBytes + 1024L >= totalBytes)
+            ) {
                 DownloadStatusTell.IsDone
             } else DownloadStatusTell.IsPaused
     }
 
-    fun applyMetaData(id: Int, downloadedBytes: Long, totalBytes: Long) {
-        val status = getStatus(id, downloadedBytes, totalBytes)
+    fun applyMetaData(
+        id: Int,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        knownComplete: Boolean? = null
+    ) {
+        val status = getStatus(id, downloadedBytes, totalBytes, knownComplete)
 
         currentMetaData.apply {
             this.id = id

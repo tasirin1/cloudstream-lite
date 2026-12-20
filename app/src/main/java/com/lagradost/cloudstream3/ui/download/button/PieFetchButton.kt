@@ -296,8 +296,11 @@ open class PieFetchButton(context: Context, attributeSet: AttributeSet) :
             return
         }
 
-        val isDone =
-            newStatus == DownloadStatusTell.IsDone || (metadata.downloadedLength > 1024 && metadata.downloadedLength + 1024 >= metadata.totalLength)
+        // Audit-25 #3: do not infer done from the byte count —
+        // for HLS totalLength is an estimate that can undershoot
+        // a partial file. getStatus() already resolved the
+        // authoritative verdict into metadata.status.
+        val isDone = newStatus == DownloadStatusTell.IsDone
 
         if (isDone)
             setStatus(DownloadStatusTell.IsDone)
