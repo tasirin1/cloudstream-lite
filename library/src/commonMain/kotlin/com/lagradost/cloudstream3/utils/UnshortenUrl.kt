@@ -56,11 +56,12 @@ object ShortLink {
     private fun hostOf(url: String): String? {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return null
-        val host = runCatching { Url(trimmed).host }.getOrNull()
+        // Schemeless input ("adf.ly/abc") parses with a
+        // default host in ktor, so prepend a scheme first.
+        val withScheme =
+            if ("://" in trimmed) trimmed else "https://$trimmed"
+        val host = runCatching { Url(withScheme).host }.getOrNull()
             ?.takeIf { it.isNotEmpty() }
-            // Schemeless input ("adf.ly/abc") parses as a path.
-            ?: runCatching { Url("https://$trimmed").host }.getOrNull()
-                ?.takeIf { it.isNotEmpty() }
         return host?.lowercase()
     }
 

@@ -2158,7 +2158,7 @@ private class JsInterpreter(
                 last
             }
             // Audit-25 #29: bare `return` is undefined, not null.
-            is ReturnStmt -> throw ReturnSignal(node.expr?.let { evalExpr(it, scope) } ?: Unit)
+            is ReturnStmt -> throw ReturnSignal(if (node.expr == null) Unit else evalExpr(node.expr, scope))
             is IfStmt -> {
                 if (toBoolean(evalExpr(node.test, scope))) execNode(node.cons, scope)
                 else node.alt?.let { execNode(it, scope) }

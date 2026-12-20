@@ -2076,7 +2076,7 @@ fun getDurationFromString(input: String?): Int? {
     var seconds = 0L
     var matched = false
     val unitRegex = Regex(
-        "(\\d+)\\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\\b",
+        "(\\d+)\\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])",
         RegexOption.IGNORE_CASE
     )
     for (m in unitRegex.findAll(trimmed)) {
