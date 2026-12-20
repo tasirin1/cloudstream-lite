@@ -5,6 +5,7 @@ import com.lagradost.cloudstream3.base64Decode
 import com.lagradost.cloudstream3.utils.StringUtils.decodeUrl
 import com.lagradost.nicehttp.NiceResponse
 import io.ktor.http.Url
+import kotlinx.coroutines.CancellationException
 
 // Code heavily based on unshortenit.py form kodiondemand /addon
 
@@ -19,11 +20,21 @@ object ShortLink {
             type,
             function
         )
+
+        // Audit-25 #36: the pattern names a HOST, so anchor it
+        // to the whole host (subdomains allowed). Unanchored,
+        // adf.ly.evil.example, eviladf.ly and even
+        // example.com/adf.ly all counted as short links and
+        // were sent to the unshortener.
+        private val hostRegex =
+            Regex("^(?:[^.]+\\.)*(?:${regex.pattern})$", RegexOption.IGNORE_CASE)
+
+        fun matchesHost(host: String): Boolean = hostRegex.matches(host)
     }
 
     private val adflyRegex =
         """adf\.ly|j\.gs|q\.gs|u\.bb|ay\.gy|atominik\.com|tinyium\.com|microify\.com|threadsphere\.bid|clearload\.bid|activetect\.net|swiftviz\.net|briskgram\.net|activetect\.net|stoodsef\.com|baymaleti\.net|thouth\.net|uclaut\.net|gloyah\.net|larati\.net|scuseami\.net"""
-    private val linkupRegex = """linkup\.pro|buckler.link"""
+    private val linkupRegex = """linkup\.pro|buckler\.link"""
     private val linksafeRegex = """linksafe\.cc"""
     private val nuovoIndirizzoRegex = """mixdrop\.nuovoindirizzo\.com"""
     private val nuovoLinkRegex = """nuovolink\.com"""
@@ -42,10 +53,20 @@ object ShortLink {
         ShortUrl(isecureRegex, "isecure", ::unshortenIsecure),
     )
 
+    private fun hostOf(url: String): String? {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return null
+        val host = runCatching { Url(trimmed).host }.getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+            // Schemeless input ("adf.ly/abc") parses as a path.
+            ?: runCatching { Url("https://$trimmed").host }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+        return host?.lowercase()
+    }
+
     fun isShortLink(url: String): Boolean {
-        return shortList.any {
-            it.regex.find(url) != null
-        }
+        val host = hostOf(url) ?: return false
+        return shortList.any { it.matchesHost(host) }
     }
 
     suspend fun unshorten(url: String, type: String? = null): String {
@@ -53,14 +74,34 @@ object ShortLink {
 
         val visitedUrls = mutableSetOf<String>()
         var count = 10
+        var first = true
         while (!visitedUrls.contains(currentUrl) && count > 0) {
             visitedUrls += currentUrl
             count -= 1
 
-            val domain = Url(currentUrl.trim()).host
-            currentUrl = shortList.firstOrNull {
-                it.regex.find(domain) != null || type == it.type
-            }?.function?.let { it(currentUrl) } ?: break
+            // Audit-25 #36: an explicit type selects the
+            // handler for the FIRST hop only — reapplying it to
+            // every redirect result mangled the destination,
+            // and a regex hit on a later hop could also steal
+            // the first hop from the requested type. Malformed
+            // input or a failing handler returns the URL as-is
+            // instead of crashing the caller.
+            val handler = if (first && type != null) {
+                shortList.firstOrNull { it.type == type }
+            } else {
+                val domain = hostOf(currentUrl) ?: break
+                shortList.firstOrNull { it.matchesHost(domain) }
+            } ?: break
+            first = false
+            val next = try {
+                handler.function(currentUrl)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return currentUrl.trim()
+            }
+            if (next.isBlank()) break
+            currentUrl = next
         }
         return currentUrl.trim()
     }
@@ -106,7 +147,8 @@ object ShortLink {
             url.contains("/tv/") -> url = url.replace("/tv/", "/tva/")
             url.contains("delta") -> url = url.replace("/delta/", "/adelta/")
             (url.contains("/ga/") || url.contains("/ga2/")) -> url =
-                base64Decode(url.split('/').last()).trim()
+                runCatching { base64Decode(url.split('/').last()).trim() }
+                    .getOrElse { url }
 
             url.contains("/speedx/") -> url =
                 url.replace("http://linkup.pro/speedx", "http://speedvideo.net")
@@ -150,7 +192,10 @@ object ShortLink {
     }
 
     fun unshortenLinksafe(url: String): String {
-        return base64Decode(url.split("?url=").last())
+        if (!url.contains("?url=")) return url
+        return runCatching { base64Decode(url.split("?url=").last()) }
+            .getOrElse { url }
+            .takeIf { it.isNotBlank() } ?: url
     }
 
     suspend fun unshortenNuovoIndirizzo(url: String): String {
@@ -182,7 +227,10 @@ object ShortLink {
     }
 
     fun unshortenDavisonbarker(url: String): String {
-        return url.substringAfter("dest=").decodeUrl()
+        if (!url.contains("dest=")) return url
+        return runCatching { url.substringAfter("dest=").decodeUrl() }
+            .getOrElse { url }
+            .takeIf { it.isNotBlank() } ?: url
     }
 
     suspend fun unshortenIsecure(url: String): String {
