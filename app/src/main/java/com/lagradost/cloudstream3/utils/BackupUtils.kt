@@ -74,6 +74,13 @@ object BackupUtils {
         // gate (Audit-3 #13) — a shared backup must not be
         // able to open it.
         "local_plugins_enabled",
+        // Audit-25 #41: visual identity keys — a shared backup
+        // must not silently re-theme/re-language the app (the
+        // theme picker is gone, so a restored theme would also
+        // freeze; see Audit-25 #8).
+        "app_theme_key",
+        "primary_color_key",
+        "app_locale",
 
         AccountManager.ACCOUNT_TOKEN,
         AccountManager.ACCOUNT_IDS,
