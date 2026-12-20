@@ -71,6 +71,11 @@ abstract class BaseFetchButton(context: Context, attributeSet: AttributeSet) :
         ioSafe {
             val savedData = VideoDownloadManager.getDownloadFileInfo(appContext, id)
             mainWork {
+                // Audit-25 #25: the view may have been recycled
+                // to a different item while the file info was
+                // loading; applying the old id's progress/status
+                // painted the wrong download state on it.
+                if (persistentId != id) return@mainWork
                 if (savedData != null) {
                     val downloadedBytes = savedData.fileLength
                     val totalBytes = savedData.totalBytes
