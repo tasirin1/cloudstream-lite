@@ -183,11 +183,19 @@ object DownloadButtonSetup {
                                 )
                             )
                         }
+                        // Audit-26 #88: indexOfFirst is -1 when
+                        // the clicked episode has no file info
+                        // (deleted between bind and tap); passing
+                        // -1 as the start index crashed/misstarted
+                        // the player. Nothing to play for this
+                        // episode — abort instead.
+                        val startIndex = items.indexOfFirst { it.id == click.data.id }
+                        if (startIndex < 0) return@ioSafe
                         mainWork {
                             act.navigate(
                                 R.id.global_to_navigation_player, GeneratorPlayer.newInstance(
                                     DownloadFileGenerator(items),
-                                    items.indexOfFirst { it.id == click.data.id }
+                                    startIndex
                                 )
                             )
                         }

@@ -31,7 +31,8 @@ import kotlinx.coroutines.sync.withLock
 
 // 1. Put a download on the queue
 // 2. The queue manager starts a foreground service to handle the queue
-// 3. The service starts work manager jobs to handle the downloads?
+// 3. The service pops items into EpisodeDownloadInstances
+//    (Audit-26 #88: no WorkManager involved anymore).
 object DownloadQueueManager {
     private const val TAG = "DownloadQueueManager"
     const val QUEUE_KEY = "download_queue_key"

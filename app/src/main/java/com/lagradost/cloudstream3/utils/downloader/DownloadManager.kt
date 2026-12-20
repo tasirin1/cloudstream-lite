@@ -478,10 +478,19 @@ object VideoDownloadManager {
                     )
 
                     actionResultIntent.putExtra("id", ep.id)
+                    // Audit-26 #88: PendingIntent identity ignores
+                    // extras, and the arithmetic request code
+                    // collided across episodes (id differing by
+                    // 1_000_000 with a different action index, or
+                    // Int overflow on hash ids) — tapping Pause
+                    // on one notification could act on another
+                    // episode. A unique data URI per episode+action
+                    // makes the identity exact.
+                    actionResultIntent.data =
+                        "cloudstream-download://${ep.id}/${i.name}".toUri()
 
                     val pending: PendingIntent = PendingIntent.getService(
-                        // BECAUSE episodes lying near will have the same id +1, index will give the same requested as the previous episode, *100000 fixes this
-                        context, (4337 + index * 1000000 + ep.id),
+                        context, 4337,
                         actionResultIntent,
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
@@ -1817,14 +1826,22 @@ object VideoDownloadManager {
                 jobs.cancel()
             }
 
-            jobs.join()
-            // Audit-13 #5: cancel() alone does not wait — a
-            // checker already past its exists() check and
-            // queued on fileMutex could still write IsStopped
-            // AFTER this download completed and closed,
-            // resurrecting a ghost status entry + a "canceled"
-            // notification over the "done" one.
-            fileChecker.cancelAndJoin()
+            // Audit-26 #88: cancellation finally — if this
+            // scope is cancelled while joining, the child jobs
+            // and the file checker must still be stopped and
+            // joined before metadata.close() in the outer
+            // finally, or the checker can write IsStopped over
+            // the terminal state (Audit-13 #5) and writers can
+            // race the stream close. NonCancellable lets the
+            // join complete during cancellation.
+            try {
+                jobs.join()
+            } finally {
+                jobs.cancel()
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    fileChecker.cancelAndJoin()
+                }
+            }
 
             // jobs are finished so we don't want to stop them anymore
             metadata.removeStopListener()
@@ -2216,14 +2233,22 @@ object VideoDownloadManager {
                 jobs.cancel()
             }
 
-            jobs.join()
-            // Audit-13 #5: cancel() alone does not wait — a
-            // checker already past its exists() check and
-            // queued on fileMutex could still write IsStopped
-            // AFTER this download completed and closed,
-            // resurrecting a ghost status entry + a "canceled"
-            // notification over the "done" one.
-            fileChecker.cancelAndJoin()
+            // Audit-26 #88: cancellation finally — if this
+            // scope is cancelled while joining, the child jobs
+            // and the file checker must still be stopped and
+            // joined before metadata.close() in the outer
+            // finally, or the checker can write IsStopped over
+            // the terminal state (Audit-13 #5) and writers can
+            // race the stream close. NonCancellable lets the
+            // join complete during cancellation.
+            try {
+                jobs.join()
+            } finally {
+                jobs.cancel()
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    fileChecker.cancelAndJoin()
+                }
+            }
 
             metadata.removeStopListener()
 
@@ -2433,7 +2458,12 @@ object VideoDownloadManager {
         } catch (_: Throwable) {
             return DOWNLOAD_FAILED
         } finally {
-            extractorJob.cancel()
+            // Audit-26 #88: wait for the verifier job to
+            // actually stop, even during cancellation, so it
+            // cannot outlive the download it belongs to.
+            withContext(kotlinx.coroutines.NonCancellable) {
+                extractorJob.cancelAndJoin()
+            }
         }
     }
 
@@ -2529,6 +2559,21 @@ object VideoDownloadManager {
             )
             // Audit-4 #39: see fileInfoCache.
             if (cacheable) {
+                // Audit-26 #88: bound the cache. Expired entries
+                // were only evicted when their own id was read
+                // again, so one entry per episode ever displayed
+                // accumulated for the process lifetime.
+                if (fileInfoCache.size >= 256) {
+                    val now = System.currentTimeMillis()
+                    fileInfoCache.entries.removeIf {
+                        now - it.value.atMs >= FILE_INFO_CACHE_TTL_MS
+                    }
+                    if (fileInfoCache.size >= 256) {
+                        fileInfoCache.keys.take(
+                            fileInfoCache.size - 255
+                        ).forEach { fileInfoCache.remove(it) }
+                    }
+                }
                 fileInfoCache[id] = CachedFileInfo(result, System.currentTimeMillis())
             }
             return result

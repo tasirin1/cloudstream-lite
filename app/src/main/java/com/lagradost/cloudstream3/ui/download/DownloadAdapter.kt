@@ -55,7 +55,6 @@ sealed class VisualDownloadCached {
         override val data: DownloadObjects.DownloadHeaderCached,
         override var isSelected: Boolean,
         val child: DownloadObjects.DownloadEpisodeCached?,
-        val currentOngoingDownloads: Int,
         val totalDownloads: Int,
         override val isComplete: Boolean = false,
     ) : VisualDownloadCached()

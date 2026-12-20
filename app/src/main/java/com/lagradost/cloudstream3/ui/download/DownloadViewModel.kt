@@ -439,7 +439,6 @@ class DownloadViewModel : ViewModel() {
                 totalBytes = bytes,
                 data = it,
                 child = movieEpisode,
-                currentOngoingDownloads = 0,
                 totalDownloads = downloads,
                 isSelected = isSelected,
                 // Audit-25 #3: header is done only when every
