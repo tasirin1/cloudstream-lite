@@ -996,14 +996,23 @@ suspend fun loadExtractor(
     // magnet:, which is not fetched) pass; a deliberately
     // LAN-hosted embed keeps its LAN links.
     val guardedCallback: (ExtractorLink) -> Unit = { link ->
-        val linkUrl = link.url.trim()
-        val allowed = when {
-            linkUrl.isEmpty() -> false
-            linkUrl.startsWith("magnet:", ignoreCase = true) -> true
-            !isPublicHttpUrl(currentUrl) ->
-                linkUrl.startsWith("http://", true) ||
-                    linkUrl.startsWith("https://", true)
-            else -> isPublicHttpUrl(linkUrl)
+        fun urlAllowed(raw: String): Boolean {
+            val linkUrl = raw.trim()
+            return when {
+                linkUrl.isEmpty() -> false
+                linkUrl.startsWith("magnet:", ignoreCase = true) -> true
+                !isPublicHttpUrl(currentUrl) ->
+                    linkUrl.startsWith("http://", true) ||
+                        linkUrl.startsWith("https://", true)
+                else -> isPublicHttpUrl(linkUrl)
+            }
+        }
+        // Playlist links carry url="" and item URLs instead.
+        val allowed = if (link is ExtractorLinkPlayList) {
+            link.playlist.isNotEmpty() &&
+                link.playlist.all { urlAllowed(it.url) }
+        } else {
+            urlAllowed(link.url)
         }
         if (allowed) callback(link)
     }
