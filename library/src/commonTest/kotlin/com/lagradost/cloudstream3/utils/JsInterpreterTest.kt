@@ -1549,6 +1549,14 @@ class JsInterpreterTest {
         assertEquals(123.0, num("eval(123)"))
     }
 
+    // Audit-25 #35
+    @Test
+    fun unpackerSkipsInvalidWords() {
+        val packed = "eval(function(p,a,c,k,e,d){}" +
+            "('0 1 hello_world 2',10,3,'foo|bar|baz'.split('|')))"
+        assertEquals("foo bar hello_world baz", JsUnpacker(packed).unpack())
+    }
+
     @Test
     fun tryCatchThrowString() {
         assertEquals("oops", str("var r=''; try{throw 'oops'}catch(e){r=e} r"))

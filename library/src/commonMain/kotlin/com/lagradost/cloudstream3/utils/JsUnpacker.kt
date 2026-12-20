@@ -78,17 +78,24 @@ class JsUnpacker(packedJS: String?) {
         private var alphabet: String? = null
         private var dictionary: HashMap<String, Int>? = null
 
+        // Audit-25 #35: a word that is not a valid number in
+        // this radix (an identifier the packer left alone, an
+        // underscore, a character outside the alphabet, an
+        // out-of-range radix) returns -1 and is left as-is by
+        // the caller — it used to throw out of unpack() and
+        // lose the whole script.
         fun unbase(str: String): Int {
-            var ret = 0
+            if (radix !in 2..95) return -1
             if (alphabet == null) {
-                ret = str.toInt(radix)
-            } else {
-                val tmp = StringBuilder(str).reverse().toString()
-                for (i in tmp.indices) {
-                    ret += (radix.toDouble().pow(i.toDouble()) * dictionary!![tmp.substring(i, i + 1)]!!).toInt()
-                }
+                return str.toIntOrNull(radix) ?: -1
             }
-            return ret
+            var ret = 0L
+            for (c in str) {
+                val digit = dictionary?.get(c.toString()) ?: return -1
+                ret = ret * radix + digit
+                if (ret > Int.MAX_VALUE) return -1
+            }
+            return ret.toInt()
         }
 
         init {
