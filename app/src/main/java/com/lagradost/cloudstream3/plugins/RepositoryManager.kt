@@ -434,8 +434,23 @@ object RepositoryManager {
         }
     }
 
+    /** Canonical identity for dedupe; stored URLs are NOT
+     * rewritten (plugin folders derive from them). */
+    fun canonicalRepoUrl(url: String): String {
+        val upgraded = upgradeToHttps(url.trim()).trimEnd('/')
+        val schemeEnd = upgraded.indexOf("://")
+        if (schemeEnd < 0) return upgraded.lowercase()
+        val rest = upgraded.substring(schemeEnd + 3)
+        val host = rest.substringBefore('/').lowercase()
+        val path = rest.substringAfter('/', "")
+        return upgraded.substring(0, schemeEnd).lowercase() +
+            "://" + host + if (path.isEmpty()) "" else "/$path"
+    }
+
     fun getRepositories(): Array<RepositoryData> {
-        return getKey<Array<RepositoryData>>(REPOSITORIES_KEY) ?: emptyArray()
+        return (getKey<Array<RepositoryData>>(REPOSITORIES_KEY)
+            ?: emptyArray()).distinctBy { canonicalRepoUrl(it.url) }
+            .toTypedArray()
     }
 
     // Don't want to read before we write in another thread
@@ -444,7 +459,9 @@ object RepositoryManager {
         repoLock.withLock {
             // No duplicates, but we want the new repository instead of the old one
             var currentRepos = getRepositories()
-            val index = currentRepos.indexOfFirst { it.url == repository.url }
+            val index = currentRepos.indexOfFirst {
+                canonicalRepoUrl(it.url) == canonicalRepoUrl(repository.url)
+            }
             if(index == -1) {
                 currentRepos += repository
             } else {
@@ -463,8 +480,10 @@ object RepositoryManager {
 
         repoLock.withLock {
             val currentRepos = getKey<Array<RepositoryData>>(REPOSITORIES_KEY) ?: emptyArray()
-            // No duplicates
-            val newRepos = currentRepos.filter { it.url != repository.url }
+            // No duplicates (incl. trailing-slash twins)
+            val newRepos = currentRepos.filter {
+                canonicalRepoUrl(it.url) != canonicalRepoUrl(repository.url)
+            }
             setKey(REPOSITORIES_KEY, newRepos)
         }
 

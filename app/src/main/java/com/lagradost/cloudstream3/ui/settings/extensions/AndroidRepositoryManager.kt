@@ -62,10 +62,15 @@ object AndroidRepositoryManager : RepositoryManager {
         )
 
     override fun getRepositories(): List<RepositoryInfo> {
+        // Audit-26 #60: twin entries (trailing slash, http vs
+        // https, prebuilt + user copy) collapse to one.
         return ((getKey<Array<RepositoryData>>(REPOSITORIES_KEY)
-            ?: emptyArray()) + PREBUILT_REPOSITORIES).map { info ->
-            info.toInfo()
-        }
+            ?: emptyArray()) + PREBUILT_REPOSITORIES)
+            .distinctBy {
+                com.lagradost.cloudstream3.plugins.RepositoryManager
+                    .canonicalRepoUrl(it.url)
+            }
+            .map { info -> info.toInfo() }
     }
 
     override suspend fun getPlugins(
@@ -102,15 +107,12 @@ object AndroidRepositoryManager : RepositoryManager {
              * */
             require(parsedRepository.pluginLists.size <= 10)
 
-            /** Add this as a new repository -> replaces the old data with new icon,name and description */
-            addRepository(
-                RepositoryData(
-                    iconUrl = parsedRepository.iconUrl,
-                    url = url,
-                    name = parsedRepository.name,
-                    description = parsedRepository.description
-                )
-            )
+            // Audit-26 #60: getPlugins is a pure fetch. It used
+            // to persist the repository as a side effect, so a
+            // shortcode resolving to an already-added repo (or
+            // a mere reload) wrote a duplicate/updated entry
+            // before the caller could dedupe. Persisting is
+            // updateRepositoryInfo's job (onRepositoryAdded).
 
             val plugins = parsedRepository.pluginLists.cmap { url ->
                 /** This should really be a list of size ~ 1 */
