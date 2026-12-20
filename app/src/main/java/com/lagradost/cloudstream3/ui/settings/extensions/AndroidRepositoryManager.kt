@@ -134,7 +134,10 @@ object AndroidRepositoryManager : RepositoryManager {
                     // RepositoryManager.MAX_PLUGINS_PER_LIST.
                     .take(MAX_PLUGINS_PER_LIST)
             }.flatMap { plugins ->
-                plugins.map { plugin ->
+                plugins.filter {
+                    it.url.isNotBlank() && it.internalName.isNotBlank() &&
+                        it.apiVersion <= 1
+                }.map { plugin ->
                     val file = getPluginPath(
                         context = activity,
                         internalName = plugin.internalName,
