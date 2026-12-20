@@ -681,7 +681,12 @@ object M3u8Helper2 {
             playlistBody.close()
         }
 
-        val parsed = HlsPlaylistParser.parse(playlistStream.streamUrl, playlistResponse)
+        // Audit-25 #32: inherited DEFINE variables must reach
+        // a nested master playlist's IMPORT tags too, not only
+        // the media-playlist substitution below.
+        val parsed = HlsPlaylistParser.parse(
+            playlistStream.streamUrl, playlistResponse, inheritedVariables
+        )
         if (parsed != null) {
             // find first with no audio group if audio is required, as otherwise muxing is required
             // as m3u8 files can include separate tracks for dubs/subs

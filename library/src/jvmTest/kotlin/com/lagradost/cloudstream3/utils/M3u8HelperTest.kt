@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream3.Prerelease
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import java.net.InetSocketAddress
@@ -251,6 +252,29 @@ class M3u8HelperTest {
         val missing = HlsPlaylistParser.parse(base, master("", "aud"))!!
         assertTrue(missing.audios.isEmpty())
         assertTrue(!missing.variants[0].isPlayableStandalone(missing))
+    }
+
+    // Audit-25 #32
+    @OptIn(Prerelease::class)
+    @Test
+    fun blankLineAfterStreamInfAndDefineImportInMaster() {
+        val parsed = HlsPlaylistParser.parse(
+            "https://example.com/dir/master.m3u8",
+            """
+            #EXTM3U
+            #EXT-X-DEFINE:IMPORT="token"
+            #EXT-X-STREAM-INF:BANDWIDTH=1000
+
+            v.m3u8?sig={\$token}
+            """.trimIndent(),
+            mapOf("token" to "abc123")
+        )!!
+        assertEquals(1, parsed.variants.size)
+        assertEquals(
+            "https://example.com/dir/v.m3u8?sig=abc123",
+            parsed.variants[0].url.toString()
+        )
+        assertEquals("abc123", parsed.variableDefinitions["token"])
     }
 
     @Test

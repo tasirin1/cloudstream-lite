@@ -19,6 +19,7 @@
  */
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream3.Prerelease
 import com.lagradost.cloudstream3.base64DecodeArray
 import io.ktor.http.Url
 import kotlinx.io.Buffer
@@ -104,6 +105,7 @@ object HlsPlaylistParser {
     private val REGEX_FORCED: Regex = compileBooleanAttrPattern("FORCED")
     private val REGEX_VALUE: Regex = Regex("VALUE=\"(.+?)\"")
     private val REGEX_QUERYPARAM: Regex = Regex("QUERYPARAM=\"(.+?)\"")
+    private val REGEX_IMPORT: Regex = Regex("IMPORT=\"(.+?)\"")
     private val REGEX_VARIABLE_REFERENCE: Regex = Regex("\\{\\$([a-zA-Z0-9\\-_]+)\\}")
 
     private fun compileBooleanAttrPattern(attribute: String): Regex {
@@ -1647,17 +1649,33 @@ object HlsPlaylistParser {
     }
 
 
-    fun parse(baseUri: String, text: String): HlsMultivariantPlaylist? {
+    fun parse(baseUri: String, text: String): HlsMultivariantPlaylist? =
+        parse(baseUri, text, emptyMap())
+
+    /**
+     * Audit-25 #32: a nested master playlist may itself carry
+     * `#EXT-X-DEFINE:IMPORT="name"` for a variable defined by
+     * the playlist that referenced it; [inheritedVariables]
+     * carries those definitions in.
+     */
+    @Prerelease
+    fun parse(
+        baseUri: String,
+        text: String,
+        inheritedVariables: Map<String, String>
+    ): HlsMultivariantPlaylist? {
         val lines = text.lines()
-        if (lines.any { it.startsWith(TAG_STREAM_INF) }) {
-            return parseMultivariantPlaylist(lines.iterator(), baseUri)
+        if (lines.any { it.trimStart().startsWith(TAG_STREAM_INF) }) {
+            return parseMultivariantPlaylist(lines.iterator(), baseUri, inheritedVariables)
         }
         return null
     }
 
     @Throws(IOException::class)
     private fun parseMultivariantPlaylist(
-        iterator: Iterator<String>, baseUri: String
+        iterator: Iterator<String>,
+        baseUri: String,
+        inheritedVariables: Map<String, String> = emptyMap()
     ): HlsMultivariantPlaylist {
         val urlToVariantInfos: HashMap<Url, ArrayList<VariantInfo>?> =
             HashMap<Url, ArrayList<VariantInfo>?>()
@@ -1677,7 +1695,7 @@ object HlsPlaylistParser {
 
         var line: String
         while (iterator.hasNext()) {
-            line = iterator.next()
+            line = iterator.next().trim()
 
             if (line.startsWith(TAG_PREFIX)) {
                 // We expose all tags through the playlist.
@@ -1696,12 +1714,25 @@ object HlsPlaylistParser {
                 if (defineName != null && defineValue != null) {
                     variableDefinitions[defineName] = defineValue
                 } else {
-                    // Audit-24 #37: QUERYPARAM form.
-                    val queryParam =
-                        parseOptionalStringAttr(line, REGEX_QUERYPARAM, variableDefinitions)
-                    if (queryParam != null) {
-                        runCatching { Url(baseUri).parameters[queryParam] }
-                            .getOrNull()?.let { variableDefinitions[queryParam] = it }
+                    // Audit-25 #32: IMPORT form in a master
+                    // playlist — resolve from the referencing
+                    // playlist's definitions, and keep it in
+                    // variableDefinitions so the media playlist
+                    // below can import it again.
+                    val importName =
+                        parseOptionalStringAttr(line, REGEX_IMPORT, variableDefinitions)
+                    if (importName != null) {
+                        inheritedVariables[importName]?.let {
+                            variableDefinitions[importName] = it
+                        }
+                    } else {
+                        // Audit-24 #37: QUERYPARAM form.
+                        val queryParam =
+                            parseOptionalStringAttr(line, REGEX_QUERYPARAM, variableDefinitions)
+                        if (queryParam != null) {
+                            runCatching { Url(baseUri).parameters[queryParam] }
+                                .getOrNull()?.let { variableDefinitions[queryParam] = it }
+                        }
                     }
                 }
             } else if (line == TAG_INDEPENDENT_SEGMENTS) {
@@ -1815,13 +1846,26 @@ object HlsPlaylistParser {
                             baseUri,
                             parseStringAttr(line, REGEX_URI, variableDefinitions)
                         )
-                } else if (!iterator.hasNext()) {
-                    throw ParserException.createForMalformedManifest(
-                        "#EXT-X-STREAM-INF must be followed by another line",  /* cause= */null
-                    )
                 } else {
-                    // The following line contains #EXT-X-STREAM-INF's URL.
-                    line = replaceVariableReferences(iterator.next(), variableDefinitions)
+                    // Audit-25 #32: sloppy servers put blank
+                    // lines between #EXT-X-STREAM-INF and its
+                    // URI; the blank used to resolve to the
+                    // master playlist itself. Skip blanks (and
+                    // trim the URI line) before resolving.
+                    var urlLine: String? = null
+                    while (iterator.hasNext()) {
+                        val candidate = iterator.next().trim()
+                        if (candidate.isNotEmpty()) {
+                            urlLine = candidate
+                            break
+                        }
+                    }
+                    if (urlLine == null) {
+                        throw ParserException.createForMalformedManifest(
+                            "#EXT-X-STREAM-INF must be followed by another line",  /* cause= */null
+                        )
+                    }
+                    line = replaceVariableReferences(urlLine, variableDefinitions)
                     url = UrlUtil.resolveToUrl(baseUri, line)
                 }
 
