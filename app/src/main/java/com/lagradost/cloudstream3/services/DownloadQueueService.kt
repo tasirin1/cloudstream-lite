@@ -9,6 +9,7 @@ import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
 import android.os.Build.VERSION.SDK_INT
 import android.os.IBinder
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.PendingIntentCompat
@@ -416,9 +417,59 @@ class DownloadQueueService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onTimeout(reason: Int) {
-        stopSelf()
+    // Audit-26 #29: the old onTimeout only stopSelf()'d. The
+    // download jobs live on detached ioSafe scopes, so they
+    // kept running without a foreground service until the
+    // process was killed mid-write, and the collector's
+    // completion handler could relaunch against the dying
+    // service. On timeout: pause every active instance (their
+    // resume registrations stay persisted, so the next launch
+    // or a manual Resume continues them), stop the collector,
+    // and stop the service — all synchronously, inside the
+    // short window the system grants before it kills us.
+    @Volatile
+    private var timeoutHandled = false
+
+    private fun handleTimeout(reason: String) {
+        if (timeoutHandled) return
+        timeoutHandled = true
         Log.e(TAG, "Service stopped due to timeout: $reason")
+        safe {
+            _downloadInstances.value.forEach { instance ->
+                if (!instance.isPaused &&
+                    !instance.isCompleted &&
+                    !instance.isFailed &&
+                    !instance.isCancelled
+                ) {
+                    downloadEvent.invoke(
+                        instance.downloadQueueWrapper.id to
+                            VideoDownloadManager.DownloadActionType.Pause
+                    )
+                }
+            }
+        }
+        // Prevent the collector completion handler from
+        // relaunching a collector for this dead service.
+        isRunning = false
+        queueJob?.cancel()
+        if (activeQueueJob === queueJob) {
+            activeQueueJob = null
+        }
+        queueJob = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onTimeout(reason: Int) {
+        handleTimeout("reason=$reason")
+    }
+
+    // Android 15+ dataSync foreground-service timeout entry
+    // point; the one-arg overload above is not the one the
+    // system calls for the cumulative dataSync budget.
+    @RequiresApi(35)
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        handleTimeout("startId=$startId fgsType=$fgsType")
     }
 
 }
