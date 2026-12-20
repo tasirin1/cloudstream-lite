@@ -1369,9 +1369,12 @@ object VideoDownloadManager {
             }
         }
 
+        // Audit-26 #26: signed download URLs carry tokens in
+        // the query (and sometimes the path); log the host
+        // only, never the full URL.
         Log.d(
             TAG,
-            "Starting stream with url=$url, startByte=$startByte, contentLength=$contentLength, hasRangeSupport=$hasRangeSupport"
+            "Starting stream with host=${url.toUri().host}, startByte=$startByte, contentLength=$contentLength, hasRangeSupport=$hasRangeSupport"
         )
 
         var downloadLength: Long? = null
