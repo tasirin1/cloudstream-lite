@@ -72,6 +72,8 @@ object ShortLink {
     }
 
     suspend fun unshorten(url: String, type: String? = null): String {
+        // Audit-27 (Rendah): bound input before regex work.
+        if (url.length > 8192) return url.trim()
         var currentUrl = url
 
         val visitedUrls = mutableSetOf<String>()
@@ -120,18 +122,23 @@ object ShortLink {
             !trimmed.startsWith("http://", true) &&
             !trimmed.startsWith("https://", true)
         ) return null
+        // Audit-27 (Rendah): embedded credentials in a
+        // shortener destination are never legitimate here.
+        val authority = trimmed.substringAfter("://", "")
+            .substringBefore('/').substringBefore('?')
+        if (authority.contains('@')) return null
         val base = if ("://" in current) current else "https://$current"
         return resolvePublicHttpUrl(trimmed, base)
     }
 
     suspend fun unshortenAdfly(url: String): String {
         val html = (getPublic(url) ?: return url).text
-        val ysmm = Regex("""var ysmm =.*;?""").find(html)?.value ?: return url
+        val ysmm = YSMM_REGEX.find(html)?.value ?: return url
         if (ysmm.isNotEmpty()) {
             var left = ""
             var right = ""
 
-            for (c in ysmm.replace(Regex("""var ysmm = '|';"""), "").chunked(2)
+            for (c in ysmm.replace(YSMM_STRIP_REGEX, "").chunked(2)
                 .dropLastWhile { it.length == 1 }) {
                 left += c[0]
                 right = c[1] + right
@@ -148,8 +155,10 @@ object ShortLink {
 
             val encodedByteArray = encodedUrl.map { it.code.toByte() }.toByteArray()
             var decodedUrl = base64Decode(encodedByteArray.decodeToString()).dropLast(16).drop(16)
-            if (Regex("""go\.php\?u=""").find(decodedUrl) != null) {
-                decodedUrl = base64Decode(decodedUrl.replace(Regex("""(.*?)u="""), ""))
+            if (GO_PHP_REGEX.containsMatchIn(decodedUrl)) {
+                decodedUrl = base64Decode(
+                    decodedUrl.substringAfter("u=")
+                )
             }
 
             return decodedUrl
@@ -174,10 +183,14 @@ object ShortLink {
             else -> {
                 r = getPublic(url) ?: return url
                 url = r.url
+                // Audit-27 (Rendah): the old href pattern
+                // ((.|\n)*?) backtracked per character on
+                // large pages; [^"] is linear and equivalent.
+                // The action pattern is length-bounded.
                 val link =
-                    Regex("<iframe[^<>]*src=\\'([^'>]*)\\'[^<>]*>").find(r.text)?.groupValues?.get(1)
-                        ?: Regex("""action="(?:[^/]+.*?/[^/]+/([a-zA-Z0-9_]+))">""").find(r.text)?.groupValues?.get(1)
-                        ?: Regex("""href","((.|\\n)*?)"""").findAll(r.text)
+                    IFRAME_SRC_REGEX.find(r.text)?.groupValues?.get(1)
+                        ?: ACTION_REGEX.find(r.text)?.groupValues?.get(1)
+                        ?: HREF_REGEX.findAll(r.text)
                             .elementAtOrNull(1)?.groupValues?.get(1)
 
                 if (link != null) {
@@ -186,7 +199,7 @@ object ShortLink {
             }
         }
 
-        val short = Regex("""^https?://.*?(https?://.*)""").find(url)?.groupValues?.get(1)
+        val short = EMBEDDED_URL_REGEX.find(url)?.groupValues?.get(1)
         if (short != null) {
             url = short
         }
@@ -199,7 +212,7 @@ object ShortLink {
         }
         if (url.contains("snip.")) {
             if (url.contains("out_generator")) {
-                url = Regex("url=(.*)\$").find(url)?.groupValues?.get(1) ?: url
+                url = url.substringAfter("url=", url)
             } else if (url.contains("/decode/")) {
                 url = (getPublic(url) ?: return url).url
             }
@@ -232,7 +245,9 @@ object ShortLink {
 
     suspend fun unshortenUprot(url: String): String {
         val page = (getPublic(url) ?: return url).text
-        Regex("""<a[^>]+href="([^"]+)".*Continue""").findAll(page)
+        // Audit-27 (Rendah): .*Continue backtracked over
+        // the whole page per anchor; bound the gap.
+        CONTINUE_LINK_REGEX.findAll(page)
             .map { it.value.replace("""<a href="""", "") }
             .toList().forEach { link ->
                 if ((link.contains("https://maxstream.video") || link.contains("https://uprot.net")) && link != url) {
@@ -253,4 +268,17 @@ object ShortLink {
         val doc = (getPublic(url) ?: return url).document
         return doc.selectFirst("iframe")?.attr("src")?.trim() ?: url
     }
+
+    private val YSMM_REGEX = Regex("""var ysmm =.*;?""")
+    private val YSMM_STRIP_REGEX = Regex("""var ysmm = '|';""")
+    private val GO_PHP_REGEX = Regex("""go\.php\?u=""")
+    private val IFRAME_SRC_REGEX =
+        Regex("<iframe[^<>]{0,1024}src=\\'([^'>]{0,2048})\\'[^<>]{0,1024}>")
+    private val ACTION_REGEX =
+        Regex("""action="(?:[^/]{1,512}/[^/]{1,512}/([a-zA-Z0-9_]{1,512}))">""")
+    private val HREF_REGEX = Regex("""href","([^"]{0,8192})"""")
+    private val EMBEDDED_URL_REGEX =
+        Regex("""^https?://[^\s]{0,2048}?(https?://[^\s]{1,4096})""")
+    private val CONTINUE_LINK_REGEX =
+        Regex("""<a[^>]{0,1024}href="([^"]{1,2048})".{0,1024}Continue""")
 }
