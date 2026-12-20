@@ -280,7 +280,12 @@ class PlayerGeneratorViewModel : ViewModel() {
     }
 
     fun preLoadNextLinks() {
-        val id = generator?.getId(episodeIndex)
+        // Audit-26 #35: capture generator+index at call time; the
+        // launched job used to re-read both, so an episode switch
+        // before it ran preloaded the wrong episode.
+        val gen = generator
+        val index = episodeIndex
+        val id = gen?.getId(index)
         // Do not preload if already loading
         if (id == currentLoadingEpisodeId) return
 
@@ -297,14 +302,14 @@ class PlayerGeneratorViewModel : ViewModel() {
 
         preloadJob = viewModelScope.launch {
             try {
-                if (generator?.hasCache == true && generator?.hasNext(episodeIndex) == true) {
+                if (gen?.hasCache == true && gen.hasNext(index) == true) {
                     safeApiCall {
-                        generator?.generateLinks(
+                        gen?.generateLinks(
                             sourceTypes = LOADTYPE_INAPP,
                             clearCache = false,
                             callback = {},
                             subtitleCallback = {},
-                            offset = episodeIndex + 1
+                            offset = index + 1
                         )
                     }
                 }
@@ -374,7 +379,10 @@ class PlayerGeneratorViewModel : ViewModel() {
         val genState = state.generatorState ?: return
         val meta = genState.meta
         val page = genState.response
-        val id = genState.id
+        // Audit-26 #35: guard on the state generation, not the
+        // episode id — reloading the SAME episode keeps the id,
+        // so an id guard lets stale stamps/links land.
+        val loadInstance = state.instance
         if (page == null || meta !is ResultEpisode) {
             return
         }
@@ -395,7 +403,7 @@ class PlayerGeneratorViewModel : ViewModel() {
 
             /** Avoid adding stamps to the wrong video */
             modifyState {
-                if (id != this.generatorState?.id) {
+                if (instance != loadInstance) {
                     this
                 } else {
                     set(stamps)
@@ -458,13 +466,16 @@ class PlayerGeneratorViewModel : ViewModel() {
         // a check-then-act race — so an extension callback
         // slipping through at cancellation could write the
         // PREVIOUS episode's links into the new state.
-        val loadId = generator?.getId(index)
+        val gen = generator
+        val loadId = gen?.getId(index)
+        var loadInstance = -1
 
         // Clear old data and reset the state
         modifyState {
+            loadInstance = instance + 1
             VideoState(
                 loading = Resource.Loading(),
-                generatorState = generator?.let { gen ->
+                generatorState = gen?.let { gen ->
                     GeneratorState(
                         meta = gen.videos.getOrNull(index),
                         nextMeta = gen.videos.getOrNull(index + 1),
@@ -481,20 +492,24 @@ class PlayerGeneratorViewModel : ViewModel() {
         currentJob = viewModelScope.launchSafe {
             // Load more data
             val loadingState = safeApiCall {
-                generator?.generateLinks(
+                gen?.generateLinks(
                     sourceTypes = sourceTypes,
                     clearCache = forceClearCache,
                     callback = { link ->
-                        if (isActive && state.generatorState?.id == loadId)
+                        if (isActive)
                             modifyState {
-                                add(link)
+                                // Audit-26 #35: check the generation
+                                // INSIDE the synchronized modify —
+                                // the old id check outside raced a
+                                // same-episode reload.
+                                if (instance != loadInstance) this else add(link)
                             }
                     },
                     offset = index,
                     subtitleCallback = { link ->
-                        if (isActive && state.generatorState?.id == loadId && isValidSubtitle(link))
+                        if (isActive && isValidSubtitle(link))
                             modifyState {
-                                add(link)
+                                if (instance != loadInstance) this else add(link)
                             }
                     })
                 Unit
@@ -506,7 +521,7 @@ class PlayerGeneratorViewModel : ViewModel() {
 
             /** Only mark as success if we have not skipped loading */
             modifyState {
-                if (!isActive) {
+                if (!isActive || instance != loadInstance) {
                     this
                 } else {
                     when (loading) {
