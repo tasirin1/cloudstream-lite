@@ -62,6 +62,9 @@ private const val MAX_HLS_KEY_BYTES = 65_536L
 // of 2 s segments; an 8 GiB offset covers any single-file
 // VOD while bounding the discard-skip below.
 private const val MAX_HLS_SEGMENTS = 100_000
+// Audit-28 #3: variants published (and content-vetted)
+// per master playlist; real masters carry a handful.
+private const val MAX_PUBLISHED_VARIANTS = 64
 private const val MAX_HLS_RANGE_OFFSET = 8L * 1024 * 1024 * 1024
 
 // Audit-26 #16: 429/503 (and 408) are transient — the old
@@ -402,33 +405,80 @@ object M3u8Helper2 {
     private fun playlistLeavesPublic(
         playlistUrl: String,
         text: String,
+        inheritedVariables: Map<String, String> = emptyMap(),
     ): Boolean {
         if (!isPublicHttpUrl(playlistUrl)) return false
-        val uriTags = listOf(
-            "#EXT-X-KEY:", "#EXT-X-MAP:", "#EXT-X-MEDIA:",
-            "#EXT-X-I-FRAME-STREAM-INF:", "#EXT-X-SESSION-KEY:",
-            "#EXT-X-SESSION-DATA:", "#EXT-X-PART:",
-            "#EXT-X-PRELOAD-HINT:", "#EXT-X-RENDITION-REPORT:",
-        )
+        // Audit-28 #3: the tag whitelist missed URI-bearing
+        // tags the player also fetches (EXT-X-CONTENT-
+        // STEERING's SERVER-URI, EXT-X-IMAGE-STREAM-INF,
+        // EXT-X-DATERANGE's X-ASSET-URI). Vet the URI-shaped
+        // attributes of EVERY tag instead of naming tags.
+        val uriAttributes = listOf("URI", "SERVER-URI", "X-ASSET-URI")
         val substituted = substituteHlsVariables(
-            text, playlistUrl, emptyMap()
+            text, playlistUrl, inheritedVariables
         )
         for (rawLine in substituted.lineSequence()) {
             val line = rawLine.trim().trimStart('\uFEFF')
             if (line.isEmpty()) continue
-            val candidate = if (line.startsWith("#")) {
-                if (uriTags.none { line.startsWith(it) }) continue
-                parseHlsAttributes(line.substringAfter(':'))["URI"]
+            val candidates = if (line.startsWith("#")) {
+                if (!line.startsWith("#EXT") || ':' !in line) continue
+                val attributes =
+                    parseHlsAttributes(line.substringAfter(':'))
+                uriAttributes.mapNotNull { attributes[it] }
             } else {
-                line
-            }?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-            if (candidate.startsWith("data:", ignoreCase = true)) {
-                continue
+                listOf(line)
             }
-            val resolved = resolveUrl(playlistUrl, candidate)
-            if (!isPublicHttpUrl(resolved)) return true
+            for (rawCandidate in candidates) {
+                val candidate = rawCandidate.trim()
+                    .takeIf { it.isNotEmpty() } ?: continue
+                if (candidate.startsWith("data:", ignoreCase = true)) {
+                    continue
+                }
+                val resolved = resolveUrl(playlistUrl, candidate)
+                if (!isPublicHttpUrl(resolved)) return true
+            }
         }
         return false
+    }
+
+    // Audit-28 #3: a clean master playlist proves nothing
+    // about the media playlists it names — the variant the
+    // player is handed can still carry LAN segments, keys
+    // or init sections. Fetch each variant (bounded,
+    // guarded, parallel) and vet its contents before
+    // publishing it. A variant that cannot be fetched is
+    // kept (the player's own public-origin guard is the
+    // backstop); one that redirects out of the public
+    // internet or names LAN entries is dropped, and the
+    // master itself is then withheld too.
+    private suspend fun variantPlaylistLeavesPublic(
+        stream: M3u8Helper.M3u8Stream,
+        originUrl: String,
+        inheritedVariables: Map<String, String>,
+    ): Boolean {
+        val response = try {
+            getGuarded(stream.streamUrl, stream.headers, originUrl)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        } ?: return true
+        val body = response.body
+        val text = try {
+            if (response.code !in 200..299) return false
+            body.source()
+                .readBytesBounded(MAX_HLS_PLAYLIST_BYTES, "Playlist")
+                .decodeToString()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        } finally {
+            body.close()
+        }
+        return playlistLeavesPublic(
+            stream.streamUrl, text, inheritedVariables
+        )
     }
 
     // Audit-27 (Rendah): variants without RESOLUTION (or
@@ -512,11 +562,11 @@ object M3u8Helper2 {
             m3u8.streamUrl, response
         )
         if (parsed != null) {
+            val candidates = mutableListOf<M3u8Helper.M3u8Stream>()
             for (video in parsed.variants) {
                 // The m3u8 should not be split it that causes a loss of audio, however this can not be done reliably
                 // Therefore that should be figured out on the extension level, so only "trick play" is checked for
                 if (video.isTrickPlay()) {
-                    //println("Denied m3u8Generation, isTrickPlay = ${video.isTrickPlay()} containsAudio = ${video.containsAudio()}, codec = ${video.format.codecs}, url = ${video.url}")
                     continue
                 }
 
@@ -524,8 +574,7 @@ object M3u8Helper2 {
                     blockedVariants = true
                     continue
                 }
-                anyFound = true
-                list.add(
+                candidates.add(
                     M3u8Helper.M3u8Stream(
                         streamUrl = video.url.toString(),
                         quality = effectiveQuality(video.format),
@@ -535,6 +584,34 @@ object M3u8Helper2 {
                         )
                     )
                 )
+            }
+            // Audit-28 #3: vet each variant's media
+            // playlist contents (see
+            // variantPlaylistLeavesPublic). The published
+            // variant count is capped; excess variants also
+            // withhold the master, whose unvetted tail the
+            // player could otherwise pick itself.
+            if (candidates.size > MAX_PUBLISHED_VARIANTS) {
+                blockedVariants = true
+            }
+            val capped = candidates.take(MAX_PUBLISHED_VARIANTS)
+            val vetted = if (isPublicHttpUrl(m3u8.streamUrl)) {
+                capped.amapLimited(8) { stream ->
+                    stream to variantPlaylistLeavesPublic(
+                        stream, m3u8.streamUrl,
+                        parsed.variableDefinitions,
+                    )
+                }
+            } else {
+                capped.map { it to false }
+            }
+            for ((stream, leavesPublic) in vetted) {
+                if (leavesPublic) {
+                    blockedVariants = true
+                    continue
+                }
+                anyFound = true
+                list.add(stream)
             }
         }
 
