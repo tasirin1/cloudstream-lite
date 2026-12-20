@@ -2016,7 +2016,17 @@ class ResultViewModel2 : ViewModel() {
             postEpisodes(loadResponse, mainId, updateFillers)
     }
 
+    // Audit-26 #36: building every ResultEpisode reads the
+    // DataStore (JSON parse) twice per episode; the setMeta path
+    // called this on the main thread. Always build on IO —
+    // everything inside only postValue()s and writes fields.
     private suspend fun postEpisodes(
+        loadResponse: LoadResponse,
+        mainId: Int,
+        updateFillers: Boolean
+    ) = ioWork { postEpisodesIo(loadResponse, mainId, updateFillers) }
+
+    private suspend fun postEpisodesIo(
         loadResponse: LoadResponse,
         mainId: Int,
         updateFillers: Boolean
