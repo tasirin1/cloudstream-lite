@@ -4,6 +4,7 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.NONE_ID
 import kotlinx.coroutines.sync.withLock
 import com.lagradost.cloudstream3.ErrorLoadingException
+import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 /** General-purpose repo */
 class PlainAuthRepo(api: AuthAPI) : AuthRepo(api)
@@ -43,8 +44,10 @@ abstract class AuthRepo(open val api: AuthAPI) {
     }
 
     @Throws
-    protected suspend fun freshAuth(): AuthData? =
-        refreshMutexFor(idPrefix).withLock {
+    protected suspend fun freshAuth(): AuthData? {
+        // Audit-26 #14: bind the starting profile.
+        val profile = DataStoreHelper.currentAccount
+        return refreshMutexFor(idPrefix).withLock {
             val data = authData() ?: return@withLock null
             if (data.token.isAccessTokenExpired()) {
                 // Audit-25 #41: a failed/unsupported refresh used
@@ -65,21 +68,23 @@ abstract class AuthRepo(open val api: AuthAPI) {
                     return@withLock null
                 }
                 val newAuth = AuthData(user = data.user, token = newToken)
-                refreshUser(newAuth)
+                refreshUser(newAuth, profile)
                 return@withLock newAuth
             }
             return@withLock data
         }
+    }
 
 
 
     suspend fun logout(from: AuthUser) {
+        val profile = DataStoreHelper.currentAccount
         // Audit-10 #4: the read-modify-write runs under the
         // shared write lock so a concurrent refresh/login cannot
         // resurrect the removed account from a stale array. The
         // token invalidation (network) stays outside the lock.
         val oldAccounts = synchronized(AccountManager.accountsWriteLock) {
-            val currentAccounts = AccountManager.accounts(idPrefix)
+            val currentAccounts = AccountManager.accountsForProfile(idPrefix, profile)
             // Audit-13 #26: match on (id, name) — several
             // providers derive user.id from String.hashCode()
             // (OpenSubtitles, Subdl, AnimeSkip), whose 32-bit
@@ -89,7 +94,7 @@ abstract class AuthRepo(open val api: AuthAPI) {
                 it.user.id != from.id || it.user.name != from.name
             }
             if (newAccounts.size < currentAccounts.size) {
-                AccountManager.updateAccounts(idPrefix, newAccounts.toTypedArray())
+                AccountManager.updateAccounts(idPrefix, newAccounts.toTypedArray(), profile)
                 // Audit-14 #7: reset the selection ONLY when the
                 // removed account was the selected one. This used
                 // to reset unconditionally, so logging out an
@@ -119,7 +124,7 @@ abstract class AuthRepo(open val api: AuthAPI) {
                         it.user.id == selectedId &&
                             (selectedName == null || it.user.name == selectedName)
                     }) {
-                    AccountManager.updateAccountsId(idPrefix, 0)
+                    AccountManager.updateAccountsId(idPrefix, 0, null, profile)
                 }
             }
             removed
@@ -136,10 +141,13 @@ abstract class AuthRepo(open val api: AuthAPI) {
         }
     }
 
-    fun refreshUser(newAuth: AuthData) {
+    fun refreshUser(
+        newAuth: AuthData,
+        profile: String = DataStoreHelper.currentAccount
+    ) {
         // Audit-10 #4: same write lock as logout/setupLogin.
         synchronized(AccountManager.accountsWriteLock) {
-            val currentAccounts = AccountManager.accounts(idPrefix)
+            val currentAccounts = AccountManager.accountsForProfile(idPrefix, profile)
             val newAccounts = currentAccounts.map {
                 // Audit-13 #26: (id, name), see logout above —
                 // an id-only match let a token refresh overwrite
@@ -150,7 +158,7 @@ abstract class AuthRepo(open val api: AuthAPI) {
                     it
                 }
             }.toTypedArray()
-            AccountManager.updateAccounts(idPrefix, newAccounts)
+            AccountManager.updateAccounts(idPrefix, newAccounts, profile)
         }
     }
 
@@ -197,7 +205,10 @@ abstract class AuthRepo(open val api: AuthAPI) {
         }
 
 
-    private suspend fun setupLogin(token: AuthToken): Boolean {
+    private suspend fun setupLogin(
+        token: AuthToken,
+        profile: String = DataStoreHelper.currentAccount
+    ): Boolean {
         val user = api.user(token) ?: return false
 
         val newAccount = AuthData(
@@ -208,7 +219,7 @@ abstract class AuthRepo(open val api: AuthAPI) {
         // Audit-10 #4: the duplicate check and the append must
         // be atomic against logout/refresh writes.
         synchronized(AccountManager.accountsWriteLock) {
-            val currentAccounts = AccountManager.accounts(idPrefix)
+            val currentAccounts = AccountManager.accountsForProfile(idPrefix, profile)
             // Audit-13 #26: (id, name), see logout above — an
             // id-only check refused a second, DIFFERENT account
             // as a "duplicate" whenever the hashCodes collided.
@@ -219,9 +230,9 @@ abstract class AuthRepo(open val api: AuthAPI) {
             }
 
             val newAccounts = currentAccounts + newAccount
-            AccountManager.updateAccounts(idPrefix, newAccounts)
+            AccountManager.updateAccounts(idPrefix, newAccounts, profile)
             // Audit-14 #32: store the name with the id.
-            AccountManager.updateAccountsId(idPrefix, user.id, user.name)
+            AccountManager.updateAccountsId(idPrefix, user.id, user.name, profile)
         }
         if (this is SyncRepo) {
             requireLibraryRefresh = true
@@ -231,7 +242,8 @@ abstract class AuthRepo(open val api: AuthAPI) {
 
     @Throws
     suspend fun login(form: AuthLoginResponse): Boolean {
-        return setupLogin(api.login(form) ?: return false)
+        val profile = DataStoreHelper.currentAccount
+        return setupLogin(api.login(form) ?: return false, profile)
     }
 
 

@@ -69,30 +69,41 @@ abstract class AccountManager {
             return loadAccountsFromDisk(prefix)
         }
 
-        private fun loadAccountsFromDisk(prefix: String): Array<AuthData> {
+        private fun loadAccountsFromDisk(
+            prefix: String,
+            profile: String = DataStoreHelper.currentAccount
+        ): Array<AuthData> {
             val context = CloudStreamApp.context ?: return arrayOf()
             val raw = context.getSharedPrefs()
-                .getString(tokenPrefsKey(prefix), null) ?: return arrayOf()
+                .getString(tokenPrefsKey(prefix, profile), null) ?: return arrayOf()
             val json = decryptTokenJson(raw) ?: return arrayOf()
             val parsed = runCatching { parseJson<Array<AuthData>>(json) }
                 .getOrNull() ?: return arrayOf()
             if (!raw.startsWith(ENCRYPTED_PREFIX)) {
                 // Migrate legacy plaintext tokens to encrypted storage.
-                writeAccountsToDisk(prefix, parsed)
+                writeAccountsToDisk(prefix, parsed, profile)
             }
             return parsed
         }
 
-        private fun writeAccountsToDisk(prefix: String, array: Array<AuthData>) {
+        private fun writeAccountsToDisk(
+            prefix: String,
+            array: Array<AuthData>,
+            profile: String = DataStoreHelper.currentAccount
+        ) {
             val context = CloudStreamApp.context ?: return
             val json = array.toJsonLiteral()
             context.getSharedPrefs().edit {
-                putString(tokenPrefsKey(prefix), encryptTokenJson(json))
+                putString(tokenPrefsKey(prefix, profile), encryptTokenJson(json))
             }
         }
 
-        private fun tokenPrefsKey(prefix: String): String =
-            "${ACCOUNT_TOKEN}/${prefix}/${DataStoreHelper.currentAccount}"
+        // Audit-26 #14: the profile is an explicit parameter so
+        // an async login/refresh binds the profile it STARTED
+        // in; reading currentAccount at write time filed
+        // profile A's token under profile B after a switch.
+        private fun tokenPrefsKey(prefix: String, profile: String): String =
+            "${ACCOUNT_TOKEN}/${prefix}/${profile}"
 
         // Fork fix (audit #36): OAuth tokens used to sit in shared
         // preferences as plaintext JSON; on a rooted device (this
@@ -185,18 +196,32 @@ abstract class AccountManager {
             }
         }
 
-        fun updateAccounts(prefix: String, array: Array<AuthData>) {
+        fun updateAccounts(
+            prefix: String,
+            array: Array<AuthData>,
+            profile: String = DataStoreHelper.currentAccount
+        ) {
             require(prefix != "NONE")
             // Audit-24 #33: every token write takes the write
             // lock itself (reentrant for callers holding it),
             // not only the callers that remembered to.
             synchronized(accountsWriteLock) {
-                writeAccountsToDisk(prefix, array)
-                synchronized(cachedAccounts) {
-                    cachedAccounts[prefix] = array
+                writeAccountsToDisk(prefix, array, profile)
+                // Audit-26 #14: only the live profile's cache
+                // may be updated; a late write for the previous
+                // profile must not replace the new one's tokens.
+                if (profile == DataStoreHelper.currentAccount) {
+                    synchronized(cachedAccounts) {
+                        cachedAccounts[prefix] = array
+                    }
                 }
             }
         }
+
+        /** Accounts of a specific profile, bypassing the live cache. */
+        fun accountsForProfile(prefix: String, profile: String): Array<AuthData> =
+            if (profile == DataStoreHelper.currentAccount) accounts(prefix)
+            else loadAccountsFromDisk(prefix, profile)
 
         fun updateAccountsId(prefix: String, id: Int) {
             updateAccountsId(prefix, id, null)
@@ -205,21 +230,28 @@ abstract class AccountManager {
         // Audit-14 #32: name-aware selection (see
         // cachedAccountNames). A null name clears the stored
         // name, reverting selection to id-only matching.
-        fun updateAccountsId(prefix: String, id: Int, name: String?) {
+        fun updateAccountsId(
+            prefix: String,
+            id: Int,
+            name: String?,
+            profile: String = DataStoreHelper.currentAccount
+        ) {
             require(prefix != "NONE")
             // Audit-24 #33: id+name are two keys; write both
             // under the write lock so logout/login cannot
             // interleave half a selection.
             synchronized(accountsWriteLock) {
-                setKey(ACCOUNT_IDS, "${prefix}/${DataStoreHelper.currentAccount}", id)
+                setKey(ACCOUNT_IDS, "${prefix}/${profile}", id)
                 if (name == null) {
-                    removeKey(ACCOUNT_ID_NAMES, "${prefix}/${DataStoreHelper.currentAccount}")
+                    removeKey(ACCOUNT_ID_NAMES, "${prefix}/${profile}")
                 } else {
-                    setKey(ACCOUNT_ID_NAMES, "${prefix}/${DataStoreHelper.currentAccount}", name)
+                    setKey(ACCOUNT_ID_NAMES, "${prefix}/${profile}", name)
                 }
-                synchronized(cachedAccountIds) {
-                    cachedAccountIds[prefix] = id
-                    cachedAccountNames[prefix] = name
+                if (profile == DataStoreHelper.currentAccount) {
+                    synchronized(cachedAccountIds) {
+                        cachedAccountIds[prefix] = id
+                        cachedAccountNames[prefix] = name
+                    }
                 }
             }
         }
