@@ -265,7 +265,7 @@ class M3u8HelperTest {
             #EXT-X-DEFINE:IMPORT="token"
             #EXT-X-STREAM-INF:BANDWIDTH=1000
 
-            v.m3u8?sig={\$token}
+            v.m3u8?sig={${'$'}token}
             """.trimIndent(),
             mapOf("token" to "abc123")
         )!!
