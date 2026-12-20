@@ -453,11 +453,12 @@ private fun inferTypeFromUrl(url: String): ExtractorLinkType {
         // don't log magnet links as errors
         null
     }
+    val lowerPath = path?.lowercase()
     return when {
-        path?.endsWith(".m3u8") == true -> ExtractorLinkType.M3U8
-        path?.endsWith(".mpd") == true -> ExtractorLinkType.DASH
-        path?.endsWith(".torrent") == true -> ExtractorLinkType.TORRENT
-        url.startsWith("magnet:") -> ExtractorLinkType.MAGNET
+        lowerPath?.endsWith(".m3u8") == true -> ExtractorLinkType.M3U8
+        lowerPath?.endsWith(".mpd") == true -> ExtractorLinkType.DASH
+        lowerPath?.endsWith(".torrent") == true -> ExtractorLinkType.TORRENT
+        url.startsWith("magnet:", ignoreCase = true) -> ExtractorLinkType.MAGNET
         else -> ExtractorLinkType.VIDEO
     }
 }
@@ -846,7 +847,25 @@ constructor(
  * Removes https:// and www.
  * To match urls regardless of schema, perhaps Url() can be used?
  */
-val schemaStripRegex = Regex("""^(https:|)//(www\.|)""")
+val schemaStripRegex = Regex(
+    """^(https?:)?//(www\.)?""", RegexOption.IGNORE_CASE
+)
+
+// Audit-26 #55: extractor matching lowercased the whole
+// URL (path included) but not mainUrl, and schemaStrip
+// only knew https: — an http:// link (or an uppercase
+// host in mainUrl) never matched its extractor. Normalize
+// scheme + host case only; path stays case-sensitive.
+private fun normalizeExtractorMatchUrl(url: String): String {
+    val stripped = url.trim().replace(schemaStripRegex, "")
+    val hostEnd = stripped.indexOfFirst { it == '/' || it == '?' || it == '#' }
+    return if (hostEnd < 0) {
+        stripped.lowercase()
+    } else {
+        stripped.substring(0, hostEnd).lowercase() +
+            stripped.substring(hostEnd)
+    }
+}
 
 enum class Qualities(var value: Int, val defaultPriority: Int) {
     Unknown(400, 4),
@@ -1016,7 +1035,7 @@ suspend fun loadExtractor(
         }
         if (allowed) callback(link)
     }
-    val compareUrl = currentUrl.lowercase().replace(schemaStripRegex, "")
+    val compareUrl = normalizeExtractorMatchUrl(currentUrl)
 
     // Snapshot under the lock (audit sesi 15 #7): iterating the live
     // list by index races plugin unload, which shrinks the list
@@ -1026,7 +1045,7 @@ suspend fun loadExtractor(
     // Iterate in reverse order so the new registered ExtractorApi takes priority
     for (index in apisSnapshot.lastIndex downTo 0) {
         val extractor = apisSnapshot[index]
-        val extractorBase = extractor.mainUrl.replace(schemaStripRegex, "")
+        val extractorBase = normalizeExtractorMatchUrl(extractor.mainUrl)
         // Require a boundary after the base url so a lookalike host
         // (streamtape.com.evil.example) does not match (audit sesi 15 #8).
         if (compareUrl.startsWith(extractorBase) &&
