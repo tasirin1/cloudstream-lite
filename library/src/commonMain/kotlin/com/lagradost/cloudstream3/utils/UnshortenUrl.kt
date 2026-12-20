@@ -29,7 +29,7 @@ object ShortLink {
         private val hostRegex =
             Regex("^(?:[^.]+\\.)*(?:${regex.pattern})$", RegexOption.IGNORE_CASE)
 
-        fun matchesHost(host: String): Boolean = hostRegex.matches(host)
+        internal fun matchesHost(host: String): Boolean = hostRegex.matches(host)
     }
 
     private val adflyRegex =
