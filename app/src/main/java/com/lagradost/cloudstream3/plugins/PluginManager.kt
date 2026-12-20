@@ -454,13 +454,21 @@ object PluginManager {
     @Suppress("FunctionName")
     @InternalAPI
     @Throws
-    suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_ensureDeferredPluginsLoaded(): Boolean {
+    suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_ensureDeferredPluginsLoaded(
+        fallbackContext: Context? = null
+    ): Boolean {
         if (deferredPluginsLoaded) return true
         assertNonRecursiveCallstack()
         if (isSafeMode()) return false
         return bulkPluginLoadMutex.withLock {
             if (deferredPluginsLoaded) return@withLock true
-            val activity = deferredActivityRef?.get() ?: return@withLock false
+            // Audit-26 #3: a sticky download-service restart has
+            // no activity; plugin loading only needs a Context,
+            // so fall back to the caller's application context
+            // instead of returning false and stranding downloads.
+            val activity: Context = deferredActivityRef?.get()
+                ?: fallbackContext?.applicationContext
+                ?: return@withLock false
             Log.i(TAG, "Loading deferred plugins on first use")
             coroutineScope {
                 val online = async {
