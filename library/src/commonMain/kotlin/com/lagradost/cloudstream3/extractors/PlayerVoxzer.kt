@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.extractors
 
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.M3u8Helper
@@ -22,7 +23,8 @@ open class PlayerVoxzer : ExtractorApi() {
         val m3u8regex = hoistedRegex1
         val sources = mutableListOf<ExtractorLink>()
         val listm3 = m3u8regex.find(urltext)?.value
-        if (listm3?.contains("m3u8") == true)
+        // Audit-25 #14: playlist URL scraped from remote text.
+        if (listm3 != null && isPublicHttpUrl(listm3))
             M3u8Helper.generateM3u8(
                 name,
                 listm3,

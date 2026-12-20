@@ -2,6 +2,8 @@ package com.lagradost.cloudstream3.extractors
 
 import com.lagradost.cloudstream3.amap
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.extractors.helper.getPublic
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.M3u8Helper
@@ -52,10 +54,16 @@ open class ZplayerV2 : ExtractorApi() {
                 }
                 val found = hoistedRegex1.findAll(testdata).map {
                     it.value
-                }.toList().distinct().take(32).amap { urlm3u8 ->
+                // Audit-25 #14: playlist URLs come from the
+                // unpacked remote script — vet them and follow
+                // redirects through the public guard.
+                }.toList().distinct().filter { isPublicHttpUrl(it) }
+                    .take(32).amap { urlm3u8 ->
                     try {
-                        val testurl = app.get(urlm3u8, headers = mapOf("Referer" to url)).text
-                        if (testurl.contains("EXTM3U")) {
+                        val testurl = getPublic(
+                            urlm3u8, headers = mapOf("Referer" to url)
+                        )?.text
+                        if (testurl?.contains("EXTM3U") == true) {
                             M3u8Helper.generateM3u8(
                                 name,
                                 urlm3u8,

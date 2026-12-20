@@ -4,6 +4,8 @@ import com.lagradost.api.Log
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.Prerelease
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.extractors.helper.getPublic
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
 import dev.whyoleg.cryptography.algorithms.AES
@@ -53,6 +55,23 @@ private const val MAX_HLS_PLAYLIST_BYTES = 10_000_000L
 // covers a 10 s segment at ~50 Mbps.
 private const val MAX_HLS_SEGMENT_BYTES = 64_000_000L
 private const val MAX_HLS_KEY_BYTES = 65_536L
+
+// Audit-25 #14: variant/segment/key/init URLs inside a
+// playlist are second-order. When the playlist the caller
+// chose is public, those entries must stay public too (a
+// hostile master must not pivot into the LAN); a playlist
+// that is itself on the LAN was chosen deliberately, so
+// its entries are left alone. Redirects of public URLs
+// are followed through the guard for the same reason.
+private fun isSecondOrderAllowed(entryUrl: String, candidate: String): Boolean =
+    !isPublicHttpUrl(entryUrl) || isPublicHttpUrl(candidate)
+
+private suspend fun getGuarded(
+    url: String,
+    headers: Map<String, String>,
+): com.lagradost.nicehttp.NiceResponse? =
+    if (isPublicHttpUrl(url)) getPublic(url, headers = headers)
+    else app.get(url, headers = headers)
 
 private fun okio.BufferedSource.readBytesBounded(maxBytes: Long, what: String): ByteArray {
     val buffer = okio.Buffer()
@@ -297,7 +316,8 @@ object M3u8Helper2 {
         // Audit-3 #4: was verify = false -- the master playlist
         // (which decides every variant/segment URL, for playback
         // AND downloads) was fetched with no certificate check.
-        val responseBody = app.get(m3u8.streamUrl, headers = m3u8.headers).body
+        val responseBody = (getGuarded(m3u8.streamUrl, m3u8.headers)
+            ?: throw ErrorLoadingException("Playlist redirect left the public internet")).body
         val response = try {
             responseBody.source()
                 .readBytesBounded(MAX_HLS_PLAYLIST_BYTES, "Playlist")
@@ -308,6 +328,7 @@ object M3u8Helper2 {
         val parsed = HlsPlaylistParser.parse(m3u8.streamUrl, response)
 
         var anyFound = false
+        var blockedVariants = false
         if (parsed != null) {
             for (video in parsed.variants) {
                 // The m3u8 should not be split it that causes a loss of audio, however this can not be done reliably
@@ -317,6 +338,10 @@ object M3u8Helper2 {
                     continue
                 }
 
+                if (!isSecondOrderAllowed(m3u8.streamUrl, video.url.toString())) {
+                    blockedVariants = true
+                    continue
+                }
                 anyFound = true
                 val quality = video.format.height
                 list.add(
@@ -332,9 +357,14 @@ object M3u8Helper2 {
         // If it is not a "Master Playlist", or if it does not contain any playable "Media Playlist" or if it should return itself
         if (parsed == null || !anyFound || returnThis) {
             // Only include it if is a "Media Playlist" (any TS files are found), or if it is a "Master Playlist" (parsing is non null)
-            if (parsed != null || response.lineSequence().any {
+            // A master with any blocked variant must not be
+            // published either: the player would resolve
+            // those same LAN variants itself.
+            if ((parsed != null && !blockedVariants) ||
+                response.lineSequence().any {
                     it.trim().trimStart('\uFEFF').startsWith("#EXTINF:")
-                }) {
+                }
+            ) {
                 list += m3u8
             } else {
                 Log.i(TAG, "M3u8 Playlist is not a \"Master Playlist\" nor a \"Media Playlist\". Removing this link as it is invalid and will not open in player: ${m3u8.streamUrl}")
@@ -502,7 +532,8 @@ object M3u8Helper2 {
             } else {
                 headers
             }
-            val response = app.get(url, headers = requestHeaders)
+            val response = getGuarded(url, requestHeaders)
+                ?: throw ErrorLoadingException("$what redirect left the public internet")
             val body = response.body
             try {
                 if (response.code !in 200..299) {
@@ -671,10 +702,12 @@ object M3u8Helper2 {
             throw IllegalArgumentException()
         }
 
-        val playlistBody = app.get(
+        val playlistBody = (getGuarded(
             playlistStream.streamUrl,
-            headers = playlistStream.headers
-        ).body
+            playlistStream.headers
+        ) ?: throw IllegalStateException(
+            "Playlist redirect left the public internet"
+        )).body
         val playlistResponse = try {
             playlistBody.source()
                 .readBytesBounded(MAX_HLS_PLAYLIST_BYTES, "Playlist")
@@ -692,10 +725,12 @@ object M3u8Helper2 {
         if (parsed != null) {
             // find first with no audio group if audio is required, as otherwise muxing is required
             // as m3u8 files can include separate tracks for dubs/subs
-            val variants = if (requireAudio) {
+            val variants = (if (requireAudio) {
                 parsed.variants.filter { it.isPlayableStandalone(parsed) }
             } else {
                 parsed.variants.filter { !it.isTrickPlay() }
+            }).filter {
+                isSecondOrderAllowed(playlistStream.streamUrl, it.url.toString())
             }
 
             if (variants.isEmpty()) {
@@ -785,10 +820,18 @@ object M3u8Helper2 {
                                 ?: throw IllegalStateException("EXT-X-KEY without a URI")
                             val resolvedKeyUrl =
                                 resolveUrl(playlistStream.streamUrl, keyUrl)
+                            if (!isSecondOrderAllowed(
+                                    playlistStream.streamUrl, resolvedKeyUrl
+                                )
+                            ) throw IllegalStateException(
+                                "Encryption key URL leaves the public internet"
+                            )
                             val key = keyCache.getOrPut(resolvedKeyUrl) {
-                                val keyResponse = app.get(
+                                val keyResponse = getGuarded(
                                     resolvedKeyUrl,
-                                    headers = playlistStream.headers
+                                    playlistStream.headers
+                                ) ?: throw IllegalStateException(
+                                    "Encryption key redirect left the public internet"
                                 )
                                 val keyBody = keyResponse.body
                                 // Audit-4 #12: finally-close, as
@@ -914,6 +957,12 @@ object M3u8Helper2 {
                     val uri = attributes["URI"]
                     if (!uri.isNullOrEmpty()) {
                         currentInitUrl = resolveUrl(playlistStream.streamUrl, uri)
+                        if (!isSecondOrderAllowed(
+                                playlistStream.streamUrl, currentInitUrl
+                            )
+                        ) throw IllegalStateException(
+                            "Init segment URL leaves the public internet"
+                        )
                         val range = attributes["BYTERANGE"]
                         currentInitLength = range?.substringBefore('@')?.toLongOrNull()
                         currentInitStart = range?.substringAfter('@', "")
@@ -928,6 +977,11 @@ object M3u8Helper2 {
 
                 awaitingSegment && line.isNotEmpty() && !line.startsWith("#") -> {
                     val url = resolveUrl(playlistStream.streamUrl, line)
+                    if (!isSecondOrderAllowed(playlistStream.streamUrl, url)) {
+                        throw IllegalStateException(
+                            "Segment URL leaves the public internet"
+                        )
+                    }
                     val rangeLength = pendingRangeLength
                     val rangeStart = if (rangeLength != null) {
                         pendingRangeOffset

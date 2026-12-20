@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.extractors
 
+import com.lagradost.cloudstream3.extractors.helper.getPublic
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.SubtitleFile
@@ -80,7 +81,9 @@ open class ByseSX : ExtractorApi() {
             "referer" to embedFrameUrl,
             "x-embed-parent" to mainUrl,
         )
-        return app.get(playbackUrl, headers = headers).parsedSafe<PlaybackRoot>()
+        // Audit-25 #14: playback host came from remote JSON;
+        // redirects must stay on the public internet too.
+        return getPublic(playbackUrl, headers = headers)?.parsedSafe<PlaybackRoot>()
     }
 
     private fun buildAesKey(playback: Playback): ByteArray? {
@@ -141,6 +144,8 @@ open class ByseSX : ExtractorApi() {
         val refererUrl = getBaseUrl(url)
         val playbackRoot = getPlayback(url) ?: return
         val streamUrl = decryptPlayback(playbackRoot.playback) ?: return
+        // Audit-25 #14: decrypted stream URL is second-order.
+        if (!isPublicHttpUrl(streamUrl)) return
 
         val headers = mapOf("Referer" to refererUrl)
         M3u8Helper.generateM3u8(

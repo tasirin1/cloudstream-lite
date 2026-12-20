@@ -13,6 +13,7 @@ import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.lagradost.cloudstream3.extractors.helper.getPublic
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
@@ -83,7 +84,9 @@ open class Voe : ExtractorApi() {
                 else -> url.substringBeforeLast("/") + "/" + redirectUrl
             }
             // Audit-24 #5: JS redirect target is second-order.
-            if (isPublicHttpUrl(resolved)) res = app.get(resolved, referer = referer)
+            if (isPublicHttpUrl(resolved)) {
+                res = getPublic(resolved, referer = referer) ?: res
+            }
         }
 
         // Audit-24 #20: try every JSON script — the first may
@@ -99,7 +102,8 @@ open class Voe : ExtractorApi() {
             }
         val m3u8 = decryptedJson?.source
         val mp4 = decryptedJson?.directAccessUrl
-        if (!m3u8.isNullOrBlank()) {
+        // Audit-25 #14: decrypted source URLs are second-order.
+        if (!m3u8.isNullOrBlank() && isPublicHttpUrl(m3u8)) {
             // Audit-23 #43: a dead/blank m3u8 threw before the
             // direct MP4 link was emitted.
             try {
@@ -116,7 +120,7 @@ open class Voe : ExtractorApi() {
             }
         }
 
-        if (!mp4.isNullOrBlank()) {
+        if (!mp4.isNullOrBlank() && isPublicHttpUrl(mp4)) {
             callback.invoke(
                 newExtractorLink(
                     source = "$name MP4",
