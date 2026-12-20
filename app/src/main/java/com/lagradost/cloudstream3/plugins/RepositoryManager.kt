@@ -466,7 +466,11 @@ object RepositoryManager {
                 currentRepos += repository
             } else {
                 /** We want to keep the ordering here, as that is the addition order */
-                currentRepos[index] = repository
+                // Keep the stored URL spelling: plugin folders
+                // derive from it, a trailing-slash twin must
+                // not orphan installed plugins.
+                currentRepos[index] =
+                    repository.copy(url = currentRepos[index].url)
             }
             setKey(REPOSITORIES_KEY, currentRepos)
         }

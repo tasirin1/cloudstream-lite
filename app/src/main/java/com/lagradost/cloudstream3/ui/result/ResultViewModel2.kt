@@ -132,6 +132,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.VIDEO_WATCH_STATE
@@ -1071,8 +1073,8 @@ class ResultViewModel2 : ViewModel() {
     ): LinkLoadingResult {
         val tempGenerator = RepoLinkGenerator(listOf(result))
 
-        val links: MutableSet<ExtractorLink> = mutableSetOf()
-        val subs: MutableSet<SubtitleData> = mutableSetOf()
+        val links: MutableSet<ExtractorLink> = ConcurrentHashMap.newKeySet()
+        val subs: MutableSet<SubtitleData> = ConcurrentHashMap.newKeySet()
         fun updatePage() {
             if (isVisible && isActive) {
                 _loadedLinks.postValue(LinkProgress(links.size, subs.size))
@@ -2327,8 +2329,8 @@ class ResultViewModel2 : ViewModel() {
             loadResponse.trailers.windowed(limit, limit, true).takeWhile { list ->
                 list.amap { trailerData ->
                     try {
-                        val links = arrayListOf<Pair<ExtractorLink, String>>()
-                        val subs = arrayListOf<SubtitleFile>()
+                        val links = Collections.synchronizedList(arrayListOf<Pair<ExtractorLink, String>>())
+                        val subs = Collections.synchronizedList(arrayListOf<SubtitleFile>())
                         if (!loadExtractor(
                                 trailerData.extractorUrl,
                                 trailerData.referer,
