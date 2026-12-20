@@ -103,6 +103,11 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     // lifetime of the view.
     private var tabLayoutMediator: TabLayoutMediator? = null
     private var tabSelectedListener: TabLayout.OnTabSelectedListener? = null
+    // Audit-26 #82: signatures of the last applied pages/tabs;
+    // identical re-emissions rebuilt the pager tabs and
+    // re-submitted every page.
+    private var lastPagesSignature: Int? = null
+    private var lastTabTitles: List<String?>? = null
 
     override fun pickLayout(): Int? =
         if (isLayout(PHONE)) R.layout.fragment_library else R.layout.fragment_library_tv
@@ -374,11 +379,22 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                             }
                         }
 
-                        (viewpager.adapter as? ViewpagerAdapter)?.submitList(pages.map {
-                            it.copy(
-                                items = CopyOnWriteArrayList(it.items)
-                            )
-                        })
+                        val pagesSignature = pages.fold(1) { acc, page ->
+                            var h = acc * 31 +
+                                (page.title?.asStringNull(context)?.hashCode() ?: 0)
+                            for (item in page.items) {
+                                h = h * 31 + item.url.hashCode()
+                            }
+                            h
+                        }
+                        if (pagesSignature != lastPagesSignature) {
+                            lastPagesSignature = pagesSignature
+                            (viewpager.adapter as? ViewpagerAdapter)?.submitList(pages.map {
+                                it.copy(
+                                    items = CopyOnWriteArrayList(it.items)
+                                )
+                            })
+                        }
                         //fix focus on the viewpager itself
                         // Audit-3 #28: safe cast; a framework change
                         // in the ViewPager2 child order must not crash
@@ -395,7 +411,9 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         )*/
 
                         libraryViewModel.currentPage.value?.let { page ->
-                            binding.viewpager.setCurrentItem(page, false)
+                            if (binding.viewpager.currentItem != page) {
+                                binding.viewpager.setCurrentItem(page, false)
+                            }
                             binding.searchBar.setExpanded(true)
                         }
 
@@ -443,6 +461,15 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                             viewpager.startAnimation(showAnimation)
                         }
 
+                        val tabTitles = pages.map {
+                            it.title?.asStringNull(context)
+                        }
+                        if (tabTitles == lastTabTitles &&
+                            tabLayoutMediator != null
+                        ) {
+                            return@apply
+                        }
+                        lastTabTitles = tabTitles
                         tabLayoutMediator?.detach()
                         tabSelectedListener?.let {
                             binding.libraryTabLayout.removeOnTabSelectedListener(it)
