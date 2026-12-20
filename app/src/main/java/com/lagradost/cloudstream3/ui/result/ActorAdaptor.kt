@@ -79,15 +79,18 @@ class ActorAdaptor(
                     Pair(item.voiceActor?.image, item.actor.image)
                 }
 
-                // Fix tv focus escaping the recyclerview
-                if (position == 0) {
-                    itemView.nextFocusLeftId = R.id.result_cast_items
-                } else if ((position - 1) == itemCount) {
-                    itemView.nextFocusRightId = R.id.result_cast_items
-                }
-                nextFocusUpId?.let {
-                    itemView.nextFocusUpId = it
-                }
+                // Fix tv focus escaping the recyclerview.
+                // Audit-25 #27: the last-item check was
+                // (position - 1) == itemCount, which never holds
+                // (last position is itemCount - 1), so focus
+                // escaped right off the cast row; and recycled
+                // views kept the previous item's nextFocus ids.
+                // Set every direction on every bind.
+                itemView.nextFocusLeftId =
+                    if (position == 0) R.id.result_cast_items else View.NO_ID
+                itemView.nextFocusRightId =
+                    if (position == itemCount - 1) R.id.result_cast_items else View.NO_ID
+                itemView.nextFocusUpId = nextFocusUpId ?: View.NO_ID
 
                 itemView.setOnFocusChangeListener { v, hasFocus ->
                     if (hasFocus) {
