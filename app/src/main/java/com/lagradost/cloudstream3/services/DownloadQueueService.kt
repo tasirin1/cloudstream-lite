@@ -392,6 +392,16 @@ class DownloadQueueService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Audit-27 #9: a fresh intent can land on this same
+        // instance after handleTimeout() ran but before
+        // onDestroy. timeoutHandled stayed true (a second
+        // system timeout was then ignored) and isRunning
+        // stayed false, so the revived collector's takeWhile
+        // ended it at once, the queue never drained, and the
+        // foreground service hung with nobody stopping it.
+        // A new start command is new work: reset both.
+        timeoutHandled = false
+        isRunning = true
         // Audit-25 #19: startQueueService() now re-sends the
         // intent when the collector died but the service was
         // not destroyed yet (the stopSelf-to-onDestroy gap, or
