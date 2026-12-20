@@ -43,17 +43,20 @@ open class Gofile : ExtractorApi() {
         @kotlin.concurrent.Volatile
         private var cachedAccount: CachedAccount? = null
         private const val ACCOUNT_TTL_MS = 60L * 60 * 1000
+        private val startMark =
+            kotlin.time.TimeSource.Monotonic.markNow()
+
+        private fun nowMs(): Long =
+            startMark.elapsedNow().inWholeMilliseconds
     }
 
     private suspend fun account(forceRefresh: Boolean): CachedAccount? {
-        val now = kotlin.time.TimeSource.Monotonic.markNow()
-            .elapsedNow().inWholeMilliseconds
+        val now = nowMs()
         cachedAccount?.takeIf {
             !forceRefresh && now - it.fetchedAtMs < ACCOUNT_TTL_MS
         }?.let { return it }
         return accountMutex.withLock {
-            val nowLocked = kotlin.time.TimeSource.Monotonic.markNow()
-                .elapsedNow().inWholeMilliseconds
+            val nowLocked = nowMs()
             cachedAccount?.takeIf {
                 !forceRefresh &&
                     nowLocked - it.fetchedAtMs < ACCOUNT_TTL_MS
