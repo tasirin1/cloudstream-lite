@@ -1063,6 +1063,11 @@ suspend fun loadExtractor(
         ) {
             try {
                 extractor.getUrl(currentUrl, referer, guardedSubtitleCallback, guardedCallback)
+            } catch (e: StackOverflowError) {
+                // Audit-27 #1: a hostile page driving an
+                // extractor (or its JS) into unbounded
+                // recursion degrades to no links, not a crash.
+                logError(e)
             } catch (e: Exception) {
                 logError(e)
                 // Rethrow if we have timed out
@@ -1119,6 +1124,11 @@ suspend fun loadExtractor(
         ) {
             try {
                 extractor.getUrl(currentUrl, referer, guardedSubtitleCallback, guardedCallback)
+            } catch (e: StackOverflowError) {
+                // Audit-27 #1: a hostile page driving an
+                // extractor (or its JS) into unbounded
+                // recursion degrades to no links, not a crash.
+                logError(e)
             } catch (e: Exception) {
                 logError(e)
                 // Rethrow if we have timed out

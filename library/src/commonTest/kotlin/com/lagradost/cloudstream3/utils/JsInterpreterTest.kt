@@ -2639,6 +2639,39 @@ class JsInterpreterTest {
         assertFalse(bool("function F(){}; var a={}; var b={}; a.__proto__=b; b.__proto__=a; a instanceof F"))
     }
 
+    // Audit-27 #1: script-controlled recursion must
+    // degrade to an empty result, never StackOverflowError.
+    @Test
+    fun deepNestingDoesNotOverflow() {
+        // Nested parentheses (parser recursion).
+        assertEquals("undefined", str("(".repeat(5000) + "1" + ")".repeat(5000)))
+        // Unary chain (parser recursion).
+        assertEquals("undefined", str("!".repeat(5000) + "true"))
+        // Nested blocks (statement recursion).
+        assertEquals("undefined", str("{".repeat(2000) + "}".repeat(2000)))
+        // Flat left-deep operator chain (evaluator recursion).
+        assertEquals("undefined", str("1" + "+1".repeat(20000)))
+        // Recursive function (call recursion).
+        assertEquals("undefined", str("function f(){ return f(); } f()"))
+        // Nested direct eval.
+        assertEquals(
+            "undefined",
+            str("var s = '1'; for (var i = 0; i < 2000; i++) s = 'eval(' + s + ')'; eval(s)")
+        )
+        // Loop-nested list stringification.
+        assertEquals(
+            "undefined",
+            str("var a = [1]; for (var i = 0; i < 5000; i++) a = [a]; JSON.stringify(a).length > 0 ? 'x' : 'y'")
+                .let { if (it == "x" || it == "y") "undefined" else it }
+        )
+        // Moderate nesting still works.
+        assertEquals(3.0, num("(".repeat(50) + "1 + 2" + ")".repeat(50)))
+        assertEquals(
+            55.0,
+            num("function fib(n){ return n < 2 ? n : fib(n-1) + fib(n-2); } fib(10)")
+        )
+    }
+
     @Test
     fun jsContextSequentialIndependentComputations() = runTest {
         val ctx = newJsContext()

@@ -98,6 +98,20 @@ private const val JS_DEFAULT_MAX_INSTRUCTIONS: Long = 50_000_000L
  */
 private const val JS_MAX_NATIVE_SIZE: Int = 1_000_000
 
+// Audit-27 #1: recursion depth caps. The parser, the
+// expression evaluator and JS function calls all recurse
+// on script-controlled structure (nested parentheses,
+// unary chains, flat left-deep operator chains, recursive
+// functions, nested eval), and none of them was bounded:
+// a hostile script overflowed the thread stack, and
+// StackOverflowError escaped eval/loadExtractor as a crash
+// instead of an empty result. The caps sit far above real
+// deobfuscation scripts and far below a thread stack.
+private const val JS_MAX_PARSE_DEPTH: Int = 400
+private const val JS_MAX_CALL_DEPTH: Int = 256
+private const val JS_MAX_EVAL_EXPR_DEPTH: Int = 512
+private const val JS_MAX_STRINGIFY_DEPTH: Int = 128
+
 private fun checkJsNativeSize(size: Long, what: String) {
     if (size > JS_MAX_NATIVE_SIZE) {
         throw JsExecutionLimitExceeded(
@@ -604,6 +618,25 @@ private data class SwitchStmt(
 
 private class Parser(private val lex: Lexer) {
 
+    // Audit-27 #1: see JS_MAX_PARSE_DEPTH. Every recursive
+    // descent entry point (statement, assignment, unary,
+    // primary) counts against one budget, so any nesting
+    // shape — blocks, parens, arrays, objects, ternaries,
+    // unary chains — trips the same cap.
+    private var depth = 0
+
+    private inline fun <T> nested(block: () -> T): T {
+        if (++depth > JS_MAX_PARSE_DEPTH) {
+            depth--
+            throw IllegalStateException("JS nesting exceeds $JS_MAX_PARSE_DEPTH")
+        }
+        try {
+            return block()
+        } finally {
+            depth--
+        }
+    }
+
     // Audit-19 #5: split a template token's raw text into
     // literal and expression parts; each expression source
     // is parsed by a fresh Parser over its own Lexer. An
@@ -660,6 +693,10 @@ private class Parser(private val lex: Lexer) {
             (stmts.singleOrNull() as? ExprStmt)?.expr
         } catch (e: Exception) {
             null
+        } catch (e: StackOverflowError) {
+            // Audit-27 #1: a fresh sub-parser resets the
+            // depth budget; never let it crash the eval.
+            null
         }
         // Audit-20 #9: an interpolation that is not a plain
         // expression statement (object literal, function
@@ -673,7 +710,9 @@ private class Parser(private val lex: Lexer) {
         return stmts
     }
 
-    private fun parseStatement(): Node {
+    private fun parseStatement(): Node = nested { parseStatementInner() }
+
+    private fun parseStatementInner(): Node {
         return when (lex.peek().type) {
             TT.LBRACE -> parseBlock()
             TT.SEMI -> { lex.consume(); BlockStmt(emptyList()) }
@@ -1034,7 +1073,9 @@ private class Parser(private val lex: Lexer) {
         return SeqExpr(exprs)
     }
 
-    private fun parseAssign(): Node {
+    private fun parseAssign(): Node = nested { parseAssignInner() }
+
+    private fun parseAssignInner(): Node {
         // Audit-23 #17: arrow functions. `x => body` and
         // `(a, b) => body`; the parenthesised form needs a
         // speculative param parse with rewind, since `(a + b)`
@@ -1148,7 +1189,9 @@ private class Parser(private val lex: Lexer) {
         return left
     }
 
-    private fun parseUnary(): Node {
+    private fun parseUnary(): Node = nested { parseUnaryInner() }
+
+    private fun parseUnaryInner(): Node {
         return when (lex.peek().type) {
             TT.MINUS -> { lex.consume(); UnaryExpr("-", parseUnary(), true) }
             TT.PLUS -> { lex.consume(); UnaryExpr("+", parseUnary(), true) }
@@ -1308,7 +1351,9 @@ private class Parser(private val lex: Lexer) {
         return args
     }
 
-    private fun parsePrimary(): Node {
+    private fun parsePrimary(): Node = nested { parsePrimaryInner() }
+
+    private fun parsePrimaryInner(): Node {
         val tok = lex.peek()
         return when (tok.type) {
             TT.NUMBER -> {
@@ -1599,7 +1644,15 @@ private fun toBoolean(v: Any?): Boolean = when (v) {
 
 private fun toJsString(v: Any?): String = toJsString(v, mutableSetOf())
 
-private fun toJsString(v: Any?, seen: MutableSet<Any>): String = when (v) {
+private fun toJsString(
+    v: Any?,
+    seen: MutableSet<Any>,
+    depth: Int = 0,
+): String = when {
+    // Audit-27 #1: a list nested by a loop (a = [a]) is
+    // not cyclic, so `seen` never trips; cap the depth.
+    depth > JS_MAX_STRINGIFY_DEPTH -> ""
+    else -> when (v) {
     null -> "null"
     is Unit -> "undefined"
     is Boolean -> v.toString()
@@ -1611,7 +1664,9 @@ private fun toJsString(v: Any?, seen: MutableSet<Any>): String = when (v) {
     // JS renders the cyclic element as the empty string.
     is JsList -> if (!seen.add(v)) "" else try {
         cappedJoin(
-            v.elements.map { if (it == null || it is Unit) "" else toJsString(it, seen) },
+            v.elements.map {
+                if (it == null || it is Unit) "" else toJsString(it, seen, depth + 1)
+            },
             ","
         )
     } finally {
@@ -1621,6 +1676,7 @@ private fun toJsString(v: Any?, seen: MutableSet<Any>): String = when (v) {
     is NativeFn -> v.toString()
     is JsFunction -> "function ${v.name ?: ""}() { [native code] }"
     else -> v.toString()
+    }
 }
 
 /** Array.prototype.join/toString: holes/null/undefined/cyclic elements are "". */
@@ -1943,6 +1999,10 @@ private class JsInterpreter(
 
     // Execution budget, reset at the start of every top-level eval() call.
     private var instructionCount = 0L
+
+    // Audit-27 #1: live JS call / expression nesting.
+    private var callDepth = 0
+    private var evalExprDepth = 0
     private var startMark: TimeMark = TimeSource.Monotonic.markNow()
 
     init { installGlobals() }
@@ -2114,6 +2174,13 @@ private class JsInterpreter(
             // enclosing coroutine has been cancelled and must propagate so that the
             // coroutine can clean up correctly.
             throw e
+        } catch (e: StackOverflowError) {
+            // Audit-27 #1: depth caps should trip first, but
+            // a stack overflow from script structure must
+            // degrade to an empty result, never crash the
+            // caller. Other Errors (OOM etc.) still escape.
+            logError(e)
+            Unit
         } catch (e: Error) { throw e } catch (t: Throwable) {
             logError(t)
             Unit
@@ -2414,7 +2481,24 @@ private class JsInterpreter(
         }
     }
 
-    private fun evalExpr(node: Node, scope: Scope): Any? = when (node) {
+    private fun evalExpr(node: Node, scope: Scope): Any? {
+        // Audit-27 #1: flat operator/member chains build a
+        // left-deep AST without parser recursion, so the
+        // evaluator needs its own depth budget.
+        if (++evalExprDepth > JS_MAX_EVAL_EXPR_DEPTH) {
+            evalExprDepth--
+            throw JsExecutionLimitExceeded(
+                "expression nesting exceeds $JS_MAX_EVAL_EXPR_DEPTH"
+            )
+        }
+        try {
+            return evalExprInner(node, scope)
+        } finally {
+            evalExprDepth--
+        }
+    }
+
+    private fun evalExprInner(node: Node, scope: Scope): Any? = when (node) {
         is NumLit -> node.v
         is StrLit -> node.v
         is TemplateExpr -> cappedJoin(node.parts.map { toJsString(evalExpr(it, scope)) }, "")
@@ -3296,7 +3380,21 @@ private class JsInterpreter(
         ) {
             val args = evalArgs(node.args, scope)
             val code = args.getOrNull(0)
-            return if (code is String) evalInternal(code, scope) else code
+            if (code !is String) return code
+            // Audit-27 #1: direct eval bypasses callAny, so
+            // count it against the same call-depth budget
+            // (eval(eval(eval(...))) must not overflow).
+            if (++callDepth > JS_MAX_CALL_DEPTH) {
+                callDepth--
+                throw JsExecutionLimitExceeded(
+                    "JS call nesting exceeds $JS_MAX_CALL_DEPTH"
+                )
+            }
+            try {
+                return evalInternal(code, scope)
+            } finally {
+                callDepth--
+            }
         }
         // Audit-22 #3: optional chain short-circuits the
         // WHOLE chain — arguments must not evaluate when the
@@ -3336,7 +3434,25 @@ private class JsInterpreter(
         ) result else thisVal
     }
 
-    private fun callAny(callee: Any?, args: List<Any?>, thisVal: Any?): Any? = when (callee) {
+    private fun callAny(callee: Any?, args: List<Any?>, thisVal: Any?): Any? {
+        // Audit-27 #1: recursive JS functions (and native
+        // callbacks like map/filter re-entering JS) were
+        // unbounded; the instruction budget only trips
+        // after the stack is already gone.
+        if (++callDepth > JS_MAX_CALL_DEPTH) {
+            callDepth--
+            throw JsExecutionLimitExceeded(
+                "JS call nesting exceeds $JS_MAX_CALL_DEPTH"
+            )
+        }
+        try {
+            return callAnyInner(callee, args, thisVal)
+        } finally {
+            callDepth--
+        }
+    }
+
+    private fun callAnyInner(callee: Any?, args: List<Any?>, thisVal: Any?): Any? = when (callee) {
         is NativeFn -> callee.fn(args)
         is JsFunction -> {
             // Audit-21 #6: the function's own name lives in a
@@ -3560,7 +3676,10 @@ private fun stringifyJsonValue(value: Any?): String? {
         checkJsNativeSize(sb.length.toLong(), "JSON stringify")
         return sb.toString()
     }
-    fun write(v: Any?, seen: MutableSet<Any>): String? = when (v) {
+    fun write(v: Any?, seen: MutableSet<Any>, depth: Int = 0): String? = when {
+        // Audit-27 #1: loop-nested (non-cyclic) values.
+        depth > JS_MAX_STRINGIFY_DEPTH -> "null"
+        else -> when (v) {
         null -> "null"
         is Unit, is JsFunction, is NativeFn -> null
         is Boolean -> v.toString()
@@ -3572,7 +3691,7 @@ private fun stringifyJsonValue(value: Any?): String? {
         is JsList -> {
             if (!seen.add(v)) "null" else {
                 val body = cappedJoin(
-                    v.elements.map { write(it, seen) ?: "null" }, ","
+                    v.elements.map { write(it, seen, depth + 1) ?: "null" }, ","
                 )
                 seen.remove(v)
                 checkJsNativeSize(body.length.toLong() + 2, "JSON stringify")
@@ -3582,7 +3701,7 @@ private fun stringifyJsonValue(value: Any?): String? {
         is JsObject -> {
             if (!seen.add(v)) "null" else {
                 val parts = v.props.entries.mapNotNull { (k, prop) ->
-                    write(prop, seen)?.let { cappedConcat(cappedConcat(esc(k), ":"), it) }
+                    write(prop, seen, depth + 1)?.let { cappedConcat(cappedConcat(esc(k), ":"), it) }
                 }
                 seen.remove(v)
                 val body = cappedJoin(parts, ",")
@@ -3591,6 +3710,7 @@ private fun stringifyJsonValue(value: Any?): String? {
             }
         }
         else -> esc(toJsString(v))
+        }
     }
     return write(value, mutableSetOf())
 }
