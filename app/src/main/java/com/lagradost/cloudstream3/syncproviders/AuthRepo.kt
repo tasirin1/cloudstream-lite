@@ -57,6 +57,8 @@ abstract class AuthRepo(open val api: AuthAPI) {
                 // token material, and treat it as logged out.
                 val newToken = try {
                     api.refreshToken(data.token)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (t: Throwable) {
                     logError(t)
                     null
@@ -135,6 +137,8 @@ abstract class AuthRepo(open val api: AuthAPI) {
                 api.invalidateToken(oldAccount.token)
             } catch (_: NotImplementedError) {
                 // no-op
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 logError(t)
             }

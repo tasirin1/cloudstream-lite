@@ -261,7 +261,25 @@ object RepositoryManager {
         } else null
     }
 
+    // Audit-26 #91: concurrent callers (UI + update-all) used
+    // to stampede the same manifest/list URL when the HTTP
+    // cache expired; serialize per-URL fetches (striped).
+    private val repoFetchMutexes = Array(32) { kotlinx.coroutines.sync.Mutex() }
+    private fun repoFetchMutex(url: String) =
+        repoFetchMutexes[(url.hashCode() and Int.MAX_VALUE) % repoFetchMutexes.size]
+
     suspend fun parseRepository(url: String): Repository? {
+        return repoFetchMutex(url).let { mutex ->
+            mutex.lock()
+            try {
+                parseRepositoryLocked(url)
+            } finally {
+                mutex.unlock()
+            }
+        }
+    }
+
+    private suspend fun parseRepositoryLocked(url: String): Repository? {
         return safeAsync {
             // Take manifestVersion and such into account later
             // Audit-5 #12: bounded body, then parse the text.
@@ -278,7 +296,17 @@ object RepositoryManager {
         }
     }
 
-    private suspend fun parsePlugins(pluginUrls: String): List<SitePlugin> {
+    private suspend fun parsePlugins(pluginUrls: String): List<SitePlugin> =
+        repoFetchMutex(pluginUrls).let { mutex ->
+            mutex.lock()
+            try {
+                parsePluginsLocked(pluginUrls)
+            } finally {
+                mutex.unlock()
+            }
+        }
+
+    private suspend fun parsePluginsLocked(pluginUrls: String): List<SitePlugin> {
         // Take manifestVersion and such into account later
         return try {
             // Audit-4 #6: the plugin-list URL comes from inside the
@@ -296,6 +324,9 @@ object RepositoryManager {
                 // Audit-4 #30: see MAX_PLUGINS_PER_LIST.
                 ?.take(MAX_PLUGINS_PER_LIST)?.toList()
                 ?: emptyList()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Audit-26 #91: cancellation is not a fetch failure.
+            throw e
         } catch (t: Throwable) {
             logError(t)
             emptyList()
