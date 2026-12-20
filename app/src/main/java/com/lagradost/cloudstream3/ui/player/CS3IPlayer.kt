@@ -1070,9 +1070,14 @@ class CS3IPlayer : IPlayer {
                 }
             } else {
                 Log.d(TAG, "Using OkHttpDataSource for ${link.name} (${link.type})")
-                val client = app.baseClient.newBuilder()
-                    .addInterceptor(interceptor)
-                    .build()
+                // Audit-27: reuse one client per interceptor
+                // (mirror), like createOnlineSource — a fresh
+                // client per load leaked pools/dispatchers.
+                val client = interceptorClients.getOrPut(interceptor) {
+                    app.baseClient.newBuilder()
+                        .addInterceptor(interceptor)
+                        .build()
+                }
                 OkHttpDataSource.Factory(client).setUserAgent(userAgent)
             }
 
@@ -2224,10 +2229,33 @@ class CS3IPlayer : IPlayer {
         }
     }
 
+    // Audit-27: the video interceptor may inject auth
+    // headers; only apply it to subtitle/audio tracks served
+    // from the same host as the video, never leak it to
+    // third-party subtitle/audio hosts.
+    private fun scopedInterceptor(
+        interceptor: Interceptor?,
+        originHost: String?,
+        trackUrl: String,
+    ): Interceptor? {
+        if (interceptor == null || originHost == null) return null
+        val host = try {
+            Uri.parse(trackUrl).host
+        } catch (_: Exception) {
+            null
+        }
+        return if (host != null && host.equals(originHost, ignoreCase = true)) {
+            interceptor
+        } else {
+            null
+        }
+    }
+
     private fun getSubSources(
         offlineSourceFactory: DataSource.Factory?,
         subHelper: PlayerSubtitleHelper,
         interceptor: Interceptor?,
+        originHost: String? = null,
     ): Pair<List<SingleSampleMediaSource>, List<SubtitleData>> {
         val activeSubtitles = ArrayList<SubtitleData>()
         val subSources = subHelper.getAllSubtitles().mapNotNull { sub ->
@@ -2261,7 +2289,10 @@ class CS3IPlayer : IPlayer {
                 }
 
                 SubtitleOrigin.URL -> {
-                    val dataSourceFactory = createOnlineSource(sub.headers, interceptor)
+                    val dataSourceFactory = createOnlineSource(
+                        sub.headers,
+                        scopedInterceptor(interceptor, originHost, sub.getFixedUrl())
+                    )
                     activeSubtitles.add(sub)
                     SingleSampleMediaSource.Factory(dataSourceFactory)
                         .createMediaSource(subConfig, TIME_UNSET)
@@ -2279,11 +2310,15 @@ class CS3IPlayer : IPlayer {
     private fun getAudioSources(
         audioTracks: List<AudioFile>,
         interceptor: Interceptor?,
+        originHost: String? = null,
     ): List<MediaSource> {
         return audioTracks.mapNotNull { audio ->
             try {
                 val mediaItem = getMediaItem(MimeTypes.AUDIO_UNKNOWN, audio.url)
-                val dataSourceFactory = createOnlineSource(audio.headers, interceptor)
+                val dataSourceFactory = createOnlineSource(
+                    audio.headers,
+                    scopedInterceptor(interceptor, originHost, audio.url)
+                )
                 DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(mediaItem)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to create audio source: ${e.message}")
@@ -2368,16 +2403,23 @@ class CS3IPlayer : IPlayer {
 
             val offlineSourceFactory = context.createOfflineSource()
 
+            val originHost = try {
+                Uri.parse(link.url).host
+            } catch (_: Exception) {
+                null
+            }
             val (subSources, activeSubtitles) = getSubSources(
                 offlineSourceFactory = offlineSourceFactory,
                 subHelper = subtitleHelper,
-                interceptor = interceptor, // Backwards compatibility, needs a new api to work properly
+                interceptor = interceptor,
+                originHost = originHost,
             )
 
             // Create audio sources from ExtractorLink's audioTracks
             val audioSources = getAudioSources(
                 audioTracks = link.audioTracks,
-                interceptor = interceptor, // Backwards compatibility, needs a new api to work properly
+                interceptor = interceptor,
+                originHost = originHost,
             )
 
             subtitleHelper.setActiveSubtitles(activeSubtitles.toSet())
