@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.text.SpannableStringBuilder
+import org.json.JSONArray
+import org.json.JSONObject
 import android.util.Log
 import android.util.Rational
 import android.widget.FrameLayout
@@ -1679,8 +1681,24 @@ class CS3IPlayer : IPlayer {
                         // Use headers from DrmMetadata for media requests
                         val client = dataSourceFactory
                             ?: throw IllegalArgumentException("Must supply onlineSource")
+                        // Audit-27: build via JSONObject — raw
+                        // interpolation let a quote/backslash in
+                        // provider-supplied kty/key/kid break or
+                        // inject into the ClearKey JSON.
+                        val clearKeyJson = JSONObject()
+                            .put(
+                                "keys",
+                                JSONArray().put(
+                                    JSONObject()
+                                        .put("kty", drm.kty)
+                                        .put("k", drm.key)
+                                        .put("kid", drm.kid)
+                                )
+                            )
+                            .put("type", "temporary")
+                            .toString()
                         val drmCallback =
-                            LocalMediaDrmCallback("{\"keys\":[{\"kty\":\"${drm.kty}\",\"k\":\"${drm.key}\",\"kid\":\"${drm.kid}\"}],\"type\":\"temporary\"}".toByteArray())
+                            LocalMediaDrmCallback(clearKeyJson.toByteArray())
                         val manager = DefaultDrmSessionManager.Builder()
                             .setPlayClearSamplesWithoutKeys(true)
                             .setMultiSession(false)
