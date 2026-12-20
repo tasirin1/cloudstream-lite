@@ -37,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.uuid.Uuid
@@ -901,6 +902,9 @@ class ExtensionsViewModel2(
             updateAllPluginIds.addAll(plugins.map { it.uuid })
         }
         val updateMutex = Mutex()
+        // Audit-26 #61: update-all launched every download at
+        // once; bound concurrent download+load to 4.
+        val downloadSemaphore = kotlinx.coroutines.sync.Semaphore(4)
         var failed = 0
         var downloaded = 0
         val total = plugins.size
@@ -917,7 +921,9 @@ class ExtensionsViewModel2(
 
         for (plugin in plugins) {
             downloadDispatcher.launch(plugin.uuid) {
-                val isSuccess = downloadPlugin(plugin)
+                val isSuccess = downloadSemaphore.withPermit {
+                    downloadPlugin(plugin)
+                }
                 if (!isActive) {
                     return@launch
                 }

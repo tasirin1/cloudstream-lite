@@ -650,7 +650,7 @@ object PluginManager {
         // Perf2 #1: file swaps/downloads serialize against a
         // concurrently triggered deferred bulk load.
         bulkPluginLoadMutex.withLock {
-        outdatedPlugins.amap { pluginData ->
+        outdatedPlugins.amapLimited(4) { pluginData -> // Audit-26 #61: download+dex load bound
             if (pluginData.isDisabled) {
                 //updatedPlugins.add(activity.getString(R.string.single_plugin_disabled, pluginData.onlineData.second.name))
                 unloadPlugin(pluginData.savedData.filePath)
@@ -779,7 +779,7 @@ object PluginManager {
         }
         //Log.i(TAG, "notDownloadedPlugins => ${notDownloadedPlugins.toJson()}")
 
-        notDownloadedPlugins.amap { pluginData ->
+        notDownloadedPlugins.amapLimited(4) { pluginData -> // Audit-26 #61
             downloadPlugin(
                 activity,
                 pluginData.onlineData.plugin.url,
