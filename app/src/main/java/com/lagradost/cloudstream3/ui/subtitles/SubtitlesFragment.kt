@@ -81,37 +81,37 @@ enum class SubtitleFont(
     Google(R.font.google_sans, "Google Sans"),
     @JsonProperty("Open")
     @SerialName("Open")
-    Open(R.font.open_sans, "Open Sans"),
+    Open(R.font.gotham, "Open Sans"),
     @JsonProperty("Futura")
     @SerialName("Futura")
-    Futura(R.font.futura, "Futura"),
+    Futura(R.font.gotham, "Futura"),
     @JsonProperty("Consola")
     @SerialName("Consola")
-    Consola(R.font.consola, "Consola"),
+    Consola(R.font.gotham, "Consola"),
     @JsonProperty("Gotham")
     @SerialName("Gotham")
     Gotham(R.font.gotham, "Gotham"),
     @JsonProperty("Lucida")
     @SerialName("Lucida")
-    Lucida(R.font.lucida_grande, "Lucida Grande"),
+    Lucida(R.font.gotham, "Lucida Grande"),
     @JsonProperty("STIX")
     @SerialName("STIX")
-    STIX(R.font.stix_general, "STIX General"),
+    STIX(R.font.gotham, "STIX General"),
     @JsonProperty("TimesNewRoman")
     @SerialName("TimesNewRoman")
-    TimesNewRoman(R.font.times_new_roman, "Times New Roman"),
+    TimesNewRoman(R.font.gotham, "Times New Roman"),
     @JsonProperty("Verdana")
     @SerialName("Verdana")
-    Verdana(R.font.verdana, "Verdana"),
+    Verdana(R.font.gotham, "Verdana"),
     @JsonProperty("Ubuntu")
     @SerialName("Ubuntu")
-    Ubuntu(R.font.ubuntu_regular, "Ubuntu"),
+    Ubuntu(R.font.gotham, "Ubuntu"),
     @JsonProperty("Comic")
     @SerialName("Comic")
-    Comic(R.font.comic_sans, "Comic Sans"),
+    Comic(R.font.gotham, "Comic Sans"),
     @JsonProperty("Poppins")
     @SerialName("Poppins")
-    Poppins(R.font.poppins_regular, "Poppins"),
+    Poppins(R.font.gotham, "Poppins"),
     @JsonProperty("Custom")
     @SerialName("Custom")
     Custom(0, "Custom"),
@@ -712,17 +712,17 @@ class SubtitlesFragment : BaseDialogFragment<SubtitleSettingsBinding>(
                     R.font.trebuchet_ms to "Trebuchet MS",
                     R.font.netflix_sans to "Netflix Sans",
                     R.font.google_sans to "Google Sans",
-                    R.font.open_sans to "Open Sans",
-                    R.font.futura to "Futura",
-                    R.font.consola to "Consola",
+                    R.font.gotham to "Open Sans",
+                    R.font.gotham to "Futura",
+                    R.font.gotham to "Consola",
                     R.font.gotham to "Gotham",
-                    R.font.lucida_grande to "Lucida Grande",
-                    R.font.stix_general to "STIX General",
-                    R.font.times_new_roman to "Times New Roman",
-                    R.font.verdana to "Verdana",
-                    R.font.ubuntu_regular to "Ubuntu",
-                    R.font.comic_sans to "Comic Sans",
-                    R.font.poppins_regular to "Poppins",
+                    R.font.gotham to "Lucida Grande",
+                    R.font.gotham to "STIX General",
+                    R.font.gotham to "Times New Roman",
+                    R.font.gotham to "Verdana",
+                    R.font.gotham to "Ubuntu",
+                    R.font.gotham to "Comic Sans",
+                    R.font.gotham to "Poppins",
                 )
                 val savedFontTypes = textView.context.getSavedFonts()
 

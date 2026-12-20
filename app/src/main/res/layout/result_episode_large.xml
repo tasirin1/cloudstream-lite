@@ -43,7 +43,6 @@
                     android:foreground="?android:attr/selectableItemBackgroundBorderless"
                     android:nextFocusRight="@id/download_button"
                     android:scaleType="centerCrop"
-                    tools:src="@drawable/example_poster"
                     tools:visibility="invisible" />
 
 <!--                <ImageView-->

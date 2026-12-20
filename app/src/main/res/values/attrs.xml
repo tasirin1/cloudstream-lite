@@ -3,15 +3,11 @@
     <declare-styleable name="FlowLayout_Layout">
         <attr name="itemSpacing" format="dimension" />
     </declare-styleable>
-    <declare-styleable name="FlowLayout_Layout_layout_space" />
 
     <declare-styleable name="Focus">
         <attr name="focusBackground" format="reference" />
     </declare-styleable>
 
-    <declare-styleable name="TestView">
-        <attr name="header_text" format="string" />
-    </declare-styleable>
 
     <declare-styleable name="PieFetchButton">
         <attr name="download_layout" format="reference" />
@@ -48,8 +44,6 @@
 
     <declare-styleable name="MainColors">
         <attr name="colorPrimary" format="color" />
-        <attr name="colorSearch" format="color" />
-        <attr name="colorOngoing" format="color" />
         <attr name="colorPrimaryDark" format="color" />
 
         <attr name="primaryGrayBackground" format="color" />

@@ -59,8 +59,7 @@
                     android:layout_height="match_parent"
                     android:contentDescription="@string/episode_poster_img_des"
                     android:foreground="@drawable/outline_big_35_gray"
-                    android:scaleType="centerCrop"
-                    tools:src="@drawable/example_poster" />
+                    android:scaleType="centerCrop" />
 
             </androidx.cardview.widget.CardView>
         </FrameLayout>

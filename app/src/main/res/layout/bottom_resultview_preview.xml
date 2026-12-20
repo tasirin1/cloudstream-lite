@@ -31,8 +31,7 @@
                     android:layout_width="88dp"
                     android:layout_height="138dp"
                     android:contentDescription="@string/poster_image"
-                    android:scaleType="centerCrop"
-                    tools:src="@drawable/example_poster" />
+                    android:scaleType="centerCrop" />
             </androidx.cardview.widget.CardView>
 
             <LinearLayout

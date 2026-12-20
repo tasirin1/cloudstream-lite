@@ -11,8 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:scaleType="matrix"
-        app:cropYCenterOffsetPct="0.20"
-        tools:src="@drawable/example_poster" />
+        app:cropYCenterOffsetPct="0.20" />
 
     <View
         android:id="@+id/title_shadow"

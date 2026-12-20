@@ -339,8 +339,7 @@
                                 android:layout_gravity="bottom"
                                 android:contentDescription="@string/result_poster_img_des"
                                 android:foreground="@drawable/outline_drawable"
-                                android:scaleType="centerCrop"
-                                tools:src="@drawable/example_poster" />
+                                android:scaleType="centerCrop" />
                         </androidx.cardview.widget.CardView>
 
                         <LinearLayout
@@ -970,7 +969,6 @@
                 android:id="@+id/result_poster"
                 android:clickable="true"
                 android:focusable="true"
-                tools:src="@drawable/example_poster"
                 android:foreground="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/search_poster_descript"/>
     </androidx.cardview.widget.CardView>-->

@@ -29,8 +29,7 @@
                 android:adjustViewBounds="true"
                 android:contentDescription="@string/poster_image"
                 android:foregroundGravity="top"
-                android:scaleType="centerCrop"
-                tools:src="@drawable/example_poster" />
+                android:scaleType="centerCrop" />
         </androidx.cardview.widget.CardView>
 
         <LinearLayout

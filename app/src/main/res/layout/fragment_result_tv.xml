@@ -910,8 +910,7 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                                 android:layout_gravity="bottom"
                                 android:contentDescription="@string/result_poster_img_des"
                                 android:foreground="@drawable/outline_drawable"
-                                android:scaleType="centerCrop"
-                                tools:src="@drawable/example_poster" />
+                                android:scaleType="centerCrop" />
                         </androidx.cardview.widget.CardView>
 
                         <!--

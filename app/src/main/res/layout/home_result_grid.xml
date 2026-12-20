@@ -22,8 +22,7 @@
         android:contentDescription="@string/search_poster_img_des"
         android:duplicateParentState="true"
         android:foreground="?android:attr/selectableItemBackgroundBorderless"
-        android:scaleType="centerCrop"
-        tools:src="@drawable/example_poster" />
+        android:scaleType="centerCrop" />
 
     <ImageView
         android:id="@+id/title_shadow"
