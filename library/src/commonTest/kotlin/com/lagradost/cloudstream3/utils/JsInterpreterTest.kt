@@ -2672,6 +2672,29 @@ class JsInterpreterTest {
         )
     }
 
+    // Audit-27 #2: many individually-legal allocations
+    // retained in a loop trip the cumulative budget.
+    @Test
+    fun cumulativeAllocationCap() {
+        assertEquals(
+            "undefined",
+            str("var a = []; for (var i = 0; i < 100000; i++) a.push('x'.repeat(10000)); a.length")
+        )
+        assertEquals(
+            "undefined",
+            str("var a = []; var s = 'y'.repeat(100000); for (var i = 0; i < 100000; i++) a.push(s.slice(0, 10000)); a.length")
+        )
+        // Moderate churn still works.
+        assertEquals(
+            100.0,
+            num("var a = []; for (var i = 0; i < 100; i++) a.push('x'.repeat(1000)); a.length")
+        )
+        assertEquals(
+            100000.0,
+            num("var s = ''; for (var i = 0; i < 1000; i++) s += 'x'.repeat(100); s.length")
+        )
+    }
+
     @Test
     fun jsContextSequentialIndependentComputations() = runTest {
         val ctx = newJsContext()

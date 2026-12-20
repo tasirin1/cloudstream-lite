@@ -112,12 +112,45 @@ private const val JS_MAX_CALL_DEPTH: Int = 256
 private const val JS_MAX_EVAL_EXPR_DEPTH: Int = 512
 private const val JS_MAX_STRINGIFY_DEPTH: Int = 128
 
-private fun checkJsNativeSize(size: Long, what: String) {
+// Audit-27 #2: cumulative allocation budget per top-level
+// eval. The single-result cap above does not stop a loop
+// retaining many individually-legal allocations —
+// `while (true) a.push("x".repeat(10000))` keeps every
+// string alive in `a` and grows the heap until OOM, while
+// each repeat/push passes its own check and the instruction
+// budget (50M) is far too coarse to trip first. Every
+// allocation site now also charges its result (or, for
+// incremental growth, its increment) against this total.
+// The counter is process-wide and reset (save/restore) by
+// each top-level eval: concurrent evals share the budget,
+// which only makes the bound stricter, never looser in a
+// way that risks the heap — and 32M units is far above a
+// real deobfuscation script's total churn.
+private const val JS_MAX_CUMULATIVE_ALLOCATION: Long = 32_000_000L
+
+private var jsCumulativeAllocation: Long = 0L
+
+private fun chargeJsAllocation(units: Long) {
+    if (units <= 0) return
+    jsCumulativeAllocation += units
+    if (jsCumulativeAllocation > JS_MAX_CUMULATIVE_ALLOCATION) {
+        throw JsExecutionLimitExceeded(
+            "cumulative JS allocation exceeds $JS_MAX_CUMULATIVE_ALLOCATION"
+        )
+    }
+}
+
+private fun checkJsNativeSize(
+    size: Long,
+    what: String,
+    charge: Long = size,
+) {
     if (size > JS_MAX_NATIVE_SIZE) {
         throw JsExecutionLimitExceeded(
             "$what result exceeds max native size of $JS_MAX_NATIVE_SIZE"
         )
     }
+    chargeJsAllocation(charge)
 }
 
 // Audit-26 #83: a legitimately large string (a packed
@@ -134,6 +167,11 @@ private fun checkJsGrowth(result: Long, largestInput: Long, what: String) {
             "$what result exceeds max native size of $JS_MAX_NATIVE_SIZE"
         )
     }
+    // Audit-27 #2: charge only the growth beyond the
+    // largest input, so appending small pieces to a legit
+    // large string charges the pieces, not the whole
+    // string again per append.
+    chargeJsAllocation(result - largestInput)
 }
 
 private fun cappedConcat(a: String, b: String): String {
@@ -1724,7 +1762,7 @@ private fun expandDollarReplacement(
     // the allocation has already happened.
     val sb = StringBuilder()
     fun appendCapped(s: String) {
-        checkJsNativeSize(sb.length.toLong() + s.length, "replace expansion")
+        checkJsNativeSize(sb.length.toLong() + s.length, "replace expansion", s.length.toLong())
         sb.append(s)
     }
     var i = 0
@@ -1767,7 +1805,7 @@ private fun jsReplaceAll(source: String, pattern: String, replacement: String): 
     // the match count; cap the accumulated result as it grows.
     val sb = StringBuilder()
     fun appendCapped(s: String) {
-        checkJsNativeSize(sb.length.toLong() + s.length, "replaceAll")
+        checkJsNativeSize(sb.length.toLong() + s.length, "replaceAll", s.length.toLong())
         sb.append(s)
     }
     if (pattern.isEmpty()) {
@@ -1848,6 +1886,9 @@ private class JsList(val elements: MutableList<Any?> = mutableListOf()) {
             if (v !in 0..JS_MAX_NATIVE_SIZE) {
                 throw JsExecutionLimitExceeded("list length $v exceeds max native size of $JS_MAX_NATIVE_SIZE")
             }
+            if (v > elements.size) {
+                chargeJsAllocation((v - elements.size).toLong())
+            }
             while (elements.size < v) elements.add(Unit)
             while (elements.size > v) elements.removeAt(elements.size - 1)
         }
@@ -1859,7 +1900,7 @@ private class JsList(val elements: MutableList<Any?> = mutableListOf()) {
         // and abort the whole eval; it is a named property.
         if (idx < 0) {
             if (!negProps.containsKey(idx)) {
-                checkJsNativeSize(negProps.size.toLong() + 1, "object")
+                checkJsNativeSize(negProps.size.toLong() + 1, "object", 1)
             }
             negProps[idx] = v
             return
@@ -1868,6 +1909,9 @@ private class JsList(val elements: MutableList<Any?> = mutableListOf()) {
         // bypass — `a[2e9] = 1` padded the list to the index.
         if (idx !in 0 until JS_MAX_NATIVE_SIZE) {
             throw JsExecutionLimitExceeded("list index $idx exceeds max native size of $JS_MAX_NATIVE_SIZE")
+        }
+        if (idx >= elements.size) {
+            chargeJsAllocation((idx - elements.size + 1).toLong())
         }
         while (elements.size <= idx) elements.add(Unit)
         elements[idx] = v
@@ -1933,7 +1977,7 @@ private class Scope(val parent: Scope? = null, val isFunctionRoot: Boolean = fal
         // Audit-25 #4: generated names (eval in a loop) grow
         // this map without any single big allocation.
         if (!vars.containsKey(name)) {
-            checkJsNativeSize(vars.size.toLong() + 1, "scope")
+            checkJsNativeSize(vars.size.toLong() + 1, "scope", 1)
         }
         vars[name] = value
     }
@@ -2095,7 +2139,11 @@ private class JsInterpreter(
         globalScope.define("Infinity", Double.POSITIVE_INFINITY)
 
         globalScope.define("Array", nativeFn("Array") { args ->
-            if (args.size == 1 && args[0] is Double) JsList(MutableList((args[0] as Double).toInt().coerceIn(0, JS_MAX_NATIVE_SIZE)) { Unit })
+            if (args.size == 1 && args[0] is Double) {
+                val n = (args[0] as Double).toInt().coerceIn(0, JS_MAX_NATIVE_SIZE)
+                chargeJsAllocation(n.toLong())
+                JsList(MutableList(n) { Unit })
+            }
             else JsList(args.toMutableList())
         })
 
@@ -2129,7 +2177,9 @@ private class JsInterpreter(
         // Audit-23 #20: JSON.parse/stringify.
         val jsonObj = JsObject(mutableMapOf(
             "parse" to nativeFn("parse") { args ->
-                parseJsonValue(toJsString(args.getOrNull(0)))
+                val src = toJsString(args.getOrNull(0))
+                chargeJsAllocation(src.length.toLong())
+                parseJsonValue(src)
             },
             "stringify" to nativeFn("stringify") { args ->
                 stringifyJsonValue(args.getOrNull(0)) ?: Unit
@@ -2151,7 +2201,16 @@ private class JsInterpreter(
     fun eval(code: String): Any? {
         instructionCount = 0
         startMark = TimeSource.Monotonic.markNow()
-        return evalInternal(code)
+        // Audit-27 #2: fresh cumulative budget per top-level
+        // eval; save/restore so a re-entrant eval does not
+        // reset (or inherit) the outer script's total.
+        val outerAllocation = jsCumulativeAllocation
+        jsCumulativeAllocation = 0
+        try {
+            return evalInternal(code)
+        } finally {
+            jsCumulativeAllocation = outerAllocation
+        }
     }
 
     /**
@@ -2513,13 +2572,15 @@ private class JsInterpreter(
                     when (val v = evalExpr(elem.expr, scope)) {
                         is JsList -> {
                             checkJsNativeSize(
-                                out.size.toLong() + v.elements.size, "array spread"
+                                out.size.toLong() + v.elements.size, "array spread",
+                                v.elements.size.toLong()
                             )
                             out.addAll(v.elements)
                         }
                         is String -> {
                             checkJsNativeSize(
-                                out.size.toLong() + v.length, "array spread"
+                                out.size.toLong() + v.length, "array spread",
+                                v.length.toLong()
                             )
                             v.forEach { out.add(it.toString()) }
                         }
@@ -2538,13 +2599,15 @@ private class JsInterpreter(
                     when (val v = evalExpr(valueNode, scope)) {
                         is JsObject -> {
                             checkJsNativeSize(
-                                props.size.toLong() + v.props.size, "object spread"
+                                props.size.toLong() + v.props.size, "object spread",
+                                v.props.size.toLong()
                             )
                             props.putAll(v.props)
                         }
                         is JsList -> {
                             checkJsNativeSize(
-                                props.size.toLong() + v.elements.size, "object spread"
+                                props.size.toLong() + v.elements.size, "object spread",
+                                v.elements.size.toLong()
                             )
                             v.elements.forEachIndexed { i, e ->
                                 props[i.toString()] = e
@@ -2620,7 +2683,7 @@ private class JsInterpreter(
         // one entry per statement; cap new keys like any list.
         fun putCapped(props: MutableMap<String, Any?>) {
             if (!props.containsKey(key)) {
-                checkJsNativeSize(props.size.toLong() + 1, "object")
+                checkJsNativeSize(props.size.toLong() + 1, "object", 1)
             }
             props[key] = value
         }
@@ -3000,13 +3063,13 @@ private class JsInterpreter(
             }
             "reverse" -> nativeFn("reverse") { _ -> obj.elements.reverse(); obj }
             "push" -> nativeFn("push") { args ->
-                checkJsNativeSize(obj.elements.size.toLong() + args.size, "push")
+                checkJsNativeSize(obj.elements.size.toLong() + args.size, "push", args.size.toLong())
                 args.forEach { obj.elements.add(it) }; obj.elements.size.toDouble()
             }
             "pop" -> nativeFn("pop") { _ -> if (obj.elements.isEmpty()) Unit else obj.elements.removeAt(obj.elements.size - 1) }
             "shift" -> nativeFn("shift") { _ -> if (obj.elements.isEmpty()) Unit else obj.elements.removeAt(0) }
             "unshift" -> nativeFn("unshift") { args ->
-                checkJsNativeSize(obj.elements.size.toLong() + args.size, "unshift")
+                checkJsNativeSize(obj.elements.size.toLong() + args.size, "unshift", args.size.toLong())
                 // Audit-26 #50: add(0) per arg shifted the
                 // whole list each time (O(n*k), no tick inside
                 // the native call, so the deadline never fired).
@@ -3030,7 +3093,7 @@ private class JsInterpreter(
                 val deleteCount = args.getOrNull(1)?.let { toNumber(it).toInt() }?.coerceIn(0, obj.elements.size - start) ?: (obj.elements.size - start)
                 checkJsNativeSize(
                     obj.elements.size.toLong() - deleteCount + maxOf(0, args.size - 2),
-                    "splice"
+                    "splice", maxOf(0, args.size - 2).toLong()
                 )
                 val removed = JsList(obj.elements.subList(start, start + deleteCount).toMutableList())
                 // Audit-26 #50: bulk clear/insert instead of
@@ -3176,7 +3239,9 @@ private class JsInterpreter(
                         obj.split(sepStr, limit = limit).map { it as Any? }
                     else -> obj.split(sepStr).map { it as Any? }
                 }
-                checkJsNativeSize(parts.size.toLong(), "split")
+                checkJsNativeSize(
+                    parts.size.toLong(), "split", obj.length.toLong()
+                )
                 JsList((if (limit == null || limit < 0) parts else parts.take(limit)).toMutableList())
             }
             "join" -> nativeFn("join") { args -> obj } // strings don't have join but just in case
@@ -3224,16 +3289,24 @@ private class JsInterpreter(
             "slice" -> nativeFn("slice") { args ->
                 val start = args.getOrNull(0)?.let { toNumber(it).toInt() }?.let { if (it < 0) maxOf(0, obj.length + it) else minOf(it, obj.length) } ?: 0
                 val end = args.getOrNull(1)?.let { toNumber(it).toInt() }?.let { if (it < 0) maxOf(0, obj.length + it) else minOf(it, obj.length) } ?: obj.length
-                if (end <= start) "" else obj.substring(start, end)
+                if (end <= start) "" else {
+                    chargeJsAllocation((end - start).toLong())
+                    obj.substring(start, end)
+                }
             }
             "substr" -> nativeFn("substr") { args ->
                 val start = args.getOrNull(0)?.let { toNumber(it).toInt() }?.let { if (it < 0) maxOf(0, obj.length + it) else minOf(it, obj.length) } ?: 0
                 val len = args.getOrNull(1)?.let { toNumber(it).toInt() } ?: (obj.length - start)
-                if (len <= 0) "" else obj.substring(start, minOf(start + len, obj.length))
+                if (len <= 0) "" else {
+                    val e = minOf(start + len, obj.length)
+                    chargeJsAllocation((e - start).toLong())
+                    obj.substring(start, e)
+                }
             }
             "substring" -> nativeFn("substring") { args ->
                 val a = args.getOrNull(0)?.let { toNumber(it).toInt().coerceIn(0, obj.length) } ?: 0
                 val b = args.getOrNull(1)?.let { toNumber(it).toInt().coerceIn(0, obj.length) } ?: obj.length
+                chargeJsAllocation(abs(a - b).toLong())
                 obj.substring(minOf(a, b), maxOf(a, b))
             }
             "charAt" -> nativeFn("charAt") { args ->
@@ -3252,11 +3325,15 @@ private class JsInterpreter(
             // same-size transform of a legit large string is
             // fine (the old code allocated, then rejected).
             "toUpperCase", "toLocaleUpperCase" -> nativeFn("toUpperCase") { _ ->
-                checkJsNativeSize(obj.length.toLong() / 4, "toUpperCase")
+                checkJsNativeSize(
+                    obj.length.toLong() / 4, "toUpperCase", obj.length.toLong()
+                )
                 obj.uppercase()
             }
             "toLowerCase", "toLocaleLowerCase" -> nativeFn("toLowerCase") { _ ->
-                checkJsNativeSize(obj.length.toLong() / 4, "toLowerCase")
+                checkJsNativeSize(
+                    obj.length.toLong() / 4, "toLowerCase", obj.length.toLong()
+                )
                 obj.lowercase()
             }
             "trim" -> nativeFn("trim") { _ -> obj.trim() }
@@ -3271,6 +3348,7 @@ private class JsInterpreter(
                 if (obj.isNotEmpty() && count > JS_MAX_NATIVE_SIZE / obj.length) {
                     throw JsExecutionLimitExceeded("repeat result exceeds max native size of $JS_MAX_NATIVE_SIZE")
                 }
+                chargeJsAllocation(obj.length.toLong() * count)
                 obj.repeat(count)
             }
             "padStart" -> nativeFn("padStart") { args ->
@@ -3285,6 +3363,7 @@ private class JsInterpreter(
                     val needed = len - obj.length
                     val padPart = if (pad.length >= needed) pad.takeLast(needed)
                     else pad.repeat((needed + pad.length - 1) / pad.length).takeLast(needed)
+                    chargeJsAllocation(len.toLong())
                     padPart + obj
                 }
             }
@@ -3295,6 +3374,7 @@ private class JsInterpreter(
                     val needed = len - obj.length
                     val padPart = if (pad.length >= needed) pad.take(needed)
                     else pad.repeat((needed + pad.length - 1) / pad.length).take(needed)
+                    chargeJsAllocation(len.toLong())
                     obj + padPart
                 }
             }
@@ -3351,11 +3431,17 @@ private class JsInterpreter(
             if (arg is SpreadExpr) {
                 when (val v = evalExpr(arg.expr, scope)) {
                     is JsList -> {
-                        checkJsNativeSize(args.size.toLong() + v.elements.size, "spread args")
+                        checkJsNativeSize(
+                            args.size.toLong() + v.elements.size, "spread args",
+                            v.elements.size.toLong()
+                        )
                         args.addAll(v.elements)
                     }
                     is String -> {
-                        checkJsNativeSize(args.size.toLong() + v.length, "spread args")
+                        checkJsNativeSize(
+                            args.size.toLong() + v.length, "spread args",
+                            v.length.toLong()
+                        )
                         v.forEach { args.add(it.toString()) }
                     }
                     else -> {}
@@ -3559,7 +3645,7 @@ private fun parseJsonValue(src: String): Any? {
                     if (pos >= src.length || src[pos] != ':') fail()
                     pos++
                     if (!props.containsKey(key)) {
-                        checkJsNativeSize(props.size.toLong() + 1, "JSON object")
+                        checkJsNativeSize(props.size.toLong() + 1, "JSON object", 1)
                     }
                     props[key] = parseValue(depth + 1)
                     ws()
@@ -3584,7 +3670,7 @@ private fun parseJsonValue(src: String): Any? {
                     return JsList(elems)
                 }
                 while (true) {
-                    checkJsNativeSize(elems.size.toLong() + 1, "JSON array")
+                    checkJsNativeSize(elems.size.toLong() + 1, "JSON array", 1)
                     elems.add(parseValue(depth + 1))
                     ws()
                     if (pos >= src.length) fail()
