@@ -1942,9 +1942,16 @@ object HlsPlaylistParser {
         val variantByAudioGroup = HashMap<String, Variant>()
         val variantBySubtitleGroup = HashMap<String, Variant>()
         for (v in variants) {
-            v.videoGroupId?.let { variantByVideoGroup.putIfAbsent(it, v) }
-            v.audioGroupId?.let { variantByAudioGroup.putIfAbsent(it, v) }
-            v.subtitleGroupId?.let { variantBySubtitleGroup.putIfAbsent(it, v) }
+            // Manual putIfAbsent: Map.putIfAbsent is API 24+.
+            v.videoGroupId?.let {
+                if (it !in variantByVideoGroup) variantByVideoGroup[it] = v
+            }
+            v.audioGroupId?.let {
+                if (it !in variantByAudioGroup) variantByAudioGroup[it] = v
+            }
+            v.subtitleGroupId?.let {
+                if (it !in variantBySubtitleGroup) variantBySubtitleGroup[it] = v
+            }
         }
 
 
