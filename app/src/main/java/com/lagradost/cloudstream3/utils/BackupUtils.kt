@@ -266,9 +266,9 @@ object BackupUtils {
 
     // Audit-5 #28: backups are serialized. The filename has
     // one-second resolution (Audit-4 #40) and setupStream deletes
-    // an existing file of the same name, so a manual backup and
-    // the scheduled WorkManager backup starting in the same
-    // second targeted the same file: interleaved writes, and a
+    // an existing file of the same name, so two backups starting
+    // in the same second targeted the same file: interleaved
+    // writes, and a
     // "success" report for a file the other run then replaced.
     private val backupMutex = Mutex()
 

@@ -105,14 +105,6 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
 
         AppDebug.isDebug = BuildConfig.DEBUG
         trimCachesOnStartup()
-        // Lite #5/#8: periodic backup and episode-notification
-        // workers were dropped; cancel any work an older
-        // install already scheduled so it cannot run again.
-        runCatching {
-            val workManager = androidx.work.WorkManager.getInstance(this)
-            workManager.cancelUniqueWork("work_backup")
-            workManager.cancelUniqueWork("work_subscription")
-        }
     }
 
     // Perf #6: caches only ever grew. On startup (background

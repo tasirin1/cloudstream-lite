@@ -137,7 +137,7 @@ object PluginManager {
     // plugin download is currently writing. The startup sweep
     // and deletePlugin (Audit-10 #10) must not delete a
     // staging file out from under an in-flight transfer —
-    // the periodic SubscriptionWorkManager load could
+    // a concurrent plugin load could
     // otherwise kill a user-started update mid-download.
     private val inFlightStagingFiles =
         java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
