@@ -452,15 +452,23 @@ class CS3IPlayer : IPlayer {
     override fun setPreferredAudioTrack(trackLanguage: String?, id: String?, formatIndex: Int?) {
         preferredAudioTrackLanguage = trackLanguage
         id?.let { trackId ->
-            val trackFormatIndex = formatIndex ?: 0
+            // Audit-28 #3: the override index must be the track's
+            // index inside ITS group. Trusting the caller's
+            // formatIndex (or defaulting to 0) selected a
+            // different track whenever the id sat deeper in the
+            // group or the caller's index was stale.
             exoPlayer?.currentTracks?.groups
                 ?.filter { it.type == TRACK_TYPE_AUDIO }
-                ?.find { group ->
-                    group.getFormats().any { (format, _) ->
-                        format.id == trackId
-                    }
+                ?.firstNotNullOfOrNull { group ->
+                    group.getFormats()
+                        .firstOrNull { (format, index) ->
+                            format.id == trackId &&
+                                (formatIndex == null || index == formatIndex ||
+                                    group.getFormats().count { it.first.id == trackId } == 1)
+                        }
+                        ?.let { (_, index) -> group to index }
                 }
-                ?.let { group ->
+                ?.let { (group, trackFormatIndex) ->
                     exoPlayer?.trackSelectionParameters
                         ?.buildUpon()
                         ?.setOverrideForType(
@@ -1918,9 +1926,15 @@ class CS3IPlayer : IPlayer {
 
                         playerSelectedSubtitleTracks =
                             textTracks.map { group ->
-                                group.getFormats().mapNotNull { (format, _) ->
+                                group.getFormats().mapNotNull { (format, index) ->
+                                    // Audit-28 #3: group.isSelected is
+                                    // true for the whole group, so
+                                    // every subtitle in a multi-track
+                                    // group looked selected. Ask per
+                                    // track.
                                     (format.id?.stripTrackId()
-                                        ?: return@mapNotNull null) to group.isSelected
+                                        ?: return@mapNotNull null) to
+                                        group.isTrackSelected(index)
                                 }
                             }.flatten()
 
