@@ -1136,6 +1136,8 @@ private class Parser(private val lex: Lexer) {
             TT.IDENT -> when (lex.peek().raw) {
                 "typeof" -> { lex.consume(); TypeofExpr(parseUnary()) }
                 "void" -> { lex.consume(); parseUnary(); UndefinedLit }
+                // Audit-25 #40: delete used to desync the parser.
+                "delete" -> { lex.consume(); UnaryExpr("delete", parseUnary(), true) }
                 "new" -> parseNew()
                 else -> parsePostfix()
             }
@@ -1832,6 +1834,9 @@ private class Scope(val parent: Scope? = null, val isFunctionRoot: Boolean = fal
         if (vars.containsKey(name)) return vars[name]
         return parent?.get(name) ?: Unit
     }
+
+    fun contains(name: String): Boolean =
+        vars.containsKey(name) || parent?.contains(name) == true
 
     fun set(name: String, value: Any?) {
         val scope = findOwner(name)
@@ -2539,6 +2544,61 @@ private class JsInterpreter(
             ref.set(newVal)
             return if (node.prefix) newVal else old
         }
+        // Audit-25 #40: delete removes the own property (an
+        // array element becomes a hole); deleting a declared
+        // variable fails, anything else succeeds.
+        if (node.op == "delete") {
+            return when (val target = node.expr) {
+                is MemberExpr -> {
+                    val obj = evalExpr(target.obj, scope)
+                    val key = propKey(target.prop, target.computed, scope)
+                    when (obj) {
+                        is JsObject -> {
+                            if (key == "__proto__") obj.proto = null
+                            else obj.props.remove(key)
+                            true
+                        }
+                        is JsList -> {
+                            val idx = key.toIntOrNull()
+                                ?.takeIf { it.toString() == key }
+                            when {
+                                key == "length" -> false
+                                idx != null && idx >= 0 -> {
+                                    if (idx < obj.elements.size) {
+                                        obj.elements[idx] = Unit
+                                    }
+                                    true
+                                }
+                                idx != null -> {
+                                    obj.negProps.remove(idx); true
+                                }
+                                else -> {
+                                    obj.props.remove(key); true
+                                }
+                            }
+                        }
+                        is JsFunction -> {
+                            if (key == "prototype") false
+                            else {
+                                obj.props.remove(key); true
+                            }
+                        }
+                        is NativeFn -> {
+                            if (key == "prototype") false
+                            else {
+                                obj.props.remove(key); true
+                            }
+                        }
+                        else -> true
+                    }
+                }
+                is Ident -> !scope.contains(target.name)
+                else -> {
+                    evalExpr(target, scope)
+                    true
+                }
+            }
+        }
         val v = evalExpr(node.expr, scope)
         return when (node.op) {
             "-" -> -toNumber(v)
@@ -2634,7 +2694,23 @@ private class JsInterpreter(
                 else -> false
             }
             "in" -> when (r) {
-                is JsObject -> toJsString(l) in r.props
+                is JsObject -> {
+                    val key = toJsString(l)
+                    var p: JsObject? = r
+                    var found = key == "__proto__"
+                    while (p != null && !found) {
+                        if (key in p.props) found = true else p = p.proto
+                    }
+                    found
+                }
+                is JsFunction -> toJsString(l) in r.props ||
+                    toJsString(l) in setOf(
+                        "name", "length", "prototype", "bind", "call", "apply"
+                    )
+                is NativeFn -> toJsString(l) in r.props ||
+                    toJsString(l) in setOf(
+                        "name", "length", "prototype", "bind", "call", "apply"
+                    )
                 // Audit-24 #35: only canonical index strings are
                 // indices — "foo"/"01"/"1.5"/true/null used to
                 // coerce to 0 and report present.
@@ -2910,6 +2986,20 @@ private class JsInterpreter(
                         (it is Double && target is Double && it.isNaN() && target.isNaN())
                 }
             }
+            "fill" -> nativeFn("fill") { args ->
+                val value = args.getOrNull(0)
+                val size = obj.elements.size
+                val rawStart = args.getOrNull(1)?.takeIf { it !is Unit }
+                    ?.let { toNumber(it).toInt() } ?: 0
+                val rawEnd = args.getOrNull(2)?.takeIf { it !is Unit }
+                    ?.let { toNumber(it).toInt() } ?: size
+                val start = if (rawStart < 0) maxOf(0, size + rawStart)
+                else minOf(rawStart, size)
+                val end = if (rawEnd < 0) maxOf(0, size + rawEnd)
+                else minOf(rawEnd, size)
+                for (i in start until end) obj.elements[i] = value
+                obj
+            }
             "toString" -> nativeFn("toString") { _ -> cappedArrayJoin(obj, ",") }
             "flat" -> nativeFn("flat") { _ ->
                 var total = 0L
@@ -2942,6 +3032,9 @@ private class JsInterpreter(
                 JsList((if (limit == null || limit < 0) parts else parts.take(limit)).toMutableList())
             }
             "join" -> nativeFn("join") { args -> obj } // strings don't have join but just in case
+            "concat" -> nativeFn("concat") { args ->
+                cappedJoin(listOf(obj) + args.map { toJsString(it) }, "")
+            }
             // Audit-19 #7: replace() substitutes only the
             // FIRST occurrence whatever the pattern type
             // (the non-String branch replaced all), and the

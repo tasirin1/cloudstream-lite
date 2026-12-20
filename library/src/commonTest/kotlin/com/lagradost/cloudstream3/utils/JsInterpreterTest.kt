@@ -1557,6 +1557,17 @@ class JsInterpreterTest {
         assertEquals("foo bar hello_world baz", JsUnpacker(packed).unpack())
     }
 
+    // Audit-25 #40: small JS semantics.
+    @Test
+    fun deleteAndInAndConcatFill() {
+        assertTrue(bool("var o = {a: 1}; delete o.a; !('a' in o)"))
+        assertTrue(bool("var a = [1,2,3]; delete a[1]; a.length === 3 && a[1] === undefined"))
+        assertTrue(bool("function F(){} F.prototype.x = 1; 'x' in new F()"))
+        assertEquals("abc", str("'a'.concat('b', 'c')"))
+        assertEquals("7,7,7", str("new Array(3).fill(7).join(',')"))
+        assertTrue(bool("var o = {a: null}; o.a === null"))
+    }
+
     @Test
     fun tryCatchThrowString() {
         assertEquals("oops", str("var r=''; try{throw 'oops'}catch(e){r=e} r"))
