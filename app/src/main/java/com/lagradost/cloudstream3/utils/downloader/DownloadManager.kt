@@ -3059,10 +3059,42 @@ object VideoDownloadManager {
                     downloadEpisodeWithoutLinks()
                 } else if (downloadQueueWrapper.downloadItem?.links != null) {
                     downloadEpisodeWithLinks(
-                        sortUrls(downloadQueueWrapper.downloadItem.links.toSet()),
+                        // Audit-26 #25: provided mirrors were
+                        // sorted highest-quality-first (sortUrls),
+                        // ignoring the user's download quality
+                        // profile that the link-loading path
+                        // honours — a profile capped at 720p still
+                        // downloaded the 4K mirror first.
+                        sortedLinksForDownload(
+                            downloadQueueWrapper.downloadItem.links
+                        ) ?: sortUrls(
+                            downloadQueueWrapper.downloadItem.links.toSet()
+                        ),
                         downloadQueueWrapper.downloadItem.subs
                     )
                 }
+            }
+        }
+
+        // Audit-26 #25: order mirrors by the download quality
+        // profile (quality + source priority), shared by the
+        // provided-links and loaded-links paths. Null when no
+        // Download profile exists; callers decide the fallback.
+        // Note: HLS variant selection inside a master playlist
+        // still picks the best variant (selectBest in
+        // downloadHLS) — that choice lives in M3u8Helper
+        // (group C) and does not yet honour link.quality.
+        private fun sortedLinksForDownload(
+            links: Collection<ExtractorLink>
+        ): List<ExtractorLink>? {
+            val profile = QualityDataHelper.getProfiles().firstOrNull {
+                it.types.contains(
+                    QualityDataHelper.QualityProfileType.Download
+                )
+            } ?: return null
+            return links.sortedBy { link ->
+                // Negative, because the highest priority should be first
+                -getLinkPriority(profile.id, link)
             }
         }
 
@@ -3298,23 +3330,11 @@ object VideoDownloadManager {
                 }
             }
 
-            // Profiles should always contain a download type
-            // Audit-3 #10: first{} threw NoSuchElementException when the
-            // user had edited profiles so none is a Download profile,
-            // leaving a zombie instance that kept the queue service
-            // alive forever. Fail the download cleanly instead.
-            val profile = QualityDataHelper.getProfiles().firstOrNull {
-                it.types.contains(
-                    QualityDataHelper.QualityProfileType.Download
-                )
-            } ?: run {
+            // Audit-3 #10: no Download profile must fail
+            // cleanly instead of leaving a zombie instance.
+            val sortedLinks = sortedLinksForDownload(currentLinks) ?: run {
                 isFailed = true
                 return
-            }
-
-            val sortedLinks = currentLinks.sortedBy { link ->
-                // Negative, because the highest priority should be first
-                -getLinkPriority(profile.id, link)
             }
 
             downloadEpisodeWithLinks(
