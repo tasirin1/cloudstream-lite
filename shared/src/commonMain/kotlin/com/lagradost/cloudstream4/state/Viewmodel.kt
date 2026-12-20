@@ -144,14 +144,6 @@ data class MultiActiveQuery<T>(
     private val mutex: Mutex = Mutex(),
     private val queries: MutableMap<T, Job> = mutableMapOf()
 ) {
-    suspend fun cancelAll() {
-        val jobs = mutex.withLock {
-            val current = queries.values.toList()
-            queries.clear()
-            current
-        }
-        jobs.forEach { it.cancelAndJoin() }
-    }
 
     suspend fun cancelOne(label: T, message: String? = null) {
         // Audit-24 #1: join OUTSIDE the mutex. The old job's
@@ -223,24 +215,6 @@ data class MultiActiveQuery<T>(
     }
 }
 
-/** Debounce Query to handle e.g. user search without spamming the endpoint */
-data class DebounceQuery(
-    private val pipe: MutableSharedFlow<String> = MutableSharedFlow(
-        extraBufferCapacity = 64,
-        replay = 64
-    )
-) {
-    @OptIn(FlowPreview::class)
-    suspend fun launch(collector: FlowCollector<String>) {
-        pipe.debounce(200L.milliseconds).distinctUntilChanged()
-            .flowOn(Dispatchers.Default)
-            .collect(collector)
-    }
-
-    suspend fun emit(query: String) {
-        this.pipe.emit(query)
-    }
-}
 
 /**
  * This interface is used to mark each item as unique no matter the content.

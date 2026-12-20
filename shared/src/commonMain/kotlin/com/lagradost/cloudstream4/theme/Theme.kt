@@ -99,15 +99,7 @@ private fun CloudStreamColorScheme.toMaterial3ColorScheme() = if (isLight) {
     )
 }
 
-internal val LocalSharedInfiniteTransition = staticCompositionLocalOf<InfiniteTransition> { throw NotImplementedError() }
 
-/**
- * Global synchronized animation, so many items in e.g. a LazyList can animate at the same time,
- * even if they appeared at different times
- * */
-@Composable
-@ReadOnlyComposable
-fun MaterialTheme.infiniteSharedTransition() = LocalSharedInfiniteTransition.current
 
 @Composable
 fun CloudStreamPreviewTheme(content: @Composable () -> Unit) {
@@ -121,13 +113,10 @@ fun CloudStreamTheme(
     content: @Composable () -> Unit,
 ) {
     val csColors = modeToTheme(mode, primaryColor)
-    val globalTransition = rememberInfiniteTransition(label = "GlobalSharedTransition")
     // We do not provide csColors as a global, because people should use MaterialTheme directly instead
-    CompositionLocalProvider(LocalSharedInfiniteTransition provides globalTransition) {
-        MaterialTheme(
-            colorScheme = csColors.toMaterial3ColorScheme(),
-            content = content,
-            typography = AppFont.typography
-        )
-    }
+    MaterialTheme(
+        colorScheme = csColors.toMaterial3ColorScheme(),
+        content = content,
+        typography = AppFont.typography
+    )
 }

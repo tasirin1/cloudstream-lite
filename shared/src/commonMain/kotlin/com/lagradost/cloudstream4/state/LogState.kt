@@ -13,8 +13,6 @@ enum class LogLevel(val identifier: String, val color : Color) {
     Info("I", Color.White),
     Debug("D", Color.Green),
     Verbose("V", Color.Gray);
-    fun highestLogLevel(other : LogLevel) = LogLevel.entries[minOf(ordinal, other.ordinal)]
-    fun lowestLogLevel(other : LogLevel) = LogLevel.entries[maxOf(ordinal, other.ordinal)]
 }
 
 @Immutable

@@ -71,43 +71,6 @@ data class FilterByQuery<Value>(
     }
 }
 
-/** Sorting by closest match first */
-@Immutable
-data class SortByMatching<Value>(
-    val query: String,
-    val ignoreCase: Boolean = true,
-    val transform: (Value) -> String,
-) : Comparator<Value> {
-    override fun compare(p0: Value?, p1: Value?): Int {
-        if (p0 == p1) return 0
-        if (p0 == null) return -1
-        if (p1 == null) return 1
-        return score(p1).compareTo(score(p0))
-    }
-
-    // Fork fix (audit #29): a sort compares each element O(log n)
-    // times; recomputing a full Levenshtein DP (plus a lowercase) on
-    // every compare made sorting large lists repeat the same work
-    // many times over. Memoize per distinct transformed string for
-    // the lifetime of this comparator (one sort).
-    private val scoreCache = HashMap<String, Int>()
-    private val scoreCacheLock = SynchronizedObject()
-
-    fun score(p0: Value) : Int {
-        val transformed = transform(p0)
-        val matchAgainst = if (ignoreCase) transformed.lowercase() else transformed
-        // Audit sesi 15 #16: guard the plain HashMap against
-        // concurrent mutation from sorting threads.
-        return synchronized(scoreCacheLock) {
-            scoreCache.getOrPut(matchAgainst) {
-                Levenshtein.partialRatio(
-                    query,
-                    matchAgainst
-                )
-            }
-        }
-    }
-}
 
 /** Default sorting by name (Ascending A->Z), use `rev()` if Z->A is desired */
 @Immutable
@@ -123,17 +86,7 @@ data class SortByName<Value>(
     }
 }
 
-fun <T> sortByLong(keyExtractor: ((T) -> Long)): Comparator<T> {
-    return Comparator { c1: T, c2: T ->
-        keyExtractor(c1).compareTo(keyExtractor(c2))
-    }
-}
 
-fun <T> sortByFloat(keyExtractor: ((T) -> Float)): Comparator<T> {
-    return Comparator { c1: T, c2: T ->
-        keyExtractor(c1).compareTo(keyExtractor(c2))
-    }
-}
 
 fun <T> sortByInt(keyExtractor: ((T) -> Int)): Comparator<T> {
     return Comparator { c1: T, c2: T ->

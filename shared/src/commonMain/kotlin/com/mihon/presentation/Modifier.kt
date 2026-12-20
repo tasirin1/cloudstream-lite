@@ -22,25 +22,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import com.mihon.material.SECONDARY_ALPHA
 
-@Composable
-fun Modifier.selectedBackground(isSelected: Boolean): Modifier {
-    if (!isSelected) return this
-    val alpha = if (isSystemInDarkTheme()) 0.16f else 0.22f
-    val color = MaterialTheme.colorScheme.secondary.copy(alpha = alpha)
-    return this.drawBehind { drawRect(color) }
-}
 
 fun Modifier.secondaryItemAlpha(): Modifier = this.alpha(SECONDARY_ALPHA)
 
-fun Modifier.clickableNoIndication(
-    onLongClick: (() -> Unit)? = null,
-    onClick: () -> Unit,
-) = this.combinedClickable(
-    interactionSource = null,
-    indication = null,
-    onLongClick = onLongClick,
-    onClick = onClick,
-)
 
 /**
  * For TextField, the provided [action] will be invoked when
@@ -84,37 +68,3 @@ fun Modifier.showSoftKeyboard(show: Boolean): Modifier {
     return this.focusRequester(focusRequester)
 }
 
-/*
-/**
- * For TextField, this modifier will clear focus when soft
- * keyboard is hidden.
- */
-@Composable
-fun Modifier.clearFocusOnSoftKeyboardHide(
-    onFocusCleared: (() -> Unit)? = null,
-): Modifier {
-    var isFocused by remember { mutableStateOf(false) }
-    var keyboardShowedSinceFocused by remember { mutableStateOf(false) }
-    if (isFocused) {
-        val imeVisible = WindowInsets.isImeVisible
-        val focusManager = LocalFocusManager.current
-        LaunchedEffect(imeVisible) {
-            if (imeVisible) {
-                keyboardShowedSinceFocused = true
-            } else if (keyboardShowedSinceFocused) {
-                focusManager.clearFocus()
-                onFocusCleared?.invoke()
-            }
-        }
-    }
-
-    return this.onFocusChanged {
-        if (isFocused != it.isFocused) {
-            if (isFocused) {
-                keyboardShowedSinceFocused = false
-            }
-            isFocused = it.isFocused
-        }
-    }
-}
-*/

@@ -40,7 +40,6 @@ class PluginPreferences(preferences: PreferenceStore) {
 }
 
 class BackupPreferences(preferences: PreferenceStore) {
-    val frequency = preferences.getInt("automatic_backup_key", 0)
     val path = preferences.getString("backup_path_key")
     val visualPath = preferences.getString("backup_dir_key")
 }

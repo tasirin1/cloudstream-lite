@@ -31,7 +31,6 @@ enum class CloudStreamPrimaryColor(val color: Color) {
 internal object CloudStreamPalette {
     // Default dark (AppTheme / Black)
     val Primary = Color(0xFF3D50FA)
-    val PrimaryDark = Color(0xFF3700B3)
     val Ongoing = Color(0xFFF53B66)
 
     val DarkPrimaryGrayBg = Color(0xFF2B2C30)
