@@ -292,7 +292,18 @@ object DownloadQueueManager {
                 status
             )
         )
-        downloadStatus[id] = status
+        // Audit-28 #5: terminal statuses are events, not
+        // parked state — a leftover IsStopped entry blocked
+        // the file-info cache and repainted Stopped on later
+        // binds. Pending is live state and stays.
+        if (status == VideoDownloadManager.DownloadType.IsStopped ||
+            status == VideoDownloadManager.DownloadType.IsFailed ||
+            status == VideoDownloadManager.DownloadType.IsDone
+        ) {
+            downloadStatus.remove(id)
+        } else {
+            downloadStatus[id] = status
+        }
     }
 
     /** Audit-26 #24: a resumed download whose queue service
@@ -359,6 +370,13 @@ object DownloadQueueManager {
         if (currentInstance != null) {
             currentInstance.cancelDownload()
         } else {
+            // Audit-28 #5: a queued cancel left the
+            // auto-resume registration behind, so init()
+            // merged the cancelled download back into the
+            // queue on next launch. The resume PACKAGE stays:
+            // the partial (if any) is untouched and manual
+            // resume remains possible.
+            removeKey(KEY_RESUME_IN_QUEUE, id.toString())
             setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
         }
     }
@@ -366,6 +384,8 @@ object DownloadQueueManager {
     /** Removes all queued items */
     fun removeAllFromQueue() {
         removeAll().forEach { wrapper ->
+            // Audit-28 #5: see cancelDownload.
+            removeKey(KEY_RESUME_IN_QUEUE, wrapper.id.toString())
             setQueueStatus(wrapper.id, VideoDownloadManager.DownloadType.IsStopped)
         }
     }
@@ -380,6 +400,8 @@ object DownloadQueueManager {
         // update plus a status event — do it synchronously so
         // cancel is ordered against add/pop.
         remove(id)
+        // Audit-28 #5: see cancelDownload.
+        removeKey(KEY_RESUME_IN_QUEUE, id.toString())
         setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
     }
 

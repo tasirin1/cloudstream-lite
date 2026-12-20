@@ -3096,6 +3096,9 @@ object VideoDownloadManager {
             downloadEvent.invoke(id to DownloadActionType.Stop)
             downloadProgressEvent.invoke(Triple(id, 0, 0))
             downloadStatusEvent.invoke(id to DownloadType.IsStopped)
+            // Audit-28 #5: no parked terminal status/progress.
+            downloadStatus.remove(id)
+            fileInfoCache.remove(id)
             downloadDeleteEvent.invoke(id)
         }
 
@@ -3263,6 +3266,13 @@ object VideoDownloadManager {
                     if (value) {
                         removePauseListener()
                         removeKey(KEY_RESUME_IN_QUEUE, downloadQueueWrapper.id.toString())
+                        // Audit-28 #5: no stale terminal state —
+                        // resume package, status entry and cached
+                        // file info all go; later binds derive
+                        // Done from the stored completion marker.
+                        removeKey(KEY_RESUME_PACKAGES, downloadQueueWrapper.id.toString())
+                        downloadStatus.remove(downloadQueueWrapper.id)
+                        fileInfoCache.remove(downloadQueueWrapper.id)
                         // Do not emit events when completed as it may also trigger on cancellation.
 
 
@@ -3318,8 +3328,23 @@ object VideoDownloadManager {
                 }
             }
 
+            // Audit-28 #5: terminal cleanup owns the stale
+            // state instead of relying on the queue service
+            // listener being alive. Stopped discards the resume
+            // package (its partial is deleted by the loop) and
+            // zeroes progress; Failed keeps the package for
+            // manual resume. The status entry is removed, not
+            // parked forever: it blocked the file-info cache
+            // and painted Failed/Stopped on every later bind
+            // even after a re-download was queued. Live views
+            // still get the terminal event below.
+            if (status == DownloadType.IsStopped) {
+                removeKey(KEY_RESUME_PACKAGES, id.toString())
+                downloadProgressEvent.invoke(Triple(id, 0, 0))
+            }
+            fileInfoCache.remove(id)
             downloadStatusEvent.invoke(Pair(id, status))
-            downloadStatus[id] = status
+            downloadStatus.remove(id)
             // Audit-8 #3: the Stop event means "the user stopped
             // this" to its only listener (DownloadQueueService),
             // which reacts by cancelling the instance and
