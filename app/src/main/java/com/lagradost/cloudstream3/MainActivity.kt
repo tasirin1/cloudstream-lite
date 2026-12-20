@@ -299,15 +299,37 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         candidatePath.startsWith("$basePath/")
                 }
 
+                // Audit-27: browsable deep links can be fired by
+                // any app/web page. Repository fetch, player and
+                // local-plugin reload therefore confirm FIRST
+                // (loadRepository used to fetch the repo JSON
+                // before its add-dialog ever showed).
+                fun confirmExternal(message: String, action: () -> Unit): Boolean {
+                    val act = activity ?: return false
+                    if (act.isFinishing || act.isDestroyed) return false
+                    AlertDialog.Builder(act)
+                        .setMessage(message)
+                        .setPositiveButton(android.R.string.ok) { _, _ -> action() }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                    return true
+                }
+                fun isHttpsWithHost(candidate: String): Boolean {
+                    val u = safeURI(candidate) ?: return false
+                    return u.scheme.equals("https", ignoreCase = true) &&
+                        !u.host.isNullOrBlank()
+                }
+
                 if (str != null && this != null) {
                     if (safeURI(str)?.scheme.equals("https", ignoreCase = true) &&
                         safeURI(str)?.host.equals("cs.repo", ignoreCase = true) &&
                         str.contains("?")
                     ) {
                         val realUrl = "https://" + str.substringAfter("?")
-                        println("Repository url: $realUrl")
-                        loadRepository(realUrl)
-                        return true
+                        if (!isHttpsWithHost(realUrl)) return false
+                        return confirmExternal(
+                            getString(R.string.confirm_fetch_repository, realUrl)
+                        ) { loadRepository(realUrl) }
                     } else if (safeURI(str)?.scheme == APP_STRING) {
                         // This specific intent is used for the gradle deployWithAdb
                         // https://github.com/recloudstream/gradle/blob/master/src/main/kotlin/com/lagradost/cloudstream3/gradle/tasks/DeployWithAdbTask.kt#L46
@@ -320,8 +342,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         }
                     } else if (safeURI(str)?.scheme == APP_STRING_REPO) {
                         val url = str.replaceFirst(APP_STRING_REPO, "https")
-                        loadRepository(url)
-                        return true
+                        if (!isHttpsWithHost(url)) return false
+                        return confirmExternal(
+                            getString(R.string.confirm_fetch_repository, url)
+                        ) { loadRepository(url) }
                     } else if (safeURI(str)?.scheme == APP_STRING_SEARCH) {
                         val query = str.substringAfter("$APP_STRING_SEARCH://")
                         nextSearchQuery =
