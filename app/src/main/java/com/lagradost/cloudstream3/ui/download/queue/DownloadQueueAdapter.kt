@@ -222,7 +222,13 @@ private class DragAndDropTouchHelperCallback(private val adapter: DownloadQueueA
         recyclerView: RecyclerView,
         viewHolder: RecyclerView.ViewHolder
     ): Int {
-        val item = adapter.getItem(viewHolder.absoluteAdapterPosition)
+        // Audit-25 #38: NO_POSITION (-1) during layout/removal
+        // crashed getItem.
+        val position = viewHolder.absoluteAdapterPosition
+        if (position == RecyclerView.NO_POSITION) {
+            return makeMovementFlags(0, 0)
+        }
+        val item = adapter.getItem(position)
         val isDownloading = item.item?.isCurrentlyDownloading() == true
         val dragFlags = if (item.isSeparator || isDownloading) {
             0
@@ -241,22 +247,31 @@ private class DragAndDropTouchHelperCallback(private val adapter: DownloadQueueA
     ): Boolean {
         val fromPosition = source.absoluteAdapterPosition
         val toPosition = target.absoluteAdapterPosition
-        val separatorPosition = adapter.currentDownloads
-
-        val toPositionNoSeparator =
-            if (separatorPosition < toPosition) toPosition - separatorPosition else toPosition
-
-        if (source.itemView.tag == DOWNLOAD_SEPARATOR_TAG) {
+        // Audit-25 #38: the separator sits at currentDownloads,
+        // so a queued item's queue index is
+        // position - currentDownloads - 1. The old math mapped
+        // a drop on the separator to currentDownloads - 1 and
+        // a drop over the active downloads to a negative/front
+        // index, teleporting the item. Only drops inside the
+        // queued section reorder, and NO_POSITION is rejected.
+        if (fromPosition == RecyclerView.NO_POSITION ||
+            toPosition == RecyclerView.NO_POSITION
+        ) {
             return false
-        } else {
-            adapter.getItem(fromPosition).item?.let { downloadQueueInfo ->
-                DownloadQueueManager.reorderItem(
-                    downloadQueueInfo,
-                    toPositionNoSeparator - 1
-                )
-            }
         }
-
+        val separatorPosition = adapter.currentDownloads
+        if (source.itemView.tag == DOWNLOAD_SEPARATOR_TAG ||
+            target.itemView.tag == DOWNLOAD_SEPARATOR_TAG ||
+            toPosition <= separatorPosition
+        ) {
+            return false
+        }
+        val downloadQueueInfo = adapter.getItem(fromPosition).item ?: return false
+        if (downloadQueueInfo.isCurrentlyDownloading()) return false
+        DownloadQueueManager.reorderItem(
+            downloadQueueInfo,
+            toPosition - separatorPosition - 1
+        )
         return true
     }
 
