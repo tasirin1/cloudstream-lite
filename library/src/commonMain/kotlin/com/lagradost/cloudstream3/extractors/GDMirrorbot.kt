@@ -20,10 +20,10 @@ import kotlinx.serialization.Serializable
 // they were recompiled on every call.
 private val hoistedRegex1 = Regex("""/tv/\d+/(\d+)/""")
 private val hoistedRegex2 = Regex("""/tv/\d+/\d+/(\d+)""")
-private val finalIdRegex = finalIdRegex
-private val myKeyRegex = myKeyRegex
-private val idTypeRegex = idTypeRegex
-private val baseUrlRegex = baseUrlRegex
+private val finalIdRegex = Regex("""FinalID\s*=\s*"([^"]+)""")
+private val myKeyRegex = Regex("""myKey\s*=\s*"([^"]+)""")
+private val idTypeRegex = Regex("""idType\s*=\s*"([^"]+)""")
+private val baseUrlRegex = Regex("""let\s+baseUrl\s*=\s*"([^"]+)""")
 
 
 class Techinmind : GDMirrorbot() {
@@ -47,10 +47,10 @@ open class GDMirrorbot : ExtractorApi() {
             Pair(url.substringAfterLast("embed/"), getBaseUrl(app.get(url).url))
         } else {
             var pageText = app.get(url).text
-            val finalId = Regex("""FinalID\s*=\s*"([^"]+)"""").find(pageText)?.groupValues?.get(1)
-            val myKey = Regex("""myKey\s*=\s*"([^"]+)"""").find(pageText)?.groupValues?.get(1)
-            val idType = Regex("""idType\s*=\s*"([^"]+)"""").find(pageText)?.groupValues?.get(1) ?: "imdbid"
-            val baseUrl = Regex("""let\s+baseUrl\s*=\s*"([^"]+)"""").find(pageText)?.groupValues?.get(1)
+            val finalId = finalIdRegex.find(pageText)?.groupValues?.get(1)
+            val myKey = myKeyRegex.find(pageText)?.groupValues?.get(1)
+            val idType = idTypeRegex.find(pageText)?.groupValues?.get(1) ?: "imdbid"
+            val baseUrl = baseUrlRegex.find(pageText)?.groupValues?.get(1)
             val hostUrl = baseUrl?.let { runCatching { getBaseUrl(it) }.getOrNull() }
             if (finalId != null && myKey != null) {
                 val apiUrl = if (url.contains("/tv/")) {
