@@ -28,6 +28,19 @@ private suspend fun amapSemaphore(): Pair<Semaphore, AmapDepth> {
     return Semaphore(permits) to AmapDepth(depth + 1)
 }
 
+// Audit-27 (Sedang): halving permits per level still
+// multiplies out (16 x 8 x 4 x 2 x 1 x 1 ... — every
+// parent at depth >= 4 could fan out one more child, so
+// total concurrency was not actually bounded). From
+// depth 2 down, items run sequentially in the calling
+// coroutine: worst case is 16 x 8 leaf tasks, and deep
+// nesting (provider -> episodes -> sources) keeps its
+// outer parallelism where it matters.
+private suspend fun amapDepth(): Int =
+    currentCoroutineContext()[AmapDepth]?.depth ?: 0
+
+private const val AMAP_MAX_PARALLEL_DEPTH = 2
+
 /**
  * Short for "Asynchronous Map", runs on all values concurrently,
  * this means that if you are not doing networking, you should use a regular map
@@ -36,6 +49,9 @@ private suspend fun amapSemaphore(): Pair<Semaphore, AmapDepth> {
 suspend fun <K, V, R> Map<out K, V>.amap(f: suspend (Map.Entry<K, V>) -> R): List<R> =
     coroutineScope {
         ensureActive()
+        if (amapDepth() >= AMAP_MAX_PARALLEL_DEPTH) {
+            return@coroutineScope entries.map { f(it) }
+        }
         val (semaphore, depth) = amapSemaphore()
         entries.chunked(64).flatMap { chunk ->
             chunk.map { async(depth) { semaphore.withPermit { f(it) } } }
@@ -74,6 +90,9 @@ suspend fun <A, B> List<A>.amapLimited(permits: Int, f: suspend (A) -> B): List<
     coroutineScope {
         ensureActive()
         val depth = currentCoroutineContext()[AmapDepth]?.depth ?: 0
+        if (depth >= AMAP_MAX_PARALLEL_DEPTH) {
+            return@coroutineScope map { f(it) }
+        }
         val capped = (permits.coerceAtLeast(1) shr depth).coerceAtLeast(1)
         val semaphore = Semaphore(capped)
         val childDepth = AmapDepth(depth + 1)
@@ -117,6 +136,9 @@ fun <A, B> List<A>.apmapIndexed(f: suspend (index: Int, A) -> B): List<B> = runB
 suspend fun <A, B> List<A>.amapIndexed(f: suspend (index: Int, A) -> B): List<B> =
     coroutineScope {
         ensureActive()
+        if (amapDepth() >= AMAP_MAX_PARALLEL_DEPTH) {
+            return@coroutineScope withIndex().map { (index, a) -> f(index, a) }
+        }
         val (semaphore, depth) = amapSemaphore()
         withIndex().chunked(64).flatMap { chunk ->
             chunk.map { (index, a) ->
@@ -140,8 +162,11 @@ suspend fun <A, B> List<A>.amapIndexed(f: suspend (index: Int, A) -> B): List<B>
 fun <R> argamap(
     vararg transforms: suspend () -> R,
 ) : List<R?> = runBlocking {
+    // Audit-27 (Sedang): argamap fanned out unbounded.
+    val semaphore = Semaphore(AMAP_MAX_CONCURRENT)
     transforms.map {
         async {
+            semaphore.withPermit {
             try {
                 it.invoke()
             } catch (e: TimeoutCancellationException) {
@@ -156,6 +181,7 @@ fun <R> argamap(
                 logError(e)
                 null
             }
+            }
         }
     }.map { it.await() }
 }
@@ -169,6 +195,21 @@ suspend fun <R> runAllAsync(
     vararg transforms: suspend () -> R,
 ) : List<R?> = coroutineScope {
     ensureActive()
+    if (amapDepth() >= AMAP_MAX_PARALLEL_DEPTH) {
+        return@coroutineScope transforms.map { fn ->
+            try {
+                fn.invoke()
+            } catch (e: TimeoutCancellationException) {
+                logError(e)
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError(e)
+                null
+            }
+        }
+    }
     // Audit-24 #40: same bound as amap.
     val (semaphore, depth) = amapSemaphore()
     transforms.map { fn ->
@@ -194,6 +235,9 @@ suspend fun <R> runAllAsync(
 @Throws
 suspend fun <A, B> Collection<A>.cmap(f: suspend (A) -> B): List<B> =
     with(CoroutineScope(currentCoroutineContext())) {
+        if (amapDepth() >= AMAP_MAX_PARALLEL_DEPTH) {
+            return@with map { f(it) }
+        }
         // Audit-24 #40: bounded like amap, chunked spawn.
         val (semaphore, depth) = amapSemaphore()
         chunked(64).flatMap { chunk ->
