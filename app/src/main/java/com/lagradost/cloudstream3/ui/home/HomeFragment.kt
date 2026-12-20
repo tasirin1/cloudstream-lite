@@ -85,7 +85,6 @@ import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.SubtitleHelper.getFlagFromIso
-import com.lagradost.cloudstream3.utils.UIHelper.popupMenuNoIconsAndNoStringRes
 
 private const val TAG = "HomeFragment"
 
@@ -131,17 +130,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             }
         }
 
-        //fun Activity.loadHomepageList(
-        //    item: HomePageList,
-        //    deleteCallback: (() -> Unit)? = null,
-        //) {
-        //    loadHomepageList(
-        //        expand = HomeViewModel.ExpandableHomepageList(item, 1, false),
-        //        deleteCallback = deleteCallback,
-        //        expandCallback = null
-        //    )
-        //}
-
         // returns a BottomSheetDialog that will be hidden with OwnHidden upon hide, and must be saved to be able call ownShow in onCreateView
 
         fun Activity.loadHomepageList(
@@ -158,35 +146,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 false
             )
             bottomSheetDialogBuilder.setContentView(binding.root)
-            //val title = bottomSheetDialogBuilder.findViewById<TextView>(R.id.home_expanded_text)!!
-
-            //title.findViewTreeLifecycleOwner().lifecycle.addObserver()
-
             val item = expand.list
             binding.homeExpandedText.text = item.name
-            // val recycle =
-            //    bottomSheetDialogBuilder.findViewById<AutofitRecyclerView>(R.id.home_expanded_recycler)!!
-            //val titleHolder =
-            //    bottomSheetDialogBuilder.findViewById<FrameLayout>(R.id.home_expanded_drag_down)!!
-
-            // main {
-            //(bottomSheetDialogBuilder.ownerActivity as androidx.fragment.app.FragmentActivity?)?.supportFragmentManager?.fragments?.lastOrNull()?.viewLifecycleOwner?.apply {
-            //    println("GOT LIFE: lifecycle $this")
-            //    this.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            //        override fun onResume(owner: LifecycleOwner) {
-            //            super.onResume(owner)
-            //            println("onResume!!!!")
-            //            bottomSheetDialogBuilder?.ownShow()
-            //        }
-
-            //        override fun onStop(owner: LifecycleOwner) {
-            //            super.onStop(owner)
-            //            bottomSheetDialogBuilder?.ownHide()
-            //        }
-            //    })
-            //}
-            // }
-            //val delete = bottomSheetDialogBuilder.home_expanded_delete
             binding.homeExpandedDelete.isGone = deleteCallback == null
             if (deleteCallback != null) {
                 binding.homeExpandedDelete.setOnClickListener {
@@ -681,13 +642,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         view.context.selectHomepage(currentApiName) { api ->
             homeViewModel.loadAndCancel(api, forceReload = true, fromUI = true)
         }
-        /*val validAPIs = view.context?.filterProviderByPreferredMedia()?.toMutableList() ?: mutableListOf()
-
-        validAPIs.add(0, randomApi)
-        validAPIs.add(0, noneApi)
-        view.popupMenuNoIconsAndNoStringRes(validAPIs.mapIndexed { index, api -> Pair(index, api.name) }) {
-            homeViewModel.loadAndCancel(validAPIs[itemId].name)
-        }*/
     }
 
     private var currentApiName: String? = null
