@@ -341,7 +341,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         binding.searchFilter.setOnClickListener { searchView ->
             searchView?.context?.let { ctx ->
+                // Audit-28: selection is keyed by provider
+                // name; duplicate names toggled together.
                 val validAPIs = ctx.filterProviderByPreferredMedia(hasHomePageIsRequired = false)
+                    .distinctBy { it.name }
                 var currentValidApis = listOf<MainAPI>()
                 val currentSelectedApis = if (selectedApis.isEmpty()) validAPIs.map { it.name }
                     .toMutableSet() else selectedApis

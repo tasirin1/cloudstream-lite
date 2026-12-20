@@ -41,7 +41,7 @@ object SearchSuggestionApi {
         // Audit-27: no configured key = no network call at all
         // (and the literal "null" from a missing property is
         // not a key).
-        if (query.isBlank() || query.length < 2) return emptyList()
+        if (query.isBlank()) return emptyList()
         if (TMDB_API_KEY.isBlank() || TMDB_API_KEY == "null") return emptyList()
         
         return try {

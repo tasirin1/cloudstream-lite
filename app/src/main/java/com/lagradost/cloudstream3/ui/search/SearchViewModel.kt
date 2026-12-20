@@ -52,7 +52,14 @@ class SearchViewModel : ViewModel() {
 
     private var suggestionJob: Job? = null
 
-    private var repos = apis.withLock { apis.map { APIRepository(it) } }
+    // Audit-28: providers are keyed by name everywhere in
+    // search (expandableSearches, providersActive, expand
+    // lookup), so two providers sharing a name overwrote
+    // each other's results nondeterministically. Keep the
+    // first, matching getApiFromNameNull.
+    private var repos = apis.withLock {
+        apis.distinctBy { it.name }.map { APIRepository(it) }
+    }
 
     fun clearSearch() {
         // Audit-12 #4: invalidate and cancel the in-flight
@@ -88,7 +95,9 @@ class SearchViewModel : ViewModel() {
     private var onGoingSearch: Job? = null
 
     fun reloadRepos() {
-        repos = apis.withLock { apis.map { APIRepository(it) } }
+        repos = apis.withLock {
+            apis.distinctBy { it.name }.map { APIRepository(it) }
+        }
         // Audit-24 #41: results from unloaded providers must
         // not post after the provider set changed.
         currentSearchIndex++
@@ -154,7 +163,8 @@ class SearchViewModel : ViewModel() {
         suggestionJob?.cancel()
         val index = ++currentSuggestionIndex
 
-        if (query.isBlank() || query.length < 2) {
+        // Audit-28: a 1-character query is a valid search.
+        if (query.isBlank()) {
             _searchSuggestions.postValue(emptyList())
             return
         }
@@ -290,7 +300,9 @@ class SearchViewModel : ViewModel() {
     ) =
         viewModelScope.launchSafe {
             val currentIndex = currentSearchIndex
-            if (query.length <= 1) {
+            // Audit-28: a 1-character query used to clear
+            // instead of searching.
+            if (query.isBlank()) {
                 clearSearch()
                 return@launchSafe
             }

@@ -364,7 +364,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         fun Context.selectHomepage(selectedApiName: String?, callback: (String) -> Unit) {
             // Perf2 #1: the provider picker needs every provider.
             PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded()
-            val validAPIs = filterProviderByPreferredMedia().toMutableList()
+            // Audit-28: homepage selection/pinning is keyed
+            // by provider name; duplicate names are one entry.
+            val validAPIs = filterProviderByPreferredMedia()
+                .distinctBy { it.name }.toMutableList()
 
             validAPIs.add(0, randomApi)
             validAPIs.add(0, noneApi)
