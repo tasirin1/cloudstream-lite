@@ -25,7 +25,11 @@ object AesHelper {
         pass: ByteArray,
         encrypt: Boolean = true,
         padding: Boolean = true,
-    ): String? {
+    ): String? = try {
+        // Audit-26 #57: null-on-failure for the WHOLE handler
+        // — key decode and the encrypt path still threw raw
+        // exceptions out of a function whose contract (and
+        // callers) expect null.
         val parse = AppUtils.tryParseJson<AesData>(data) ?: return null
         // Audit-9 #7: the salt is remote-controlled too — its hex
         // decode throws (check / NumberFormatException) outside
@@ -75,6 +79,10 @@ object AesHelper {
         } else {
             base64Encode(cipher.encryptWithIv(iv, parse.ct.encodeToByteArray()))
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     // https://stackoverflow.com/a/41434590/8166854
@@ -93,7 +101,8 @@ object AesHelper {
         // and CryptoJS salts are 8 bytes; reject anything far
         // outside that instead of amplifying it.
         if (keyLength !in 16..32 || ivLength !in 0..64 ||
-            saltLength !in 0..64 || saltLength > salt.size
+            saltLength !in 0..64 || saltLength > salt.size ||
+            iterations !in 1..100_000
         ) {
             return null
         }
