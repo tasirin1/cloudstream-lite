@@ -1016,12 +1016,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         ) || accounts.count() <= 1
 
         if (isLayout(PHONE) && isAuthEnabled(this) && noAccounts) {
-            if (deviceHasPasswordPinLock(this)) {
-                startBiometricAuthentication(this, R.string.biometric_authentication_title, false)
-
-                // hide background while authenticating, Sorry moms & dads 🙏
-                binding?.navHostFragment?.isInvisible = true
-            }
+            // Audit-26 #59: hide + authenticate unconditionally;
+            // no device lock now errors out (finish) instead of
+            // silently skipping the lock.
+            binding?.navHostFragment?.isInvisible = true
+            startBiometricAuthentication(this, R.string.biometric_authentication_title, false)
         }
 
         // Automatically enable jsdelivr if cant connect to raw.githubusercontent.com

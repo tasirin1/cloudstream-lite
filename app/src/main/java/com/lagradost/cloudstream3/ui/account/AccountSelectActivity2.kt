@@ -131,8 +131,7 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
             !isFromMainActivity &&
             !isEditingFromMainActivity &&
             isLayout(PHONE) &&
-            settings.security.biometrics.get() &&
-            deviceHasPasswordPinLock(this)
+            settings.security.biometrics.get()
         ) {
             startBiometricAuthentication(
                 this,

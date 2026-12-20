@@ -182,7 +182,11 @@ object BiometricAuthenticator {
                 promptInfo?.let { biometricPrompt?.authenticate(it) }
 
             } else {
+                // Audit-26 #59: fail closed — unsupported/no
+                // device lock used to just toast and leave the
+                // app unlocked behind the enabled setting.
                 showToast(R.string.biometric_unsupported)
+                authCallback?.onAuthenticationError()
             }
         }
     }
