@@ -122,9 +122,40 @@ object ProfilePin {
         stored?.startsWith(PREFIX) == true ||
             stored?.startsWith(SALTED_PREFIX) == true
 
+    // Audit-27: guessing a 4-digit PIN was unlimited (the
+    // iterated hash only slowed each try). Persist a failure
+    // count + lockout deadline keyed by the stored value's
+    // digest: 5 failures lock for 30s, doubling to a 5min cap.
+    // Success clears it. Callers must verify off the main
+    // thread (50k rounds) — see the PIN dialogs.
+    private fun lockoutKey(stored: String): String =
+        "pin_lockout/" + digestHex(stored.toByteArray(Charsets.UTF_8))
+
+    fun lockedRemainingMs(stored: String?): Long {
+        if (stored == null) return 0
+        val raw = getKey<String>(lockoutKey(stored)) ?: return 0
+        val until = raw.substringAfter(':', "0").toLongOrNull() ?: 0
+        return (until - System.currentTimeMillis()).coerceAtLeast(0)
+    }
+
+    private fun recordFailure(stored: String) {
+        val raw = getKey<String>(lockoutKey(stored))
+        val fails = (raw?.substringBefore(':')?.toIntOrNull() ?: 0) + 1
+        val lockMs = if (fails < 5) 0L else
+            minOf(30_000L shl minOf(fails - 5, 4), 300_000L)
+        setKey(
+            lockoutKey(stored),
+            "$fails:${System.currentTimeMillis() + lockMs}"
+        )
+    }
+
+    fun needsUpgrade(stored: String?): Boolean =
+        stored != null && !stored.startsWith(SALTED_PREFIX)
+
     fun matches(entered: String, stored: String?): Boolean {
         if (stored == null) return false
-        return when {
+        if (lockedRemainingMs(stored) > 0) return false
+        val ok = when {
             stored.startsWith(SALTED_PREFIX) -> {
                 val parts = stored.removePrefix(SALTED_PREFIX).split(":")
                 if (parts.size != 2) return false
@@ -144,6 +175,27 @@ object ProfilePin {
             }
             else -> entered == stored
         }
+        if (ok) {
+            removeKey(lockoutKey(stored))
+            // Audit-27: upgrade legacy plaintext/unsalted PINs
+            // on first successful verify instead of leaving
+            // them weak until the user happens to re-set.
+            if (needsUpgrade(stored)) {
+                runCatching {
+                    val current = DataStoreHelper.accounts
+                    if (current.any { it.lockPin == stored }) {
+                        DataStoreHelper.accounts = current.map {
+                            if (it.lockPin == stored) {
+                                it.copy(lockPin = hash(entered))
+                            } else it
+                        }.toTypedArray()
+                    }
+                }
+            }
+        } else {
+            recordFailure(stored)
+        }
+        return ok
     }
 
     /** Length of PIN to type before verifying. */

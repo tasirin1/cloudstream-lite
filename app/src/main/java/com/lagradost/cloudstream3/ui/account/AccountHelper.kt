@@ -39,6 +39,7 @@ import com.lagradost.cloudstream3.ui.account.AccountAdapter.Companion.setRippleF
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import kotlinx.coroutines.launch
 
 object AccountHelper {
     fun showAccountEditDialog(
@@ -161,14 +162,25 @@ object AccountHelper {
                             return@showPinInputDialog
                         }
 
-                        currentEditAccount = currentEditAccount.copy(lockPin = ProfilePin.hash(pin))
+                        // Audit-27: 50k hash rounds off the main thread.
+                        kotlinx.coroutines.CoroutineScope(
+                            kotlinx.coroutines.Dispatchers.Default
+                        ).launch {
+                            val hashed = ProfilePin.hash(pin)
+                            kotlinx.coroutines.withContext(
+                                kotlinx.coroutines.Dispatchers.Main
+                            ) {
+                                currentEditAccount =
+                                    currentEditAccount.copy(lockPin = hashed)
+                            }
+                        }
                     }
                 }
             } else {
                 if (currentEditAccount.lockPin != null) {
                     // Ask for the current PIN
                     showPinInputDialog(context, currentEditAccount.lockPin, true) { pin ->
-                        if (pin == null || !ProfilePin.matches(pin, currentEditAccount.lockPin)) {
+                        if (pin == null) {
                             canSetPin = false
                             binding.lockProfileCheckbox.isChecked = true
                         } else {
@@ -336,22 +348,50 @@ object AccountHelper {
 
         val dialog = builder.create()
 
+        var verifying = false
         binding.pinEditText.doOnTextChanged { text, _, _, _ ->
             val enteredPin = text.toString()
             val isEnteredPinValid = enteredPin.length == 4
 
             if (isEnteredPinValid) {
                 if (isPinSet) {
-                    if (!ProfilePin.matches(enteredPin, currentPin)) {
-                        binding.pinEditTextError.visibleWithText(R.string.pin_error_incorrect)
-                        binding.pinEditText.text = null
-                        isPinValid = false
-                    } else {
-                        binding.pinEditTextError.isVisible = false
-                        isPinValid = true
-
-                        fireCallback(enteredPin)
-                        dialog.dismissSafe()
+                    // Audit-27: verify (50k rounds + lockout) in
+                    // the background; the text watcher used to
+                    // freeze the UI on every 4th digit.
+                    if (verifying) return@doOnTextChanged
+                    verifying = true
+                    binding.pinEditText.isEnabled = false
+                    kotlinx.coroutines.CoroutineScope(
+                        kotlinx.coroutines.Dispatchers.Default
+                    ).launch {
+                        val lockedMs = ProfilePin.lockedRemainingMs(currentPin)
+                        val ok = lockedMs <= 0 &&
+                            ProfilePin.matches(enteredPin, currentPin)
+                        kotlinx.coroutines.withContext(
+                            kotlinx.coroutines.Dispatchers.Main
+                        ) {
+                            verifying = false
+                            binding.pinEditText.isEnabled = true
+                            if (!ok) {
+                                if (lockedMs > 0) {
+                                    binding.pinEditTextError.visibleWithText(
+                                        "Too many attempts. Try again in " +
+                                            "${(lockedMs + 999) / 1000}s."
+                                    )
+                                } else {
+                                    binding.pinEditTextError.visibleWithText(
+                                        R.string.pin_error_incorrect
+                                    )
+                                }
+                                binding.pinEditText.text = null
+                                isPinValid = false
+                            } else {
+                                binding.pinEditTextError.isVisible = false
+                                isPinValid = true
+                                fireCallback(enteredPin)
+                                dialog.dismissSafe()
+                            }
+                        }
                     }
                 } else {
                     binding.pinEditTextError.isVisible = false

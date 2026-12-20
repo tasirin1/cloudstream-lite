@@ -96,6 +96,7 @@ import com.mihon.material.padding
 import com.mihon.presentation.settings.widget.SwitchPreferenceWidget
 import com.mihon.presentation.settings.widget.TextPreferenceWidget
 import kotlinx.collections.immutable.toPersistentMap
+import kotlinx.coroutines.launch
 
 @PreviewLightDark
 @Composable
@@ -245,10 +246,23 @@ object AccountScreen {
             }
 
             WaitForDialogType.NewPassword -> {
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
                 SetPinDialog(
                     onDismissRequest = onDismissRequest,
                     onSet = { newLockPin ->
-                        onAction(AccountAction.EditAccount(account.copy(lockPin = ProfilePin.hash(newLockPin))))
+                        // Audit-27: hash off the main thread.
+                        scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+                            val hashed = ProfilePin.hash(newLockPin)
+                            kotlinx.coroutines.withContext(
+                                kotlinx.coroutines.Dispatchers.Main
+                            ) {
+                                onAction(
+                                    AccountAction.EditAccount(
+                                        account.copy(lockPin = hashed)
+                                    )
+                                )
+                            }
+                        }
                     })
             }
 
@@ -615,17 +629,40 @@ object AccountScreen {
             text = {
                 var inputText by remember { mutableStateOf("") }
                 var hasError by remember { mutableStateOf(false) }
+                var lockedSeconds by remember { mutableStateOf(0L) }
+                var verifying by remember { mutableStateOf(false) }
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
                 Column {
                     PinTextField(
                         value = inputText,
                         onValueChange = { newText ->
+                            if (verifying) return@PinTextField
                             if (newText.length == ProfilePin.pinLength(expected)) {
-                                if (ProfilePin.matches(newText, expected)) {
-                                    onCorrect()
-                                    onDismissRequest()
-                                } else {
-                                    inputText = ""
-                                    hasError = true
+                                // Audit-27: verify in background
+                                // (50k rounds froze composition).
+                                verifying = true
+                                inputText = newText
+                                scope.launch(
+                                    kotlinx.coroutines.Dispatchers.Default
+                                ) {
+                                    val lockedMs =
+                                        ProfilePin.lockedRemainingMs(expected)
+                                    val ok = lockedMs <= 0 &&
+                                        ProfilePin.matches(newText, expected)
+                                    kotlinx.coroutines.withContext(
+                                        kotlinx.coroutines.Dispatchers.Main
+                                    ) {
+                                        verifying = false
+                                        if (ok) {
+                                            onCorrect()
+                                            onDismissRequest()
+                                        } else {
+                                            inputText = ""
+                                            lockedSeconds =
+                                                (lockedMs + 999) / 1000
+                                            hasError = true
+                                        }
+                                    }
                                 }
                             } else {
                                 inputText = newText
@@ -634,7 +671,13 @@ object AccountScreen {
                     )
                     Spacer(modifier = Modifier.height(MaterialTheme.padding.medium))
                     if (hasError) {
-                        Text(text = stringResource(R.string.pin_error_incorrect))
+                        Text(
+                            text = if (lockedSeconds > 0) {
+                                "Too many attempts. Try again in ${lockedSeconds}s."
+                            } else {
+                                stringResource(R.string.pin_error_incorrect)
+                            }
+                        )
                     }
                 }
             },
