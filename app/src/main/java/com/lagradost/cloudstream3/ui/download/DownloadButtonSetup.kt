@@ -13,6 +13,8 @@ import com.lagradost.cloudstream3.ui.player.DownloadFileGenerator
 import com.lagradost.cloudstream3.ui.player.ExtractorUri
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.Coroutines.mainWork
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
 import com.lagradost.cloudstream3.utils.DOWNLOAD_EPISODE_CACHE
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
@@ -95,18 +97,26 @@ object DownloadButtonSetup {
 
             DOWNLOAD_ACTION_LONG_CLICK -> {
                 activity?.let { act ->
-                    val length =
-                        VideoDownloadManager.getDownloadFileInfo(
-                            act,
-                            click.data.id
-                        )?.fileLength
-                            ?: 0
-                    if (length > 0) {
-                        showSnackbar(
-                            act,
-                            R.string.offline_file,
-                            Snackbar.LENGTH_LONG
-                        )
+                    // Audit-25 #38: getDownloadFileInfo does a
+                    // SAF provider query (lengthOrThrow) — it ran
+                    // on the main thread in this click handler
+                    // and janked/ANRed on slow providers.
+                    ioSafe {
+                        val length =
+                            VideoDownloadManager.getDownloadFileInfo(
+                                act,
+                                click.data.id
+                            )?.fileLength
+                                ?: 0
+                        if (length > 0) {
+                            mainWork {
+                                showSnackbar(
+                                    act,
+                                    R.string.offline_file,
+                                    Snackbar.LENGTH_LONG
+                                )
+                            }
+                        }
                     }
                 }
             }

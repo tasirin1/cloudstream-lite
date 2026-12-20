@@ -243,9 +243,18 @@ class DownloadViewModel : ViewModel() {
         }
     }
 
+    // Audit-25 #38: scan generations. Overlapping header/child
+    // scans (delete + refresh, download events) could finish
+    // out of order and the older scan posted last, resurrecting
+    // deleted entries until the next refresh. Only the newest
+    // scan of each list may post.
+    private val headerScanGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+    private val childScanGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+
     fun updateHeaderList(context: Context) = viewModelScope.launchSafe {
         // Do not push loading as it interrupts the UI
         //_headerCards.postValue(Resource.Loading())
+        val generation = headerScanGeneration.incrementAndGet()
 
         val visual = ioWork {
             val children = context.getKeys(DOWNLOAD_EPISODE_CACHE)
@@ -289,6 +298,7 @@ class DownloadViewModel : ViewModel() {
             )
         }
 
+        if (generation != headerScanGeneration.get()) return@launchSafe
         updateStorageStats(visual)
         postHeaders(visual)
     }
@@ -462,6 +472,10 @@ class DownloadViewModel : ViewModel() {
 
     fun updateChildList(context: Context, folder: String) = viewModelScope.launchSafe {
         currentChildFolder = folder
+        // Audit-25 #38: generation guard for same-folder scans
+        // too (the folder check alone let an older scan of the
+        // same folder post after a newer one).
+        val generation = childScanGeneration.incrementAndGet()
         _childCards.postValue(Resource.Loading()) // always push loading
 
         val visual = withContext(Dispatchers.IO) {
@@ -488,7 +502,9 @@ class DownloadViewModel : ViewModel() {
                 { it.data.episode }
             ))
 
-        if (currentChildFolder == folder) {
+        if (currentChildFolder == folder &&
+            generation == childScanGeneration.get()
+        ) {
             postChildren(visual)
         }
     }
