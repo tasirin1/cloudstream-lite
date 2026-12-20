@@ -133,6 +133,17 @@ object PluginManager {
     // Prevent multiple writes at once
     val lock = Mutex()
 
+    // Audit-26 #13: per-file operation locks. Update-all, a
+    // manual install and a delete of the SAME plugin file used
+    // to race on the shared .new/.bak siblings and anchor,
+    // corrupting the swap. Striped mutexes bound memory; a
+    // hash collision only serializes two unrelated plugins.
+    private val pluginFileLocks = Array(64) { Mutex() }
+
+    suspend fun <T> withPluginFileLock(filePath: String, block: suspend () -> T): T =
+        pluginFileLocks[(filePath.hashCode() and Int.MAX_VALUE) % pluginFileLocks.size]
+            .withLock { block() }
+
     // Audit-11 #6: absolute paths of ".new" staging files a
     // plugin download is currently writing. The startup sweep
     // and deletePlugin (Audit-10 #10) must not delete a
@@ -1378,6 +1389,17 @@ object PluginManager {
         internalName: String,
         file: File,
         loadPlugin: Boolean,
+    ): Boolean = withPluginFileLock(file.absolutePath) {
+        downloadPluginLocked(activity, pluginUrl, pluginHash, internalName, file, loadPlugin)
+    }
+
+    private suspend fun downloadPluginLocked(
+        activity: Activity,
+        pluginUrl: String,
+        pluginHash: String?,
+        internalName: String,
+        file: File,
+        loadPlugin: Boolean,
     ): Boolean {
         // Audit-8 #2: give this path the same .bak rollback the
         // Compose path got in Audit-6 #9 — a verified-but-
@@ -1547,7 +1569,10 @@ object PluginManager {
         }
     }
 
-    suspend fun deletePlugin(file: File): Boolean {
+    suspend fun deletePlugin(file: File): Boolean =
+        withPluginFileLock(file.absolutePath) { deletePluginLocked(file) }
+
+    private suspend fun deletePluginLocked(file: File): Boolean {
         val list =
             (getPluginsLocal() + getPluginsOnline()).filter { it.filePath == file.absolutePath }
 

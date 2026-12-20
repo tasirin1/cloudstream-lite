@@ -251,6 +251,23 @@ object AndroidRepositoryManager : RepositoryManager {
     override suspend fun downloadPlugin(
         source: PluginDownloadSource,
         downloadProgress: (Long, Long?) -> Unit
+    ): String {
+        // Audit-26 #13: same per-file lock as the legacy path.
+        val context0 = CommonActivity.activity
+            ?: throw ErrorLoadingException("No activity found")
+        val lockFile = getPluginPath(
+            context = context0,
+            internalName = source.internalName,
+            repositoryUrl = source.repositoryUrl
+        )
+        return PluginManager.withPluginFileLock(lockFile.absolutePath) {
+            downloadPluginLocked(source, downloadProgress)
+        }
+    }
+
+    private suspend fun downloadPluginLocked(
+        source: PluginDownloadSource,
+        downloadProgress: (Long, Long?) -> Unit
     ): String = withContext(Dispatchers.IO) {
         val context = CommonActivity.activity ?: throw ErrorLoadingException("No activity found")
         val file = getPluginPath(
