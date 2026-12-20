@@ -189,35 +189,53 @@ object DataStore {
     private val keyIndexListeners =
         java.util.WeakHashMap<SharedPreferences, SharedPreferences.OnSharedPreferenceChangeListener>()
 
-    private fun keySet(prefs: SharedPreferences): Set<String> {
+    // Audit-27: register the listener BEFORE the snapshot and
+    // merge the snapshot under the same lock the listener
+    // takes. Snapshot-then-register lost any write landing
+    // between the two, leaving the index stale forever.
+    // clear() empties the set in place instead of dropping
+    // the index entry — dropping it made the next keySet()
+    // register a second listener while the first stayed
+    // registered (and firing) for the process lifetime.
+    private fun keyIndexFor(prefs: SharedPreferences): MutableSet<String> {
         synchronized(keyIndex) {
-            keyIndex[prefs]?.let { return HashSet(it) }
-            val keys = HashSet(prefs.all.keys)
+            keyIndex[prefs]?.let { return it }
+            val keys = HashSet<String>()
             keyIndex[prefs] = keys
-            val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
-                synchronized(keyIndex) {
-                    val set = keyIndex[sp] ?: return@OnSharedPreferenceChangeListener
-                    if (key == null) {
-                        // clear() — rebuild lazily next time
-                        keyIndex.remove(sp)
-                    } else if (sp.contains(key)) {
-                        set.add(key)
-                    } else {
-                        set.remove(key)
+            if (!keyIndexListeners.containsKey(prefs)) {
+                val listener =
+                    SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+                        synchronized(keyIndex) {
+                            val set = keyIndex[sp]
+                                ?: return@OnSharedPreferenceChangeListener
+                            if (key == null) {
+                                set.clear()
+                                set.addAll(sp.all.keys)
+                            } else if (sp.contains(key)) {
+                                set.add(key)
+                            } else {
+                                set.remove(key)
+                            }
+                        }
                     }
-                }
+                keyIndexListeners[prefs] = listener
+                prefs.registerOnSharedPreferenceChangeListener(listener)
             }
-            keyIndexListeners[prefs] = listener
-            prefs.registerOnSharedPreferenceChangeListener(listener)
-            return HashSet(keys)
+            keys.addAll(prefs.all.keys)
+            return keys
         }
     }
 
     fun Context.getKeys(folder: String): List<String> {
         // Ensure that the folder ends with "/" to prevent matching with other folders
         val fixedFolder = folder.trimEnd('/') + "/"
-        return keySet(this.getSharedPrefs())
-            .filter { it.startsWith(fixedFolder) }
+        // Audit-27: filter under the lock instead of copying
+        // the whole key set on every call.
+        val prefs = this.getSharedPrefs()
+        val index = keyIndexFor(prefs)
+        return synchronized(keyIndex) {
+            index.filter { it.startsWith(fixedFolder) }
+        }
     }
 
     fun Context.removeKey(folder: String, path: String) {
