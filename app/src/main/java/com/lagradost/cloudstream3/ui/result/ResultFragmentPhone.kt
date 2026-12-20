@@ -224,6 +224,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     var currentTrailers: List<Pair<ExtractorLink, String>> = emptyList()
     var currentTrailerIndex = 0
+    // Audit-27: key of the trailer set already loaded into the
+    // player; LiveData replays on view recreation re-emitted
+    // the same set and restarted the trailer from 0.
+    private var loadedTrailerKey: String? = null
 
     override fun nextMirror() {
         currentTrailerIndex++
@@ -322,7 +326,17 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     private fun setTrailers(trailers: List<Pair<ExtractorLink, String>>?) {
         context?.updateHasTrailers()
         if (!LoadResponse.isTrailersEnabled) return
-        currentTrailers = trailers?.sortedBy { -it.first.quality } ?: emptyList()
+        val sorted = trailers?.sortedBy { -it.first.quality } ?: emptyList()
+        // Audit-27: same set re-emitted (view recreation /
+        // observer replay) must not reload the trailer or
+        // reset the mirror index advanced by an error.
+        val key = sorted.joinToString("\u0001") { it.first.url }
+        if (key == loadedTrailerKey && sorted.isNotEmpty()) {
+            currentTrailers = sorted
+            return
+        }
+        loadedTrailerKey = key
+        currentTrailers = sorted
         // Audit-23 #30: a reload with fewer trailers must not
         // keep an index past the end of the new list.
         currentTrailerIndex = 0
