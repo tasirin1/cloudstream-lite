@@ -136,6 +136,7 @@ import java.util.Calendar
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import com.lagradost.cloudstream3.utils.Qualities
 
 @OptIn(UnstableApi::class)
 class GeneratorPlayer : FullScreenPlayer() {

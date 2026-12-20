@@ -81,6 +81,8 @@ import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
 import java.util.Locale
 import java.util.concurrent.locks.ReentrantLock
+import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
+import com.lagradost.cloudstream3.utils.SubtitleHelper
 
 class SearchFragment : BaseFragment<FragmentSearchBinding>(
     BaseFragment.BindingCreator.Bind(FragmentSearchBinding::bind)

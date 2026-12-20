@@ -32,6 +32,7 @@ import java.io.PrintStream
 import java.lang.ref.WeakReference
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
+import com.lagradost.cloudstream3.plugins.PluginManager
 
 class ExceptionHandler(
     val errorFile: File,

@@ -12,6 +12,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import java.io.File
+import com.lagradost.cloudstream3.ui.BaseFragment
 
 class SettingsFragment {
     // Audit-14 #43: the fragment body was dead — navigation

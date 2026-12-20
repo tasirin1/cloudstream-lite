@@ -22,6 +22,7 @@ import com.lagradost.cloudstream3.utils.SubtitleHelper.fromCodeToLangTagIETF
 import com.lagradost.cloudstream3.utils.SubtitleHelper.fromCodeToOpenSubtitlesTag
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.lagradost.cloudstream3.utils.StringUtils.encodeUrl
 
 class OpenSubtitlesApi : SubtitleAPI() {
     override val name = "OpenSubtitles"

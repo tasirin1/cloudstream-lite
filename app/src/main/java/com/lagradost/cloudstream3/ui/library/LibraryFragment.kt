@@ -56,6 +56,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
+import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 
 const val LIBRARY_FOLDER = "library_folder"
 

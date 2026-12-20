@@ -17,6 +17,7 @@ import org.junit.runner.RunWith
 import kotlin.reflect.KClass
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.reflect.jvm.jvmName
 
 @RunWith(AndroidJUnit4::class)
 class SerializationClassTester {

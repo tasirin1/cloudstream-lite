@@ -31,6 +31,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
 import java.util.Locale
+import com.lagradost.cloudstream3.app
 
 // Change local language settings in the app.
 fun getCurrentLocale(context: Context): String {

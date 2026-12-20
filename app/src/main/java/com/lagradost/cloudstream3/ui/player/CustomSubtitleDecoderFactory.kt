@@ -30,6 +30,7 @@ import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment
 import org.mozilla.universalchardet.UniversalDetector
 import java.lang.ref.WeakReference
 import java.nio.charset.Charset
+import androidx.media3.exoplayer.text.SubtitleDecoderFactory
 
 /**
  * @param fallbackFormat used to create a decoder based on mimetype if the subtitle string is not

@@ -8,6 +8,7 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.getPostForm
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.cloudstream3.APIHolder.unixTimeMS
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.

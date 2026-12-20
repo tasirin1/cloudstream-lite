@@ -16,6 +16,7 @@ import com.lagradost.cloudstream3.utils.AppUtils.toJsonLiteral
 import com.lagradost.cloudstream3.utils.DataStore.getSharedPrefs
 import com.lagradost.cloudstream3.utils.videoskip.AnimeSkipAuth
 import java.util.concurrent.TimeUnit
+import com.lagradost.cloudstream3.utils.DataStoreHelper
 
 abstract class AccountManager {
     companion object {

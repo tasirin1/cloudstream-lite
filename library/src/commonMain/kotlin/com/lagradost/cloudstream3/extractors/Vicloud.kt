@@ -9,6 +9,7 @@ import com.lagradost.cloudstream3.utils.getQualityFromName
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.lagradost.cloudstream3.APIHolder.unixTimeMS
 
 // Audit-3 #46: constant regexes hoisted out of function bodies;
 // they were recompiled on every call.

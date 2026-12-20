@@ -171,6 +171,7 @@ import java.net.URLDecoder
 import java.nio.charset.Charset
 import kotlin.reflect.full.createInstance
 import kotlin.system.exitProcess
+import com.lagradost.cloudstream3.utils.InAppUpdater.runAutoUpdate
 
 class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCallback {
     companion object {

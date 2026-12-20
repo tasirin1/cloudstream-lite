@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import kotlin.jvm.JvmInline
 import kotlin.math.max
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 
 /**
  * Represents a color in the HSV (Hue, Saturation, Value) color space.

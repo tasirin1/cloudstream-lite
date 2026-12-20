@@ -30,6 +30,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.jetbrains.annotations.Contract
 import java.util.concurrent.ConcurrentHashMap
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 
 typealias VideoLink = Pair<ExtractorLink?, ExtractorUri?>
 

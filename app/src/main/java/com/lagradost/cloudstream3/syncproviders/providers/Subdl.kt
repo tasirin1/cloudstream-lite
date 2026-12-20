@@ -14,6 +14,7 @@ import com.lagradost.cloudstream3.syncproviders.SubtitleAPI
 import com.lagradost.cloudstream3.TvType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.lagradost.cloudstream3.utils.StringUtils.encodeUrl
 
 class SubDlApi : SubtitleAPI() {
     override val name = "SubDL"

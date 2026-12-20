@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 
 
 data class ExpandableSearchList(

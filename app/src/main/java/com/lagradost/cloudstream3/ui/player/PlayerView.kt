@@ -70,6 +70,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.showSystemUI
 import com.lagradost.cloudstream3.utils.UserPreferenceDelegate
 import com.lagradost.cloudstream3.utils.videoskip.VideoSkipStamp
 import java.net.SocketTimeoutException
+import android.text.format.DateUtils
 
 /**
  * Shared player view - manages ExoPlayer setup, view binding, lifecycle, and event
