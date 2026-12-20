@@ -208,8 +208,11 @@ class CS3IPlayer : IPlayer {
     // re-prepared forever — each prepare raised the same error
     // again — draining battery/data and never surfacing an error
     // to the user. Now: at most AUTO_RETRY_MAX retries per
-    // AUTO_RETRY_WINDOW_MS window, reset on STATE_READY; past the
-    // budget the error is surfaced like any other.
+    // AUTO_RETRY_WINDOW_MS window; past the budget the error is
+    // surfaced like any other. Audit-28 #5: STATE_READY must NOT
+    // refill the budget — a flapping stream (READY, error,
+    // prepare, READY, ...) looped forever that way. The window
+    // expiry in consumeAutoRetry is the only refill.
     private var autoRetryCount = 0
     private var autoRetryWindowStartMs = 0L
 
@@ -1999,9 +2002,6 @@ class CS3IPlayer : IPlayer {
 
                     when (playbackState) {
                         Player.STATE_READY -> {
-                            // Audit-4 #14: playback recovered —
-                            // refill the auto-retry budget.
-                            autoRetryCount = 0
                             onRenderFirst()
                         }
 
