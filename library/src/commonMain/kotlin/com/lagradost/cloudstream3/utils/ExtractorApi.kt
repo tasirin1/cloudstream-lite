@@ -1002,9 +1002,31 @@ suspend fun loadExtractor(
     // (streamtape.com vs streamtape.net) in addition to the ratio.
     fun siteNameLabel(url: String): String {
         val host = url.substringAfter("://", url)
-            .substringBefore('/').substringBefore(':').lowercase()
-        val labels = host.split('.')
-        return if (labels.size >= 2) labels[labels.size - 2] else labels.first()
+            .substringBefore('/').substringBefore('?').substringBefore('#')
+            .substringAfterLast('@').substringBefore(':')
+            .lowercase().trimEnd('.')
+        val labels = host.split('.').filter { it.isNotEmpty() }
+        if (labels.size < 2) return labels.firstOrNull() ?: ""
+        // An IPv4 host has no site-name label; compare whole.
+        if (labels.all { label -> label.all { it.isDigit() } }) return host
+        // Audit-25 #34: compound public suffixes (co.id,
+        // co.uk, com.au, ...) made the "site name" the suffix
+        // itself — every *.co.* host matched every other, and
+        // example.co.id never matched its example.com mirror.
+        // With a two-letter ccTLD and a known second-level
+        // suffix label, the site name sits one label further
+        // left.
+        val secondLevelSuffixes = setOf(
+            "co", "com", "org", "net", "ac", "sch", "gov", "go",
+            "or", "ne", "ed", "edu", "mil", "gob", "gouv", "k12"
+        )
+        return if (labels.size >= 3 && labels.last().length == 2 &&
+            labels[labels.size - 2] in secondLevelSuffixes
+        ) {
+            labels[labels.size - 3]
+        } else {
+            labels[labels.size - 2]
+        }
     }
 
     val currentSite = siteNameLabel(currentUrl)
