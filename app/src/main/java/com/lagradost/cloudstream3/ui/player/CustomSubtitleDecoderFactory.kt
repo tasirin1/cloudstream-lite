@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.ui.player
 
 import android.content.Context
 import android.text.Layout
+import android.text.SpannableStringBuilder
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
@@ -155,7 +156,18 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
          * ```
          */
         fun Cue.Builder.fixSubtitleAlignment(): Cue.Builder {
-            var trimmed = text?.trim() ?: return this
+            val original = text ?: return this
+            // Audit-26 #44: CharSequence.trim()/replace() return a
+            // plain String, discarding every span the parser set
+            // (italic/bold/font color from SRT/VTT/SSA). Edit a
+            // SpannableStringBuilder in place so styling survives.
+            val trimmed = SpannableStringBuilder(original)
+            while (trimmed.isNotEmpty() && trimmed.first().isWhitespace()) {
+                trimmed.delete(0, 1)
+            }
+            while (trimmed.isNotEmpty() && trimmed.last().isWhitespace()) {
+                trimmed.delete(trimmed.length - 1, trimmed.length)
+            }
             // https://github.com/androidx/media/blob/main/libraries/extractor/src/main/java/androidx/media3/extractor/text/ssa/SsaStyle.java
             // exoplayer can already parse this, however for eg webvtt it fails
             locationRegex.find(trimmed)?.groupValues?.get(1)?.toIntOrNull()?.let { alignment ->
@@ -164,7 +176,9 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
             }
 
             // remove all matches, so we do not display \anx
-            trimmed = trimmed.replace(locationRegex, "")
+            for (match in locationRegex.findAll(trimmed).toList().asReversed()) {
+                trimmed.delete(match.range.first, match.range.last + 1)
+            }
             setText(trimmed)
             return this
         }
