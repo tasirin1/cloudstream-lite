@@ -287,8 +287,26 @@ abstract class AccountManager {
          * since a new profile reuses a freed index (max+1), it
          * silently inherited the deleted profile's logins.
          */
+        // Audit-27: per-profile generation, bumped on purge.
+        // A login/refresh that STARTED in a profile binds its
+        // generation; if the profile was deleted (and its index
+        // possibly reused) while the network call ran, the
+        // late token write must not resurrect credentials
+        // under the recycled index.
+        private val profileGenerations =
+            java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+        fun profileGeneration(profile: String): Int =
+            profileGenerations[profile] ?: 0
+
         fun removeAccountData(accountIndex: Int) {
             val context = CloudStreamApp.context ?: return
+            // Audit-27: purge under the write lock and bump the
+            // generation first, so an in-flight login either
+            // lands before the purge (and is deleted) or sees
+            // the new generation and refuses to write.
+            synchronized(accountsWriteLock) {
+            profileGenerations.merge(accountIndex.toString(), 1) { a, b -> a + b }
             for (api in allApis) {
                 val prefix = api.idPrefix
                 context.getSharedPrefs().edit {
@@ -301,6 +319,7 @@ abstract class AccountManager {
                 // inherited the deleted profile's provider
                 // account names.
                 removeKey(ACCOUNT_ID_NAMES, "${prefix}/${accountIndex}")
+            }
             }
         }
 

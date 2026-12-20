@@ -47,6 +47,7 @@ abstract class AuthRepo(open val api: AuthAPI) {
     protected suspend fun freshAuth(): AuthData? {
         // Audit-26 #14: bind the starting profile.
         val profile = DataStoreHelper.currentAccount
+        val generation = AccountManager.profileGeneration(profile)
         return refreshMutexFor(idPrefix).withLock {
             val data = authData() ?: return@withLock null
             if (data.token.isAccessTokenExpired()) {
@@ -70,7 +71,7 @@ abstract class AuthRepo(open val api: AuthAPI) {
                     return@withLock null
                 }
                 val newAuth = AuthData(user = data.user, token = newToken)
-                refreshUser(newAuth, profile)
+                refreshUser(newAuth, profile, generation)
                 return@withLock newAuth
             }
             return@withLock data
@@ -81,11 +82,18 @@ abstract class AuthRepo(open val api: AuthAPI) {
 
     suspend fun logout(from: AuthUser) {
         val profile = DataStoreHelper.currentAccount
+        val generation = AccountManager.profileGeneration(profile)
         // Audit-10 #4: the read-modify-write runs under the
         // shared write lock so a concurrent refresh/login cannot
         // resurrect the removed account from a stale array. The
         // token invalidation (network) stays outside the lock.
         val oldAccounts = synchronized(AccountManager.accountsWriteLock) {
+            // Audit-27: profile purged/reused since logout
+            // started — its accounts are already gone (or are
+            // a new profile's); do not touch them.
+            if (AccountManager.profileGeneration(profile) != generation) {
+                return@synchronized emptyList()
+            }
             val currentAccounts = AccountManager.accountsForProfile(idPrefix, profile)
             // Audit-13 #26: match on (id, name) — several
             // providers derive user.id from String.hashCode()
@@ -161,10 +169,16 @@ abstract class AuthRepo(open val api: AuthAPI) {
 
     fun refreshUser(
         newAuth: AuthData,
-        profile: String = DataStoreHelper.currentAccount
+        profile: String = DataStoreHelper.currentAccount,
+        generation: Int = AccountManager.profileGeneration(profile)
     ) {
         // Audit-10 #4: same write lock as logout/setupLogin.
         synchronized(AccountManager.accountsWriteLock) {
+            // Audit-27: see logout — a refresh landing after
+            // its profile was purged must not resurrect it.
+            if (AccountManager.profileGeneration(profile) != generation) {
+                return
+            }
             val currentAccounts = AccountManager.accountsForProfile(idPrefix, profile)
             val newAccounts = currentAccounts.map {
                 // Audit-13 #26: (id, name), see logout above —
@@ -225,7 +239,8 @@ abstract class AuthRepo(open val api: AuthAPI) {
 
     private suspend fun setupLogin(
         token: AuthToken,
-        profile: String = DataStoreHelper.currentAccount
+        profile: String = DataStoreHelper.currentAccount,
+        generation: Int = AccountManager.profileGeneration(profile)
     ): Boolean {
         val user = api.user(token) ?: return false
 
@@ -237,6 +252,12 @@ abstract class AuthRepo(open val api: AuthAPI) {
         // Audit-10 #4: the duplicate check and the append must
         // be atomic against logout/refresh writes.
         synchronized(AccountManager.accountsWriteLock) {
+            // Audit-27: profile deleted while login was in
+            // flight — fail instead of filing the token under
+            // a recycled profile index.
+            if (AccountManager.profileGeneration(profile) != generation) {
+                throw ErrorLoadingException("Profile changed during login")
+            }
             val currentAccounts = AccountManager.accountsForProfile(idPrefix, profile)
             // Audit-13 #26: (id, name), see logout above — an
             // id-only check refused a second, DIFFERENT account
@@ -265,8 +286,10 @@ abstract class AuthRepo(open val api: AuthAPI) {
 
     @Throws
     suspend fun login(form: AuthLoginResponse): Boolean {
+        // Audit-27: bind profile AND its generation at start.
         val profile = DataStoreHelper.currentAccount
-        return setupLogin(api.login(form) ?: return false, profile)
+        val generation = AccountManager.profileGeneration(profile)
+        return setupLogin(api.login(form) ?: return false, profile, generation)
     }
 
 
