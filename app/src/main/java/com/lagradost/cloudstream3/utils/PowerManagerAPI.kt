@@ -23,7 +23,7 @@ private const val TAG = "PowerManagerAPI"
 object BatteryOptimizationChecker {
 
     fun isAppRestricted(context: Context?): Boolean {
-        if (SDK_INT >= 23 && context != null) {
+        if (context != null) {
             val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
             return !powerManager.isIgnoringBatteryOptimizations(context.packageName)
         }
