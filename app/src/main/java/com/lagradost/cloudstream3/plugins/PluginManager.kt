@@ -1136,12 +1136,37 @@ object PluginManager {
             // hash and compare.
             val actualHash = runCatching { sha256(file) }.getOrNull()
             if (actualHash != storedHash) {
-                Log.e(
-                    TAG,
-                    "Refusing to load plugin $fileName: file hash mismatch"
-                )
-                currentlyLoading = null
-                return false
+                // Audit-26 #64: file swap and anchor store are
+                // not atomic together — death between them
+                // pairs the new file with the old anchor (or
+                // vice versa) and the plugin was refused
+                // forever while its .bak sat unused. If the
+                // parked .bak matches the anchor, restore it
+                // and load that instead.
+                val bakFile = File(file.parentFile, file.name + ".bak")
+                val bakHash = if (bakFile.exists()) {
+                    runCatching { sha256(bakFile) }.getOrNull()
+                } else null
+                if (bakHash != null && bakHash == storedHash) {
+                    Log.w(TAG, "Restoring $fileName from .bak matching anchor")
+                    val restored = runCatching {
+                        Files.move(
+                            bakFile.toPath(), file.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING
+                        )
+                    }.isSuccess
+                    if (!restored) {
+                        currentlyLoading = null
+                        return false
+                    }
+                } else {
+                    Log.e(
+                        TAG,
+                        "Refusing to load plugin $fileName: file hash mismatch"
+                    )
+                    currentlyLoading = null
+                    return false
+                }
             }
         } else if (!data.isOnline) {
             Log.w(TAG, "Loading local plugin $fileName without integrity verification")
