@@ -129,7 +129,12 @@ object JwPlayerHelper {
             tryParseJson<List<Source>>(match).orEmpty().take(32)
         }
 
-        var extractedLinks = sourceMatches.filter { !it.file.isNullOrBlank() }.take(32).flatMap { link ->
+        // Audit-26 #56: the same source repeated across
+        // sources arrays was fetched/emitted repeatedly.
+        var extractedLinks = sourceMatches
+            .filter { !it.file.isNullOrBlank() }
+            .distinctBy { it.file!!.trim() }
+            .take(32).flatMap { link ->
             // Audit-24 #38: resolve + public guard — blank,
             // javascript:, data: and private-IP files were
             // published (and fetched for m3u8) as-is.
@@ -223,8 +228,10 @@ object JwPlayerHelper {
             )
         }
 
+        extractedLinks = extractedLinks.distinctBy { it.url to it.quality }
         extractedLinks.forEach { callback.invoke(it) }
-        subtitleFiles.forEach { subtitleCallback.invoke(it) }
+        subtitleFiles.distinctBy { it.url }
+            .forEach { subtitleCallback.invoke(it) }
         // Audit-23 #45: report what was actually emitted, not
         // whether a sources array existed — callers skip their
         // WebView fallback on true, so a sources match whose

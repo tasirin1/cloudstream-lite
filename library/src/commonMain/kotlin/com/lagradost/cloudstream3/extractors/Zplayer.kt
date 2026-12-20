@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3.extractors
 
 import com.lagradost.cloudstream3.amap
 import com.lagradost.cloudstream3.app
-import com.lagradost.cloudstream3.extractors.helper.getPublic
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
@@ -41,6 +40,7 @@ open class ZplayerV2 : ExtractorApi() {
         // one bad URL cancelled every sibling. Collect via
         // amap results instead, guarding each URL.
         val sources = mutableListOf<ExtractorLink>()
+        val seenPlaylists = mutableSetOf<String>() // Audit-26 #56
         doc.select("script")
             .filter { it.data().contains("eval(function(p,a,c,k,e,d)") }
             .take(16).forEach { script ->
@@ -58,21 +58,18 @@ open class ZplayerV2 : ExtractorApi() {
                 // unpacked remote script — vet them and follow
                 // redirects through the public guard.
                 }.toList().distinct().filter { isPublicHttpUrl(it) }
+                    .filter { seenPlaylists.add(it) }
                     .take(32).amap { urlm3u8 ->
                     try {
-                        val testurl = getPublic(
-                            urlm3u8, headers = mapOf("Referer" to url)
-                        )?.text
-                        if (testurl?.contains("EXTM3U") == true) {
-                            M3u8Helper.generateM3u8(
-                                name,
-                                urlm3u8,
-                                url,
-                                headers = mapOf("Referer" to url)
-                            )
-                        } else {
-                            emptyList()
-                        }
+                        // Audit-26 #56: generateM3u8 fetches and
+                        // validates the playlist itself; the old
+                        // prefetch downloaded it twice per URL.
+                        M3u8Helper.generateM3u8(
+                            name,
+                            urlm3u8,
+                            url,
+                            headers = mapOf("Referer" to url)
+                        )
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (_: Throwable) {
