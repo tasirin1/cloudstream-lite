@@ -3,43 +3,16 @@ package com.lagradost.cloudstream4.theme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
-import com.lagradost.cloudstream4.generated.resources.Res
-import com.lagradost.cloudstream4.generated.resources.productsans_black
-import com.lagradost.cloudstream4.generated.resources.productsans_blackitalic
-import com.lagradost.cloudstream4.generated.resources.productsans_bold
-import com.lagradost.cloudstream4.generated.resources.productsans_bolditalic
-import com.lagradost.cloudstream4.generated.resources.productsans_italic
-import com.lagradost.cloudstream4.generated.resources.productsans_light
-import com.lagradost.cloudstream4.generated.resources.productsans_lightitalic
-import com.lagradost.cloudstream4.generated.resources.productsans_medium
-import com.lagradost.cloudstream4.generated.resources.productsans_mediumitalic
-import com.lagradost.cloudstream4.generated.resources.productsans_regular
-import com.lagradost.cloudstream4.generated.resources.productsans_thin
-import com.lagradost.cloudstream4.generated.resources.productsans_thinitalic
-import org.jetbrains.compose.resources.Font
 
 object AppFont {
-    val googleSans @Composable get() = FontFamily(
-        Font(Res.font.productsans_thin, weight = FontWeight.W100, style = FontStyle.Normal),
-        Font(Res.font.productsans_thinitalic, weight = FontWeight.W100, style = FontStyle.Italic),
-
-        Font(Res.font.productsans_light, weight = FontWeight.W300, style = FontStyle.Normal),
-        Font(Res.font.productsans_lightitalic, weight = FontWeight.W300, style = FontStyle.Italic),
-
-        Font(Res.font.productsans_regular, weight = FontWeight.W400, style = FontStyle.Normal),
-        Font(Res.font.productsans_italic, weight = FontWeight.W400, style = FontStyle.Italic),
-
-        Font(Res.font.productsans_medium, weight = FontWeight.W500, style = FontStyle.Normal),
-        Font(Res.font.productsans_mediumitalic, weight = FontWeight.W500, style = FontStyle.Italic),
-
-        Font(Res.font.productsans_bold, weight = FontWeight.W700, style = FontStyle.Normal),
-        Font(Res.font.productsans_bolditalic, weight = FontWeight.W700, style = FontStyle.Italic),
-
-        Font(Res.font.productsans_black, weight = FontWeight.W900, style = FontStyle.Normal),
-        Font(Res.font.productsans_blackitalic, weight = FontWeight.W900, style = FontStyle.Italic))
+    // Single ProductSans copy lives in shared androidMain res/font: it is
+    // merged into the APK once and serves both the app @font/google_sans
+    // XML family and Compose on Android (see Font.android.kt). The old
+    // app res/font + composeResources pair embedded the same 12 files
+    // twice (~1.1 MB). JVM has no shipped consumer and falls back to the
+    // default family (see Font.jvm.kt) instead of embedding a copy.
+    val googleSans: FontFamily get() = googleSansFontFamily()
 
     private val defaultTypography = androidx.compose.material3.Typography()
     val typography @Composable get() =
@@ -69,3 +42,4 @@ object AppFont {
         }
 }
 
+internal expect fun googleSansFontFamily(): FontFamily
