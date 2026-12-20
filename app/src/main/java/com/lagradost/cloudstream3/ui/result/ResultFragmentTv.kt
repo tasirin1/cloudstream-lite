@@ -292,7 +292,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         resultPlayTrailerButton,
                         resultBookmarkButton,
                         resultFavoriteButton,
-                        resultSubscribeButton,
                         resultSearchButton
                     )
                     for (requestView in views) {
@@ -327,7 +326,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 resultPlayTrailerButton to resultPlayTrailerText,
                 resultBookmarkButton to resultBookmarkText,
                 resultFavoriteButton to resultFavoriteText,
-                resultSubscribeButton to resultSubscribeText,
                 resultSearchButton to resultSearchText,
                 resultEpisodesShowButton to resultEpisodesShowText
             ).forEach { (button, text) ->
@@ -460,7 +458,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 binding.resultEpisodesShow,
                 binding.resultBookmark,
                 binding.resultFavorite,
-                binding.resultSubscribe,
             ).firstOrNull { it.isVisible }
 
             resultCastItems.setRecycledViewPool(ActorAdaptor.sharedPool)
@@ -625,46 +622,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                     R.string.unfavorite
                 } else R.string.favorite
                 setText(text)
-            }
-        }
-
-        observeNullable(viewModel.subscribeStatus) { isSubscribed ->
-            binding.resultSubscribe.isVisible = false // Lite #8: episode notifications dropped
-            binding.resultSubscribeButton.apply {
-                if (isSubscribed == null) return@observeNullable
-
-                val drawable = if (isSubscribed) {
-                    R.drawable.ic_baseline_notifications_active_24
-                } else R.drawable.baseline_notifications_none_24
-                setIconResource(drawable)
-
-                setOnClickListener {
-                    viewModel.toggleSubscriptionStatus(context) { newStatus: Boolean? ->
-                        if (newStatus == null) return@toggleSubscriptionStatus
-
-                        val message = if (newStatus) {
-                            // Kinda icky to have this here, but it works.
-                            R.string.subscription_new
-                        } else R.string.subscription_deleted
-
-                        val name = (viewModel.page.value as? Resource.Success)?.value?.title
-                            ?: txt(R.string.no_data)
-                                .asStringNull(context) ?: ""
-                        CommonActivity.showToast(
-                            txt(
-                                message,
-                                name
-                            ), Toast.LENGTH_SHORT
-                        )
-                    }
-                }
-
-                binding.resultSubscribeText.apply {
-                    val text = if (isSubscribed) {
-                        R.string.action_unsubscribe
-                    } else R.string.action_subscribe
-                    setText(text)
-                }
             }
         }
 

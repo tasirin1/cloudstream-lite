@@ -465,29 +465,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
 
                 </LinearLayout>
 
-                <LinearLayout
-                    android:id="@+id/result_subscribe"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:orientation="vertical">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/result_subscribe_Button"
-                        style="@style/ResultSmallButtonTV"
-                        android:focusable="true"
-                        android:nextFocusUp="@id/result_subscribe_Button"
-                        android:nextFocusDown="@id/result_description"
-                        android:tag="@string/tv_no_focus_tag"
-                        app:icon="@drawable/baseline_notifications_none_24"
-                        app:iconPadding="0dp" />
-
-                    <TextView
-                        android:id="@+id/result_subscribe_text"
-                        style="@style/ResultMarqueeButtonText"
-                        android:text="@string/action_subscribe" />
-
-                </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/result_search"
