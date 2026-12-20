@@ -456,7 +456,12 @@ class DownloadQueueService : Service() {
             activeQueueJob = null
         }
         queueJob = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (SDK_INT >= 24) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
         stopSelf()
     }
 
