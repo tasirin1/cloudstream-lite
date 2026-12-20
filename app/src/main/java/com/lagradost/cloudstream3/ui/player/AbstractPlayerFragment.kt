@@ -136,6 +136,16 @@ abstract class AbstractPlayerFragment<T : ViewBinding>(
         playerHostView?.onPictureInPictureModeChanged(isInPictureInPictureMode, activity)
     }
 
+    // Audit-26 #38: view recreation (back stack) never released
+    // the host — its callbacks, subtitle-style listener and PiP
+    // receiver stayed live against the dead view until the next
+    // onBindingCreated replaced it. Release with the view.
+    override fun onDestroyView() {
+        playerHostView?.release()
+        playerHostView = null
+        super.onDestroyView()
+    }
+
     override fun onDestroy() {
         playerHostView?.release()
         super.onDestroy()

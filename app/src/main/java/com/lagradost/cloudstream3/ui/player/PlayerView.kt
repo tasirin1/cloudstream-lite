@@ -473,6 +473,7 @@ class PlayerView @JvmOverloads constructor(
             safe { (context as? Activity)?.unregisterReceiver(it) }
             pipReceiver = null
         }
+        callbacks = null
         player.release()
         player.releaseCallbacks()
         player = CS3IPlayer()

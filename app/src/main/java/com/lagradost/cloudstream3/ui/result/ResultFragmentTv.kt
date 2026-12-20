@@ -86,6 +86,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
         viewModel =
             ViewModelProvider(this)[ResultViewModel2::class.java]
         viewModel.EPISODE_RANGE_SIZE = 50
+        updateUIEvent -= ::updateUI
         updateUIEvent += ::updateUI
 
         return super.onCreateView(inflater, container, savedInstanceState)

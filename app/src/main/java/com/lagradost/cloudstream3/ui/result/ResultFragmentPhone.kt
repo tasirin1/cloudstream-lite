@@ -417,6 +417,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     override fun onStop() {
         afterPluginsLoadedEvent -= ::reloadViewModel
+        // Audit-26 #38: added on every onResume but only removed
+        // onDestroyView — duplicates accumulated per resume.
+        PanelsChildGestureRegionObserver.Provider.get()
+            .removeGestureRegionsUpdateListener(gestureRegionsListener)
         playerHostView?.onStop()
         super.onStop()
     }
@@ -431,6 +435,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         // Set up sub-binding references
         viewModel = ViewModelProvider(this)[ResultViewModel2::class.java]
         syncModel = ViewModelProvider(this)[SyncViewModel::class.java]
+        updateUIEvent -= ::updateUI
         updateUIEvent += ::updateUI
 
         resultBinding = binding.fragmentResult
