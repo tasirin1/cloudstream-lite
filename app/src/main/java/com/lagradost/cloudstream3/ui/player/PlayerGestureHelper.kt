@@ -1175,6 +1175,10 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
             }
 
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
+                // Audit-27: CANCEL is not UP — the system took
+                // the gesture away, so no seek and no tap may
+                // fire; only cleanup below runs.
+                val cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
                 holdHandler.removeCallbacks(holdRunnable)
                 if (hasTriggeredSpeedUp) {
                     playerView.player.setPlaybackSpeed(DataStoreHelper.playBackSpeed)
@@ -1183,7 +1187,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                     hasTriggeredSpeedUp = false
                 }
 
-                if (isCurrentTouchValid) {
+                if (!cancelled && isCurrentTouchValid) {
                     // Horizontal seek on release
                     if (swipeHorizontalEnabled && currentTouchAction == TouchAction.Time && !isLocked) {
                         val startTime = currentTouchStartPlayerTime
@@ -1223,7 +1227,9 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                 // or paused instead of showing the controls.
                 val swallowedTap =
                     currentTouchAction == null && currentLastTouchAction != null
-                if (!swallowedTap) lastTouchEndTime = System.currentTimeMillis()
+                if (!swallowedTap && !cancelled) {
+                    lastTouchEndTime = System.currentTimeMillis()
+                }
                 isCurrentTouchValid = false
                 currentTouchStart = null
                 currentLastTouchAction = currentTouchAction
