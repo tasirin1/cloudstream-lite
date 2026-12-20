@@ -159,9 +159,8 @@ object RepositoryManager {
 
     // Audit-4 #55: hoisted out of parseRepoUrl, which compiled
     // them (via toRegex()) on every call.
-    private val REPO_URL_SCHEME_REGEX = Regex("^https?://")
     private val REPO_SHORT_SCHEME_REGEX =
-        Regex("^(cloudstreamrepo://)|(https://cs\\.repo/\\??)")
+        Regex("^(?:cloudstreamrepo://|https://cs\\.repo/\\??)")
     private val REPO_SHORTCODE_REGEX = Regex("^[a-zA-Z0-9!_-]+$")
 
 
@@ -184,7 +183,9 @@ object RepositoryManager {
 
     /* Convert raw.githubusercontent.com urls to cdn.jsdelivr.net if enabled in settings */
     fun convertRawGitUrl(url: String): String {
-        if (getKey<Boolean>(context!!.getString(R.string.jsdelivr_proxy_key)) != true) return url
+        // Audit-25 #41: context can be null before app init.
+        val ctx = context ?: return url
+        if (getKey<Boolean>(ctx.getString(R.string.jsdelivr_proxy_key)) != true) return url
         val match = GH_REGEX.find(url) ?: return url
         val (user, repo, rest) = match.destructured
         return "https://cdn.jsdelivr.net/gh/$user/$repo@$rest"
@@ -207,7 +208,9 @@ object RepositoryManager {
 
     suspend fun parseRepoUrl(url: String): String? {
         val fixedUrl = url.trim()
-        return if (fixedUrl.contains(REPO_URL_SCHEME_REGEX)) {
+        // Audit-25 #41: anchor the scheme check — contains()
+        // accepted "junk https://host" as a repository URL.
+        return if (fixedUrl.startsWith("http://") || fixedUrl.startsWith("https://")) {
             // Audit-3 #11: a repository serves the plugin list AND
             // the hashes used to verify plugins; over plain HTTP a
             // network attacker can forge both together, so repo
@@ -221,7 +224,7 @@ object RepositoryManager {
                 // wrapper scheme, unusable as a repo URL.
                 // Return the stripped value, HTTPS-upgraded
                 // like the plain-URL branch above.
-                return@let if (!it.contains(REPO_URL_SCHEME_REGEX))
+                return@let if (!it.startsWith("http://") && !it.startsWith("https://"))
                     "https://${it}"
                 else upgradeToHttps(it)
             }

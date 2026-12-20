@@ -1279,7 +1279,7 @@ object ExtensionsScreen : Screen {
                 when (val status = plugin.status) {
                     is PluginStatus.Downloading -> {
                         val total = status.total
-                        if (total != null) {
+                        if (total != null && total > 0) {
                             CircularProgressIndicator(
                                 progress = {
                                     status.progress.toFloat() / total.toFloat()
@@ -1355,7 +1355,8 @@ object ExtensionsScreen : Screen {
         if (dialog == null) {
             return
         }
-        val finished = dialog.progress >= dialog.total
+        // Audit-25 #41: 0/0 is not finished.
+        val finished = dialog.total > 0 && dialog.progress >= dialog.total
 
         AlertDialog(
             containerColor = MaterialTheme.colorScheme.background,

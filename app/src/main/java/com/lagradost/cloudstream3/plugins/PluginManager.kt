@@ -62,12 +62,24 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.File
-import java.io.InputStreamReader
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import com.lagradost.cloudstream3.plugins.RepositoryManager.ONLINE_PLUGINS_FOLDER
 
 // Different keys for local and not since local can be removed at any time without app knowing, hence the local are getting rebuilt on every app start
+/** Read at most [limit] bytes (InputStream.readNBytes is API 33+). */
+private fun InputStream.readNBytesCompat(limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (out.size() < limit) {
+        val read = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+        if (read < 0) break
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
+
 const val PLUGINS_KEY = "PLUGINS_KEY"
 const val PLUGINS_KEY_LOCAL = "PLUGINS_KEY_LOCAL"
 const val PLUGIN_FILE_HASHES_KEY = "PLUGIN_FILE_HASHES_KEY"
@@ -387,7 +399,11 @@ object PluginManager {
 
     private suspend fun maybeLoadPlugin(context: Context, file: File) {
         val name = file.name
-        if (file.extension == "zip" || file.extension == "cs3") {
+        // Audit-25 #41: .CS3/.ZIP from a file manager were
+        // silently skipped.
+        if (file.extension.equals("zip", ignoreCase = true) ||
+            file.extension.equals("cs3", ignoreCase = true)
+        ) {
             loadPlugin(
                 context,
                 file,
@@ -973,9 +989,18 @@ object PluginManager {
                     currentlyLoading = null
                     return false
                 }
-                InputStreamReader(stream).use { reader ->
-                    manifest = parseJson<BasePlugin.Manifest>(reader.readText())
+                // Audit-25 #41: bound the manifest read; a
+                // hostile .cs3 could carry a huge manifest.json
+                // and OOM the load. Real manifests are <1 KB.
+                val manifestBytes = stream.readNBytesCompat(64 * 1024 + 1)
+                if (manifestBytes.size > 64 * 1024) {
+                    Log.e(TAG, "Failed to load plugin  $fileName: manifest too large")
+                    currentlyLoading = null
+                    return false
                 }
+                manifest = parseJson<BasePlugin.Manifest>(
+                    manifestBytes.toString(Charsets.UTF_8)
+                )
             }
 
             val name: String = manifest.name ?: "NO NAME".also {
