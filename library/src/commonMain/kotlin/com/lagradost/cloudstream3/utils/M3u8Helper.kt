@@ -5,6 +5,7 @@ import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.Prerelease
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.extractors.helper.getPublic
+import com.lagradost.cloudstream3.extractors.helper.headersForTarget
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
@@ -78,9 +79,14 @@ private fun isSecondOrderAllowed(entryUrl: String, candidate: String): Boolean =
 private suspend fun getGuarded(
     url: String,
     headers: Map<String, String>,
-): com.lagradost.nicehttp.NiceResponse? =
-    if (isPublicHttpUrl(url)) getPublic(url, headers = headers)
-    else app.get(url, headers = headers)
+    originUrl: String? = null,
+): com.lagradost.nicehttp.NiceResponse? {
+    // Audit-26 #47: playlist headers (often carrying a
+    // session cookie) must not leak to segment/key hosts.
+    val safeHeaders = headersForTarget(headers, originUrl, url)
+    return if (isPublicHttpUrl(url)) getPublic(url, headers = safeHeaders)
+    else app.get(url, headers = safeHeaders)
+}
 
 private fun okio.BufferedSource.readBytesBounded(
     maxBytes: Long,
@@ -406,7 +412,10 @@ object M3u8Helper2 {
                     M3u8Helper.M3u8Stream(
                         streamUrl = video.url.toString(),
                         quality = if (quality > 0) quality else null,
-                        headers = m3u8.headers
+                        headers = headersForTarget(
+                            m3u8.headers, m3u8.streamUrl,
+                            video.url.toString()
+                        )
                     )
                 )
             }
@@ -604,7 +613,7 @@ object M3u8Helper2 {
             } else {
                 headers
             }
-            val response = getGuarded(url, requestHeaders)
+            val response = getGuarded(url, requestHeaders, relativeUrl)
                 ?: throw ErrorLoadingException("$what redirect left the public internet")
             val body = response.body
             try {
@@ -850,7 +859,11 @@ object M3u8Helper2 {
                 playlistStream = M3u8Helper.M3u8Stream(
                     bestVideo.url.toString(),
                     if (quality > 0) quality else null,
-                    playlistStream.headers
+                    headersForTarget(
+                        playlistStream.headers,
+                        playlistStream.streamUrl,
+                        bestVideo.url.toString()
+                    )
                 ),
                 selectBest = selectBest,
                 requireAudio = requireAudio,
@@ -930,7 +943,8 @@ object M3u8Helper2 {
                             val key = keyCache.getOrPut(resolvedKeyUrl) {
                                 val keyResponse = getGuarded(
                                     resolvedKeyUrl,
-                                    playlistStream.headers
+                                    playlistStream.headers,
+                                    playlistStream.streamUrl
                                 ) ?: throw IllegalStateException(
                                     "Encryption key redirect left the public internet"
                                 )

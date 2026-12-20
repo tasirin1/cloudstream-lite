@@ -187,22 +187,50 @@ internal fun resolvePublicHttpUrl(candidate: String?, base: String): String? {
 // the LAN. getPublic follows redirects manually (max 5),
 // re-checking every hop, and returns null when a hop leaves
 // the public internet.
+// Audit-26 #47: credential headers belong to the host
+// they were minted for; a redirect (or a playlist entry)
+// to another host must not receive them. Referer/User-Agent
+// stay — CDNs commonly require them cross-host.
+internal fun headersForTarget(
+    headers: Map<String, String>,
+    originUrl: String?,
+    targetUrl: String,
+): Map<String, String> {
+    if (headers.isEmpty() || originUrl == null) return headers
+    fun hostOf(u: String): String? {
+        val afterScheme = u.substringAfter("://", "")
+        if (afterScheme.isEmpty()) return null
+        return afterScheme.substringBefore('/').substringBefore('?')
+            .substringBefore('#').substringAfterLast('@')
+            .lowercase().trimEnd('.')
+    }
+    val origin = hostOf(originUrl) ?: return headers
+    val target = hostOf(targetUrl) ?: return headers
+    if (origin == target) return headers
+    val sensitive = setOf(
+        "authorization", "cookie", "proxy-authorization", "x-api-key"
+    )
+    return headers.filterKeys { it.lowercase() !in sensitive }
+}
+
 internal suspend fun getPublic(
     url: String,
     headers: Map<String, String> = emptyMap(),
     referer: String? = null,
 ): com.lagradost.nicehttp.NiceResponse? {
     var current = url
+    var currentHeaders = headers
     repeat(6) {
         if (!isPublicHttpUrl(current)) return null
         val response = com.lagradost.cloudstream3.app.get(
             current,
-            headers = headers,
+            headers = currentHeaders,
             referer = referer,
             allowRedirects = false,
         )
         if (response.code !in 300..399) return response
         val location = response.headers["Location"] ?: return response
+        val previous = current
         current = when {
             location.startsWith("http://") || location.startsWith("https://") -> location
             location.startsWith("//") -> "https:$location"
@@ -211,6 +239,7 @@ internal suspend fun getPublic(
                     current.substringAfter("//").substringBefore("/") + location
             else -> current.substringBeforeLast("/") + "/" + location
         }
+        currentHeaders = headersForTarget(currentHeaders, previous, current)
     }
     return null
 }
