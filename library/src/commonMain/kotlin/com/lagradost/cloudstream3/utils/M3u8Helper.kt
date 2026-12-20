@@ -771,12 +771,34 @@ object M3u8Helper2 {
                                 val keyBody = keyResponse.body
                                 // Audit-4 #12: finally-close, as
                                 // with the segment body.
-                                try {
+                                val keyBytes = try {
+                                    // Audit-25 #21: the status was
+                                    // never checked, so a 403/404
+                                    // error page became the "key"
+                                    // and every segment decrypted
+                                    // to garbage (or failed deep in
+                                    // the cipher with no hint why).
+                                    if (keyResponse.code !in 200..299) {
+                                        throw IllegalStateException(
+                                            "Encryption key answered HTTP ${keyResponse.code}"
+                                        )
+                                    }
                                     keyBody.source()
                                         .readBytesBounded(MAX_HLS_KEY_BYTES, "Encryption key")
                                 } finally {
                                     keyBody.close()
                                 }
+                                // Audit-25 #21: an AES-128 key is
+                                // exactly 16 bytes (RFC 8216
+                                // 4.3.2.4); anything else is an
+                                // error page or a wrong URL, not
+                                // a key to feed the cipher.
+                                if (keyBytes.size != 16) {
+                                    throw IllegalStateException(
+                                        "Encryption key is ${keyBytes.size} bytes, expected 16"
+                                    )
+                                }
+                                keyBytes
                             }
                             val iv = parseEncryptionIv(attributes["IV"])
                             keyRanges += LazyHlsDownloadData.KeyRange(
