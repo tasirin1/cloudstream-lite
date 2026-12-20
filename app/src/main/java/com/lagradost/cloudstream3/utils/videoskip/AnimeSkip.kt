@@ -98,9 +98,12 @@ class AnimeSkipAuth : AuthAPI() {
         val hash = md5(form.password ?: return null)
         val emailOrUserName = form.email ?: form.username ?: return null
 
+        // Audit-26 #67: variables, not string interpolation —
+        // a quote/backslash in the username broke (or bent)
+        // the GraphQL document.
         val loginQuery = """
-    {
-      login(usernameEmail: "$emailOrUserName", passwordHash: "$hash") {
+    query (\$usernameEmail: String!, $passwordHash: String!) {
+      login(usernameEmail: $usernameEmail, passwordHash: \$passwordHash) {
         authToken
         refreshToken
         account {
@@ -113,7 +116,13 @@ class AnimeSkipAuth : AuthAPI() {
 """
         val loginRoot = app.post(
             "https://api.anime-skip.com/graphql",
-            json = mapOf("query" to loginQuery),
+            json = mapOf(
+                "query" to loginQuery,
+                "variables" to mapOf(
+                    "usernameEmail" to emailOrUserName,
+                    "passwordHash" to hash
+                )
+            ),
             headers = mapOf(
                 "Accept" to "*/*",
                 "content-type" to "application/json",
@@ -156,7 +165,72 @@ class AnimeSkipAuth : AuthAPI() {
         return AuthToken(
             accessToken = authToken,
             refreshToken = refreshToken,
+            // Audit-26 #67: without a lifetime AuthRepo never
+            // refreshed; decode the JWT exp so it can.
+            accessTokenLifetime = jwtExpiry(authToken),
             payload = payload.toJson()
+        )
+    }
+
+    private fun jwtExpiry(token: String): Long? = runCatching {
+        val payloadPart = token.split('.')[1]
+        val decoded = String(
+            android.util.Base64.decode(
+                payloadPart,
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or
+                    android.util.Base64.NO_PADDING
+            ),
+            Charsets.UTF_8
+        )
+        Regex("\"exp\"\s*:\s*(\d+)").find(decoded)
+            ?.groupValues?.get(1)?.toLongOrNull()
+    }.getOrNull()
+
+    @Serializable
+    data class RefreshRoot(
+        @JsonProperty("data") @SerialName("data") val data: RefreshData,
+    )
+
+    @Serializable
+    data class RefreshData(
+        @JsonProperty("loginRefresh") @SerialName("loginRefresh")
+        val loginRefresh: Login,
+    )
+
+    // Audit-26 #67: refreshToken was stored but never used;
+    // an expired auth token just stayed broken.
+    override suspend fun refreshToken(token: AuthToken): AuthToken? {
+        val refresh = token.refreshToken ?: return null
+        val query = """
+    query (\$refreshToken: String!) {
+      loginRefresh(refreshToken: \$refreshToken) {
+        authToken
+        refreshToken
+        account {
+          profileUrl
+          username
+          email
+        }
+      }
+    }
+"""
+        val root = app.post(
+            "https://api.anime-skip.com/graphql",
+            json = mapOf(
+                "query" to query,
+                "variables" to mapOf("refreshToken" to refresh)
+            ),
+            headers = mapOf(
+                "Accept" to "*/*",
+                "content-type" to "application/json",
+                "X-Client-ID" to baseClientId
+            )
+        ).parsedSafe<RefreshRoot>() ?: return null
+        val login = root.data.loginRefresh
+        return token.copy(
+            accessToken = login.authToken,
+            refreshToken = login.refreshToken,
+            accessTokenLifetime = jwtExpiry(login.authToken)
         )
     }
 }
@@ -242,8 +316,8 @@ class AnimeSkip : SkipAPI() {
             else -> return null
         }
 
-        val query = """{
-  searchShows(search: "${data.name}", limit: 1) {
+        val query = """query (\$search: String!) {
+  searchShows(search: \$search, limit: 1) {
     name
     originalName
     seasonCount
@@ -265,7 +339,10 @@ class AnimeSkip : SkipAPI() {
         val root = cache[data.name] ?: run {
             app.post(
                 "https://api.anime-skip.com/graphql",
-                json = mapOf("query" to query),
+                json = mapOf(
+                    "query" to query,
+                    "variables" to mapOf("search" to data.name)
+                ),
                 headers = mapOf(
                     "Accept" to "*/*",
                     "content-type" to "application/json",

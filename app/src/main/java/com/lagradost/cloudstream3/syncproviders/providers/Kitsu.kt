@@ -72,6 +72,13 @@ object Kitsu {
         require(site.isNotBlank()) {
             "invalid site"
         }
+        // Audit-26 #67: id/site are interpolated into the
+        // GraphQL document; validate them to the shapes the
+        // schema expects instead of trusting syncData input.
+        require(id.all { it.isDigit() }) { "invalid id" }
+        require(site in setOf("ANILIST_ANIME", "MYANIMELIST_ANIME")) {
+            "invalid site"
+        }
 
         synchronized(cache) { cache[id to site] }?.let { return it }
 
