@@ -256,7 +256,9 @@ class DownloadQueueService : Service() {
             .collect { (_, queue, currentDownloads) ->
                 // Remove completed or failed
                 val newInstances = _downloadInstances.updateAndGet { currentInstances ->
-                    currentInstances.filterNot { it.isCompleted || it.isFailed || it.isCancelled }
+                    currentInstances.filterNot {
+                        it.isCompleted || it.isFailed || it.isCancelled || it.isSuperseded
+                    }
                 }
 
                 val maxDownloads = VideoDownloadManager.maxConcurrentDownloads(context)
@@ -285,15 +287,16 @@ class DownloadQueueService : Service() {
                     // side effects must not live inside it; a retry
                     // could pop and start a download that is then
                     // never tracked in downloadInstances.
-                    val downloadInstance = DownloadQueueManager.popQueue(context)
-                        ?: return@repeat
-                    // Audit-16 #12: register BEFORE starting
-                    // — a stop pressed in the old gap found
-                    // no instance (already popped, not yet
-                    // tracked) and the download ran anyway.
-                    _downloadInstances.update { instances ->
-                        instances + downloadInstance
-                    }
+                    // Audit-16 #12 + Audit-27 #10: register
+                    // BEFORE starting, inside the queue lock
+                    // popQueue holds — a stop or re-add in
+                    // the old pop-to-register gap found the
+                    // episode nowhere and was lost/duplicated.
+                    val downloadInstance = DownloadQueueManager.popQueue(context) { instance ->
+                        _downloadInstances.update { instances ->
+                            instances + instance
+                        }
+                    } ?: return@repeat
                     downloadInstance.startDownload()
                 }
 

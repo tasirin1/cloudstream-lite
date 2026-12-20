@@ -2779,6 +2779,18 @@ object VideoDownloadManager {
         var isPaused = false
             private set
 
+        // Audit-27 #10: a duplicate instance that lost the
+        // currentDownloads claim never reaches a terminal
+        // flag; without this marker it stayed in
+        // downloadInstances forever as a zombie holding a
+        // concurrency slot. The queue service filters
+        // superseded instances out like terminal ones. It
+        // must NOT run terminal cleanup: that would remove
+        // the real download's resume registration.
+        @Volatile
+        var isSuperseded = false
+            private set
+
         private val pauseEventListener = { event: Pair<Int, DownloadActionType> ->
             if (event.first == downloadQueueWrapper.id) {
                 when (event.second) {
@@ -3006,7 +3018,12 @@ object VideoDownloadManager {
                 // Audit-25 #20: this duplicate instance never
                 // reaches a terminal flag; drop its pause
                 // listener instead of leaking it.
+                // Audit-27 #10: mark superseded so the queue
+                // service filters it out instead of letting
+                // it hold a slot as a zombie.
+                isSuperseded = true
                 removePauseListener()
+                DownloadQueueManager.forceRefreshQueue()
                 downloadEvent.invoke(id to DownloadActionType.Resume)
                 return
             }
@@ -3154,6 +3171,11 @@ object VideoDownloadManager {
         }
 
         fun startDownload() {
+            // Audit-27 #10: a cancel landing between
+            // registration and start must not be undone by
+            // re-writing the resume-in-queue key cleanup
+            // just removed.
+            if (isCancelled || isSuperseded) return
             Log.d(TAG, "Starting download ${downloadQueueWrapper.id}")
             setKey(KEY_RESUME_IN_QUEUE, downloadQueueWrapper.id.toString(), downloadQueueWrapper)
 

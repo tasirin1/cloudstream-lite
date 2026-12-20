@@ -53,6 +53,19 @@ object DownloadQueueManager {
     // nothing left to merge.
     private val initMutex = Mutex()
 
+    // Audit-27 #10: one lock serializing every queue-state
+    // transition against pop+register. Popping removed the
+    // wrapper from the queue before the service registered
+    // the instance in downloadInstances; in that gap add()
+    // saw the episode neither queued nor downloading and
+    // queued a duplicate (which later hit the
+    // alreadyDownloading early return and sat as a zombie
+    // holding a slot), and cancelDownload() found no
+    // instance and removed nothing from the queue, so the
+    // cancel was lost and the download started anyway.
+    // Java monitors are reentrant, so helpers may nest.
+    private val queueStateLock = Any()
+
     /** Flow of all active queued download, no active downloads.
      * This flow may see many changes, do not place expensive observers.
      * downloadInstances is the flow keeping track of active downloads.
@@ -100,6 +113,11 @@ object DownloadQueueManager {
             }
 
             val preResumeIds = getPreResumeIds()
+            // Audit-27 #10: filter+merge under queueStateLock,
+            // so a pop+register cannot slip between the
+            // isCurrentlyDownloading filter and the merge and
+            // get merged back in as a duplicate.
+            val (resumeQueue, newQueue) = synchronized(queueStateLock) {
             val resumeQueue =
                 preResumeIds.filterNot {
                     VideoDownloadManager.currentDownloads.value.contains(it)
@@ -124,6 +142,8 @@ object DownloadQueueManager {
             val newQueue = _queue.updateAndGet { localQueue ->
                 // Add resume packages to the first part of the queue, since they may have been removed from the queue when they started
                 (resumeQueue + localQueue).distinctBy { it.id }.toTypedArray()
+            }
+            resumeQueue to newQueue
             }
 
             // Once added to the queue they can be safely removed.
@@ -168,12 +188,15 @@ object DownloadQueueManager {
         // mirror link with its headers — Cookie/Authorization
         // and signed URLs landed in logcat. Log the id only.
         Log.d(TAG, "Download added to queue: ${downloadQueueWrapper.id}")
-        val newQueue = _queue.updateAndGet { localQueue ->
+        // Audit-27 #10: check+enqueue atomic vs pop+register.
+        val newQueue = synchronized(queueStateLock) {
+            _queue.updateAndGet { localQueue ->
             // Do not add the same episode twice
             if (downloadQueueWrapper.isCurrentlyDownloading() || localQueue.any { it.id == downloadQueueWrapper.id }) {
                 return@updateAndGet localQueue
             }
             localQueue + downloadQueueWrapper
+            }
         }
         return newQueue.any { it.id == downloadQueueWrapper.id }
     }
@@ -181,6 +204,7 @@ object DownloadQueueManager {
     /** Removes all objects with the same id from the internal persistent queue */
     private fun remove(id: Int) {
         Log.d(TAG, "Download removed from the queue: $id")
+        synchronized(queueStateLock) {
         _queue.update { localQueue ->
             // The check is to prevent unnecessary updates
             if (!localQueue.any { it.id == id }) {
@@ -189,13 +213,16 @@ object DownloadQueueManager {
 
             localQueue.filter { it.id != id }.toTypedArray()
         }
+        }
     }
 
     /** Removes all items and returns the previous queue */
     private fun removeAll(): Array<DownloadQueueWrapper> {
         Log.d(TAG, "Removed everything from queue")
-        return _queue.getAndUpdate {
-            emptyArray()
+        return synchronized(queueStateLock) {
+            _queue.getAndUpdate {
+                emptyArray()
+            }
         }
     }
 
@@ -205,6 +232,7 @@ object DownloadQueueManager {
         // cancel, or completion therefore resurrected an active
         // or cancelled download as a duplicate queue entry.
         // Only move the instance still present in the queue.
+        synchronized(queueStateLock) {
         if (downloadQueueWrapper.isCurrentlyDownloading()) return
         _queue.update { localQueue ->
             val existing = localQueue.firstOrNull { it.id == downloadQueueWrapper.id }
@@ -214,10 +242,17 @@ object DownloadQueueManager {
             remaining.add(newIndex, existing)
             remaining.toTypedArray()
         }
+        }
     }
 
-    /** Start a real download from the first item in the queue */
-    fun popQueue(context: Context): VideoDownloadManager.EpisodeDownloadInstance? {
+    /** Start a real download from the first item in the queue.
+     * Audit-27 #10: [register] runs inside queueStateLock,
+     * before popQueue returns, so no add/cancel can observe
+     * the episode neither queued nor registered. */
+    fun popQueue(
+        context: Context,
+        register: (VideoDownloadManager.EpisodeDownloadInstance) -> Unit = {},
+    ): VideoDownloadManager.EpisodeDownloadInstance? = synchronized(queueStateLock) {
         // Audit-4 #2: claim the first item atomically. The old
         // read-then-remove let two queue collectors both read the
         // same first item before either removed it, starting the
@@ -237,13 +272,13 @@ object DownloadQueueManager {
             claimed = first
             localQueue.filter { it.id != first.id }.toTypedArray()
         }
-        val first = claimed ?: return null
+        val first = claimed ?: return@synchronized null
 
         Log.d(TAG, "Download removed from the queue: ${first.id}")
 
         val downloadInstance = VideoDownloadManager.EpisodeDownloadInstance(context, first)
-
-        return downloadInstance
+        register(downloadInstance)
+        downloadInstance
     }
 
     /** Marks the item as in queue for the download button */
@@ -291,12 +326,22 @@ object DownloadQueueManager {
     fun cancelDownload(id: Int) {
         Log.d(TAG, "Cancelling download: $id")
 
-        val currentInstance = downloadInstances.value.find { it.downloadQueueWrapper.id == id }
+        // Audit-27 #10: find-or-remove is one atomic step
+        // vs pop+register; cancelling the found instance
+        // itself runs outside the lock (it is registered,
+        // so no duplicate can be queued meanwhile).
+        val currentInstance = synchronized(queueStateLock) {
+            val found = downloadInstances.value.find {
+                it.downloadQueueWrapper.id == id
+            }
+            if (found == null) remove(id)
+            found
+        }
 
         if (currentInstance != null) {
             currentInstance.cancelDownload()
         } else {
-            removeFromQueue(id)
+            setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
         }
     }
 
