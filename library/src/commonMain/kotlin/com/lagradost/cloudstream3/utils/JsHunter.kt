@@ -1,7 +1,6 @@
 package com.lagradost.cloudstream3.utils
 
 import com.lagradost.cloudstream3.mvvm.logError
-import kotlin.math.pow
 
 // author: https://github.com/daarkdemon
 class JsHunter(private val hunterJS: String) {
@@ -38,43 +37,39 @@ class JsHunter(private val hunterJS: String) {
         return null
     }
 
-    private fun duf(d: String, e: Int, f: Int = 10): Int {
-        val str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/"
-        val g = str.toList()
-        val h = g.take(e)
-        val i = g.take(f)
-        val dList = d.reversed().toList()
-        var j = 0.0
-        for ((c, b) in dList.withIndex()) {
-            if (b in h) {
-                j += h.indexOf(b) * e.toDouble().pow(c)
-            }
-        }
-        var k = ""
-        while (j > 0) {
-            k = i[(j % f).toInt()] + k
-            j = (j - j % f) / f
-        }
-        return k.toIntOrNull() ?: 0
-    }
-
+    // Audit-26 #52: the old hunter built result/s with +=
+    // (quadratic copying), replaced chars one pass per
+    // alphabet symbol, and duf allocated lists + pow() per
+    // digit. One pass with StringBuilder and Horner.
     private fun hunter(h: String, n: String, t: Int, e: Int): String {
-        var result = ""
+        if (e !in n.indices || e < 2) return ""
+        val digitOf = HashMap<Char, Int>(n.length * 2)
+        for (j in n.indices) digitOf[n[j]] = j
+        val separator = n[e]
+        val result = StringBuilder(h.length / 2 + 1)
         var i = 0
         while (i < h.length) {
-            var j = 0
-            var s = ""
-            while (h[i] != n[e]) {
-                s += h[i]
+            var value = 0L
+            var any = false
+            while (i < h.length && h[i] != separator) {
+                val mapped = digitOf[h[i]]
+                val digit = when {
+                    mapped != null -> mapped
+                    h[i] in '0'..'9' -> h[i] - '0'
+                    h[i] in 'a'..'z' -> h[i] - 'a' + 10
+                    h[i] in 'A'..'Z' -> h[i] - 'A' + 36
+                    else -> -1
+                }
+                if (digit in 0 until e) {
+                    value = value * e + digit
+                    any = true
+                }
                 i++
             }
-            while (j < n.length) {
-                s = s.replace(n[j], j.digitToChar())
-                j++
-            }
-            result += (duf(s, e) - t).toChar()
-            i++
+            if (any) result.append((value - t).toInt().toChar())
+            i++ // separator (or past end)
+            if (result.length > 16_000_000) break
         }
-        return result
+        return result.toString()
     }
 }
