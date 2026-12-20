@@ -143,6 +143,7 @@ class M3u8HelperTest {
     }
 
     // Audit-26 #84
+    @OptIn(Prerelease::class)
     @Test
     fun vodWithoutEndlistIsNotLive() = runBlocking {
         val vod = M3u8Helper2.hslLazy(
