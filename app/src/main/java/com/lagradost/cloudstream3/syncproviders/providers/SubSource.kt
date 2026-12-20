@@ -45,8 +45,14 @@ class SubSourceApi : SubtitleAPI() {
 
         val firstResult = searchResponse.results.firstOrNull() ?: return null
 
+        // Audit-26 #68: remote link must stay a path under
+        // the API host — an absolute/traversal link would
+        // point the request elsewhere.
+        val safeLink = firstResult.link
+            .takeIf { it.startsWith("/") && !it.contains("..") }
+            ?: return null
         val apiResponse = app.get(
-            url = "$APIURL${firstResult.link.replace("series", "subtitles")}",
+            url = "$APIURL${safeLink.replace("series", "subtitles")}",
             cacheTime = 120,
             cacheUnit = TimeUnit.MINUTES,
         ).parsedSafe<ItemRoot>() ?: return null
@@ -91,7 +97,10 @@ class SubSourceApi : SubtitleAPI() {
         auth: AuthData?,
         subtitle: AbstractSubtitleEntities.SubtitleEntity
     ) {
-        val data = app.get("$APIURL/subtitle/${subtitle.data}")
+        val safeData = subtitle.data
+            .takeIf { it.isNotBlank() && !it.contains("..") && !it.contains("://") }
+            ?: return
+        val data = app.get("$APIURL/subtitle/$safeData")
             .parsedSafe<DownloadRoot>()
             ?: return
 

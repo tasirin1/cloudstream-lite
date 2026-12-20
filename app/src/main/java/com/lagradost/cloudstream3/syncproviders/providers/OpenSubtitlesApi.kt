@@ -109,7 +109,10 @@ class OpenSubtitlesApi : SubtitleAPI() {
         throwIfCantDoRequest()
         val langOpenSubTag = fromCodeToOpenSubtitlesTag(query.lang) ?: query.lang ?: ""
 
-        val imdbId = query.imdbId?.replace("tt", "")?.toInt() ?: 0
+        // Audit-26 #68: remote/provider imdb ids are not
+        // guaranteed numeric; toInt() threw on junk/overflow.
+        val imdbId = query.imdbId?.trim()?.removePrefix("tt")
+            ?.toIntOrNull() ?: 0
         val queryText = query.query
         val epNum = query.epNumber ?: 0
         val seasonNum = query.seasonNumber ?: 0
@@ -120,8 +123,8 @@ class OpenSubtitlesApi : SubtitleAPI() {
 
         val searchQueryUrl = when (imdbId > 0) {
             //Use imdb_id to search if its valid
-            true -> "$HOST/subtitles?imdb_id=$imdbId&languages=${langOpenSubTag}$yearQuery$epQuery$seasonQuery"
-            false -> "$HOST/subtitles?query=${queryText.encodeUrl()}&languages=${langOpenSubTag}$yearQuery$epQuery$seasonQuery"
+            true -> "$HOST/subtitles?imdb_id=$imdbId&languages=${langOpenSubTag.encodeUrl()}$yearQuery$epQuery$seasonQuery"
+            false -> "$HOST/subtitles?query=${queryText.encodeUrl()}&languages=${langOpenSubTag.encodeUrl()}$yearQuery$epQuery$seasonQuery"
         }
 
         val req = app.get(
@@ -157,7 +160,9 @@ class OpenSubtitlesApi : SubtitleAPI() {
                 val isHearingImpaired = attr.hearingImpaired ?: false
                 //Log.i(TAG, "Result id/name => ${item.id} / $name")
                 item.attributes?.files?.forEach { file ->
-                    val resultData = file.fileId?.toString() ?: ""
+                    // Skip files with no id instead of emitting
+                    // an entity whose download always fails.
+                    val resultData = file.fileId?.toString() ?: return@forEach
                     //Log.i(TAG, "Result file => ${file.fileId} / ${file.fileName}")
                     results.add(
                         AbstractSubtitleEntities.SubtitleEntity(
@@ -207,8 +212,7 @@ class OpenSubtitlesApi : SubtitleAPI() {
         //Log.i(TAG, "Request headers => ${req.headers}")
         if (req.isSuccessful) {
             AppUtils.tryParseJson<ResultDownloadLink>(req.text)?.let {
-                val link = it.link ?: ""
-                return link
+                return it.link?.takeIf { link -> link.isNotBlank() }
             }
         } else {
             if (req.code == 429)

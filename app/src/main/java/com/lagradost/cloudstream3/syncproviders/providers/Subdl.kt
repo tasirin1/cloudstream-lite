@@ -102,7 +102,10 @@ class SubDlApi : SubtitleAPI() {
             )
         }
 
-        return req.parsedSafe<ApiResponse>()?.subtitles?.map { subtitle ->
+        return req.parsedSafe<ApiResponse>()?.subtitles?.mapNotNull { subtitle ->
+            // Audit-26 #68: a missing url became "...null".
+            val subtitleUrl = subtitle.url?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
 
             val langTagIETF =
                 langTagIETF2subdl.entries.find { it.value == subtitle.lang }?.key ?:
@@ -115,7 +118,8 @@ class SubDlApi : SubtitleAPI() {
                 idPrefix = this.idPrefix,
                 name = subtitle.releaseName,
                 lang = langTagIETF,
-                data = "${DOWNLOADENDPOINT}${subtitle.url}",
+                data = if (subtitleUrl.startsWith("http")) subtitleUrl
+                else "${DOWNLOADENDPOINT}${subtitleUrl}",
                 type = type,
                 source = this.name,
                 epNumber = resEpNum,
