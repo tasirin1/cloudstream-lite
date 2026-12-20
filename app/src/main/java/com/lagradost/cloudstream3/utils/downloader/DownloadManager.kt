@@ -2077,6 +2077,16 @@ object VideoDownloadManager {
             // push the metadata
             metadata.setResumeLength(stream.startAt)
             metadata.setHlsCheckpoint(startAt, stream.startAt)
+            // Audit-28 #1: carry the stored fingerprint until the
+            // new playlist is proven (fetched, non-empty, checked
+            // below). setDownloadFileInfoTemplate persists at once,
+            // and with a null fingerprint it overwrote the stored
+            // "count:bytes:fingerprint" with "count:bytes" — a
+            // failed/empty playlist fetch (or process death) then
+            // lost the only proof of which playlist the partial
+            // prefix belongs to, and the next resume appended
+            // blindly.
+            metadata.hlsPlaylistFingerprint = startFingerprint
             metadata.hlsProgress = startAt
             metadata.hlsWrittenProgress = startAt
             metadata.type = DownloadType.IsPending
@@ -2125,7 +2135,6 @@ object VideoDownloadManager {
             // stale file done. The fingerprint covers segment URL
             // paths (query stripped: tokens rotate) and durations.
             val playlistFingerprint = hlsPlaylistFingerprint(items.allTsLinks)
-            metadata.hlsPlaylistFingerprint = playlistFingerprint
             if (startAt > 0 && startFingerprint != null &&
                 startFingerprint != playlistFingerprint
             ) {
@@ -2137,6 +2146,12 @@ object VideoDownloadManager {
                 metadata.setHlsCheckpoint(0, 0)
                 metadata.hlsProgress = 0
                 metadata.hlsWrittenProgress = 0
+                // Audit-28 #1: adopt the new fingerprint only
+                // after the restart actually happened. Assigning
+                // it before setupStream paired the OLD checkpoint
+                // with the NEW fingerprint in close()'s persist
+                // when the restart threw.
+                metadata.hlsPlaylistFingerprint = playlistFingerprint
             }
 
             // Audit-6 #4: entries WITHOUT a fingerprint (written
@@ -2160,6 +2175,11 @@ object VideoDownloadManager {
                 metadata.hlsWrittenProgress = 0
             }
 
+            // Audit-28 #1: the playlist is proven now and the
+            // checkpoint either belongs to it or was reset
+            // above, so the fingerprint may be adopted (first
+            // download, legacy entry, or matching resume).
+            metadata.hlsPlaylistFingerprint = playlistFingerprint
             metadata.hlsTotal = items.size
             // Audit-24 #11: a Pause/Stop pressed during the
             // probe must not be overwritten back to downloading.
