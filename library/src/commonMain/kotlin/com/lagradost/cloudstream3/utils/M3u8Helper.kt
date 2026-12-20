@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.utils
 
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.ErrorLoadingException
+import com.lagradost.cloudstream3.Prerelease
 import com.lagradost.cloudstream3.app
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
@@ -376,6 +377,15 @@ object M3u8Helper2 {
         var mediaSequence: Int = 0
 
         /**
+         * Audit-25 #23: true when the media playlist has no
+         * #EXT-X-ENDLIST — a live/event stream whose segment
+         * list is only a snapshot. Downloading every segment
+         * currently listed is NOT completion.
+         */
+        @Prerelease
+        var isLive: Boolean = false
+
+        /**
          * Audit-4 #11: one encryption key's reign — it applies to
          * segments from [fromIndex] until the next range starts.
          * An empty [key] marks a stretch that is not encrypted
@@ -642,6 +652,7 @@ object M3u8Helper2 {
         }
     }
 
+    @OptIn(Prerelease::class)
     @Throws
     suspend fun hslLazy(
         playlistStream: M3u8Helper.M3u8Stream,
@@ -960,6 +971,9 @@ object M3u8Helper2 {
         ).apply {
             this.mediaSequence = mediaSequence
             this.keyRanges = keyRanges
+            // Audit-25 #23: see LazyHlsDownloadData.isLive.
+            this.isLive = playlistText.lineSequence()
+                .none { it.trim() == "#EXT-X-ENDLIST" }
         }
     }
 

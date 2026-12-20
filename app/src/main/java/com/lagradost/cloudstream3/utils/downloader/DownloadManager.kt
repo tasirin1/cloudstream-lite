@@ -25,6 +25,7 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.removeKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.IDownloadableMinimum
 import com.lagradost.cloudstream3.MainActivity
+import com.lagradost.cloudstream3.Prerelease
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.app
@@ -1704,6 +1705,7 @@ object VideoDownloadManager {
         return digest.digest().joinToString("") { "%02x".format(it) }.take(16)
     }
 
+    @OptIn(Prerelease::class)
     private suspend fun downloadHLS(
         context: Context,
         link: ExtractorLink,
@@ -2034,6 +2036,22 @@ object VideoDownloadManager {
             if (metadata.hlsWrittenProgress < items.size) {
                 metadata.type = DownloadType.IsFailed
                 return@withContext metadata.failedStatus()
+            }
+
+            // Audit-25 #23: a live playlist (no #EXT-X-ENDLIST)
+            // only listed the segments available at fetch time;
+            // writing all of them is a snapshot, not a finished
+            // download. Marking it IsDone discarded the resume
+            // package and the rest of the stream was never
+            // fetched. Fail it instead (partial file and resume
+            // package kept, no immediate retry of the same
+            // snapshot, no next mirror — this mirror is fine,
+            // the stream simply has not ended).
+            if (items.isLive) {
+                metadata.type = DownloadType.IsFailed
+                return@withContext DownloadStatus(
+                    retrySame = false, tryNext = false, success = false
+                )
             }
 
             metadata.type = DownloadType.IsDone
