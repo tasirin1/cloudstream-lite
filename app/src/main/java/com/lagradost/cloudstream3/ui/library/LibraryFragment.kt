@@ -152,6 +152,18 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         binding: FragmentLibraryBinding,
         savedInstanceState: Bundle?
     ) {
+        // Audit-27: same stale-signature trap as Home — the
+        // fragment survives view recreation with its page/tab
+        // signatures (and a TabLayoutMediator bound to the
+        // DEAD viewpager/tab layout), while the new view's
+        // adapter is empty. Identical re-emission then skipped
+        // both submitList and mediator attach: blank library,
+        // no tabs. Reset with the view.
+        lastPagesSignature = null
+        lastTabTitles = null
+        tabLayoutMediator?.detach()
+        tabLayoutMediator = null
+        tabSelectedListener = null
         binding.sortFab.setOnClickListener(sortChangeClickListener)
         binding.librarySort.setOnClickListener(sortChangeClickListener)
 

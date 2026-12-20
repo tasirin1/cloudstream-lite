@@ -815,6 +815,16 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     @SuppressLint("SetTextI18n")
     override fun onBindingCreated(binding: FragmentHomeBinding) {
+        // Audit-27: a recreated view gets a brand-new empty
+        // adapter, but the fragment (and its row signature)
+        // survives. The re-emitted identical Success then
+        // matched the signature and submitHomeRows returned
+        // early, leaving the new adapter empty = blank home.
+        // Reset the dedup state with the view.
+        lastHomeRowsSignature = null
+        homeRowsFull = emptyList()
+        homeRowsRevealed = HOME_INITIAL_ROWS_TV
+        homeRowsRevealPending = false
         context?.let { HomeChildItemAdapter.updatePosterSize(it) }
         (activity as? ComponentActivity)?.attachBackPressedCallback("HomeFragment_BackPress") {
             handleTvBackPress(this)
