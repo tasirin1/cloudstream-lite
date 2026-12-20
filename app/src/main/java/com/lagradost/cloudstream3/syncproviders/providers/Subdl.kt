@@ -80,18 +80,27 @@ class SubDlApi : SubtitleAPI() {
         val seasonQuery = if (seasonNum > 0) "&season_number=$seasonNum" else ""
         val yearQuery = if (yearNum > 0) "&year=$yearNum" else ""
 
-        val searchQueryUrl = when (idQuery) {
-            //Use imdb/tmdb id to search if its valid
-            null -> "$APIENDPOINT?api_key=${apiKey}&film_name=${queryText.encodeUrl()}&languages=$langSubdlCode$epQuery$seasonQuery$yearQuery"
-            else -> "$APIENDPOINT?api_key=${apiKey}$idQuery&languages=$langSubdlCode$epQuery$seasonQuery$yearQuery"
+        val params = when (idQuery) {
+            null -> "film_name=${queryText.encodeUrl()}&languages=${langSubdlCode.toString().encodeUrl()}$epQuery$seasonQuery$yearQuery"
+            else -> "${idQuery.removePrefix("&")}&languages=${langSubdlCode.toString().encodeUrl()}$epQuery$seasonQuery$yearQuery"
         }
-
-        val req = app.get(
-            url = searchQueryUrl,
+        // Audit-26 #66: API key in the query string leaks into
+        // logs/crash reports; send it as a header (documented
+        // for the API) and only fall back to the legacy query
+        // form if the server rejects header auth.
+        var req = app.get(
+            url = "$APIENDPOINT?$params",
             headers = mapOf(
-                "Accept" to "application/json"
+                "Accept" to "application/json",
+                "X-API-Key" to apiKey
             )
         )
+        if (req.code == 401 || req.code == 403) {
+            req = app.get(
+                url = "$APIENDPOINT?api_key=${apiKey.encodeUrl()}&$params",
+                headers = mapOf("Accept" to "application/json")
+            )
+        }
 
         return req.parsedSafe<ApiResponse>()?.subtitles?.map { subtitle ->
 
