@@ -367,6 +367,23 @@ class M3u8HelperTest {
         )
     }
 
+    // Audit-26 #53: quoted values must not spoof attributes.
+    @Test
+    fun masterAttributesQuoteAware() {
+        val parsed = HlsPlaylistParser.parse(
+            "https://example.com/master.m3u8",
+            "#EXTM3U\n" +
+                "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\"," +
+                "NAME=\"x,AUDIO=\\\"evil\\\"\",URI=\"a.m3u8\"\n" +
+                "#EXT-X-STREAM-INF:BANDWIDTH=1000,AUDIO=\"aud\"," +
+                "CODECS=\"avc1,BANDWIDTH=999999\"\n" +
+                "v.m3u8\n"
+        )!!
+        assertEquals("aud", parsed.variants[0].audioGroupId)
+        assertEquals(1000, parsed.variants[0].format.peakBitrate)
+        assertEquals(1, parsed.audios.size)
+    }
+
     // Audit-25 #40: BOM, I-frame-only, lowercase TYPE.
     @Test
     fun bomIFrameOnlyAndLowercaseTypeParse() {

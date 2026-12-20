@@ -53,79 +53,83 @@ object HlsPlaylistParser {
         "urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"
     private const val KEYFORMAT_WIDEVINE_PSSH_JSON: String = "com.widevine"
     private const val BOOLEAN_TRUE: String = "YES"
-    private const val BOOLEAN_FALSE: String = "NO"
-    private const val ATTR_CLOSED_CAPTIONS_NONE: String = "CLOSED-CAPTIONS=NONE"
-    private val REGEX_AVERAGE_BANDWIDTH: Regex = Regex("AVERAGE-BANDWIDTH=(\\d+)\\b")
-    private val REGEX_VIDEO: Regex = Regex("VIDEO=\"(.+?)\"")
-    private val REGEX_AUDIO: Regex = Regex("AUDIO=\"(.+?)\"")
-    private val REGEX_SUBTITLES: Regex = Regex("SUBTITLES=\"(.+?)\"")
-    private val REGEX_CLOSED_CAPTIONS: Regex = Regex("CLOSED-CAPTIONS=\"(.+?)\"")
-    private val REGEX_BANDWIDTH: Regex = Regex("[^-]BANDWIDTH=(\\d+)\\b")
-    private val REGEX_CHANNELS: Regex = Regex("CHANNELS=\"(.+?)\"")
-    private val REGEX_VIDEO_RANGE: Regex = Regex("VIDEO-RANGE=(SDR|PQ|HLG)")
-    private val REGEX_CODECS: Regex = Regex("CODECS=\"(.+?)\"")
-    private val REGEX_SUPPLEMENTAL_CODECS: Regex = Regex("SUPPLEMENTAL-CODECS=\"(.+?)\"")
-    private val REGEX_RESOLUTION: Regex = Regex("RESOLUTION=(\\d+x\\d+)")
-    private val REGEX_FRAME_RATE: Regex = Regex("FRAME-RATE=([\\d\\.]+)\\b")
-    private val REGEX_METHOD: Regex = Regex(
-        ("METHOD=("
-                + METHOD_NONE
-                + "|"
-                + METHOD_AES_128
-                + "|"
-                + METHOD_SAMPLE_AES
-                + "|"
-                + METHOD_SAMPLE_AES_CENC
-                + "|"
-                + METHOD_SAMPLE_AES_CTR
-                + ")"
-                + "\\s*(?:,|$)")
-    )
-    private val REGEX_KEYFORMAT: Regex = Regex("KEYFORMAT=\"(.+?)\"")
-    private val REGEX_KEYFORMATVERSIONS: Regex = Regex("KEYFORMATVERSIONS=\"(.+?)\"")
-    private val REGEX_URI: Regex = Regex("URI=\"(.+?)\"")
-    // Audit-25 #40: sloppy servers emit TYPE=audio; the
-    // rendition was silently dropped.
-    private val REGEX_TYPE: Regex = Regex(
-        ("TYPE=("
-                + TYPE_AUDIO
-                + "|"
-                + TYPE_VIDEO
-                + "|"
-                + TYPE_SUBTITLES
-                + "|"
-                + TYPE_CLOSED_CAPTIONS
-                + ")"),
-        RegexOption.IGNORE_CASE
-    )
-    private val REGEX_LANGUAGE: Regex = Regex("LANGUAGE=\"(.+?)\"")
-    private val REGEX_NAME: Regex = Regex("NAME=\"(.+?)\"")
-    private val REGEX_GROUP_ID: Regex = Regex("GROUP-ID=\"(.+?)\"")
-    private val REGEX_CHARACTERISTICS: Regex = Regex("CHARACTERISTICS=\"(.+?)\"")
-    private val REGEX_INSTREAM_ID: Regex =
-        Regex("INSTREAM-ID=\"((?:CC|SERVICE)\\d+)\"", RegexOption.IGNORE_CASE)
-    private val REGEX_AUTOSELECT: Regex = compileBooleanAttrPattern("AUTOSELECT")
-    private val REGEX_DEFAULT: Regex = compileBooleanAttrPattern("DEFAULT")
-    private val REGEX_FORCED: Regex = compileBooleanAttrPattern("FORCED")
-    private val REGEX_VALUE: Regex = Regex("VALUE=\"(.+?)\"")
-    private val REGEX_QUERYPARAM: Regex = Regex("QUERYPARAM=\"(.+?)\"")
-    private val REGEX_IMPORT: Regex = Regex("IMPORT=\"(.+?)\"")
     private val REGEX_VARIABLE_REFERENCE: Regex = Regex("\\{\\$([a-zA-Z0-9\\-_]+)\\}")
     // Audit-26 #11: see replaceVariableReferences.
     private const val MAX_DEFINE_EXPANSION: Int = 16_384
     private const val MAX_DEFINE_VALUE: Int = 4_096
     private const val MAX_DEFINE_COUNT: Int = 256
-
-    private fun compileBooleanAttrPattern(attribute: String): Regex {
-        return Regex(
-            "$attribute=($BOOLEAN_FALSE|$BOOLEAN_TRUE)",
-            RegexOption.IGNORE_CASE
-        )
+    // Audit-26 #53: master attributes were extracted with
+    // per-attribute regexes that matched inside quoted
+    // values (NAME="x,AUDIO=\"evil\"" or a URI containing
+    // BANDWIDTH=123). Parse the attribute list quote-aware
+    // once per lookup instead.
+    private fun parseAttrMap(line: String): Map<String, String> {
+        val colon = line.indexOf(':')
+        if (colon < 0) return emptyMap()
+        val attrs = line.substring(colon + 1)
+        val result = HashMap<String, String>()
+        var i = 0
+        val n = attrs.length
+        while (i < n) {
+            while (i < n && (attrs[i] == ',' || attrs[i] == ' ')) i++
+            if (i >= n) break
+            val keyStart = i
+            while (i < n && attrs[i] != '=' && attrs[i] != ',') i++
+            if (i >= n || attrs[i] != '=') {
+                while (i < n && attrs[i] != ',') i++
+                continue
+            }
+            val key = attrs.substring(keyStart, i).trim().uppercase()
+            i++
+            val value: String
+            if (i < n && attrs[i] == '"') {
+                i++
+                val valueStart = i
+                while (i < n && attrs[i] != '"') i++
+                value = attrs.substring(valueStart, i)
+                if (i < n) i++
+            } else {
+                val valueStart = i
+                while (i < n && attrs[i] != ',') i++
+                value = attrs.substring(valueStart, i).trim()
+            }
+            if (key.isNotEmpty() && key !in result) result[key] = value
+        }
+        return result
     }
 
+    private fun attrValue(line: String, attr: String): String? {
+        val value = parseAttrMap(line)[attr] ?: return null
+        // Preserve the old regexes' value validation.
+        return when (attr) {
+            "BANDWIDTH", "AVERAGE-BANDWIDTH" ->
+                value.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() } }
+            "RESOLUTION" -> value.takeIf {
+                Regex("\\d+x\\d+").matches(it)
+            }
+            "FRAME-RATE" -> value.takeIf { it.toFloatOrNull() != null }
+            "VIDEO-RANGE" -> value.takeIf { it in setOf("SDR", "PQ", "HLG") }
+            "METHOD" -> value.takeIf {
+                it in setOf(
+                    METHOD_NONE, METHOD_AES_128, METHOD_SAMPLE_AES,
+                    METHOD_SAMPLE_AES_CENC, METHOD_SAMPLE_AES_CTR
+                )
+            }
+            "TYPE" -> value.takeIf {
+                it.uppercase() in setOf(
+                    TYPE_AUDIO, TYPE_VIDEO, TYPE_SUBTITLES,
+                    TYPE_CLOSED_CAPTIONS
+                )
+            }
+            "INSTREAM-ID" -> value.takeIf {
+                Regex("(?i)(CC|SERVICE)\\d+").matches(it)
+            }
+            else -> value
+        }
+    }
 
-    private fun parseOptionalIntAttr(line: String, pattern: Regex, defaultValue: Int): Int =
-        pattern.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: defaultValue
+    private fun parseOptionalIntAttr(line: String, attr: String, defaultValue: Int): Int =
+        attrValue(line, attr)?.toIntOrNull() ?: defaultValue
 
     data class SchemeData(
         /**
@@ -1040,22 +1044,22 @@ object HlsPlaylistParser {
 
     @Throws(ParserException::class)
     private fun parseStringAttr(
-        line: String, pattern: Regex, variableDefinitions: Map<String, String>
-    ): String = parseOptionalStringAttr(line, pattern, variableDefinitions)
+        line: String, attr: String, variableDefinitions: Map<String, String>
+    ): String = parseOptionalStringAttr(line, attr, variableDefinitions)
         ?: throw ParserException.createForMalformedManifest(
-            "Couldn't match $pattern in $line",  /* cause= */null
+            "Couldn't match $attr in $line",  /* cause= */null
         )
 
 
     /**@PolyNull*/
     private fun parseOptionalStringAttr(
         line: String,
-        pattern: Regex,
+        attr: String,
         /**@PolyNull*/
         defaultValue: String?,
         variableDefinitions: Map<String, String>?
     ): String? {
-        val value: String? = pattern.find(line)?.groupValues?.get(1) ?: defaultValue
+        val value: String? = attrValue(line, attr) ?: defaultValue
         return if (variableDefinitions.isNullOrEmpty() || value == null)
             value
         else
@@ -1085,9 +1089,9 @@ object HlsPlaylistParser {
 
 
     private fun parseOptionalStringAttr(
-        line: String, pattern: Regex, variableDefinitions: Map<String, String>?
+        line: String, attr: String, variableDefinitions: Map<String, String>?
     ): String? {
-        return parseOptionalStringAttr(line, pattern, null, variableDefinitions)
+        return parseOptionalStringAttr(line, attr, null, variableDefinitions)
     }
 
     @Throws(ParserException::class)
@@ -1110,9 +1114,9 @@ object HlsPlaylistParser {
         line: String, keyFormat: String, variableDefinitions: Map<String, String>
     ): SchemeData? {
         val keyFormatVersions =
-            parseOptionalStringAttr(line, REGEX_KEYFORMATVERSIONS, "1", variableDefinitions)
+            parseOptionalStringAttr(line, "KEYFORMATVERSIONS", "1", variableDefinitions)
         if (KEYFORMAT_WIDEVINE_PSSH_BINARY == keyFormat) {
-            val urlString = parseStringAttr(line, REGEX_URI, variableDefinitions)
+            val urlString = parseStringAttr(line, "URI", variableDefinitions)
             // Audit-15 #24: a plain URL (no comma) made
             // indexOf return -1 and substring(-1) throw,
             // killing the whole parse. No comma = not a
@@ -1136,7 +1140,7 @@ object HlsPlaylistParser {
                 data = line.encodeToByteArray()
             )
         } else if (KEYFORMAT_PLAYREADY == keyFormat && "1" == keyFormatVersions) {
-            val urlString = parseStringAttr(line, REGEX_URI, variableDefinitions)
+            val urlString = parseStringAttr(line, "URI", variableDefinitions)
             // Audit-15 #24: same no-comma guard as above.
             val commaIndex = urlString.indexOf(',')
             val data: ByteArray =
@@ -1168,13 +1172,13 @@ object HlsPlaylistParser {
     //@SelectionFlags
     private fun parseSelectionFlags(line: String): Int {
         var flags = 0
-        if (parseOptionalBooleanAttribute(line, REGEX_DEFAULT, false)) {
+        if (parseOptionalBooleanAttribute(line, "DEFAULT", false)) {
             flags = flags or C.SELECTION_FLAG_DEFAULT
         }
-        if (parseOptionalBooleanAttribute(line, REGEX_FORCED, false)) {
+        if (parseOptionalBooleanAttribute(line, "FORCED", false)) {
             flags = flags or C.SELECTION_FLAG_FORCED
         }
-        if (parseOptionalBooleanAttribute(line, REGEX_AUTOSELECT, false)) {
+        if (parseOptionalBooleanAttribute(line, "AUTOSELECT", false)) {
             flags = flags or C.SELECTION_FLAG_AUTOSELECT
         }
         return flags
@@ -1185,7 +1189,7 @@ object HlsPlaylistParser {
         line: String, variableDefinitions: Map<String, String>
     ): Int {
         val concatenatedCharacteristics =
-            parseOptionalStringAttr(line, REGEX_CHARACTERISTICS, variableDefinitions)
+            parseOptionalStringAttr(line, "CHARACTERISTICS", variableDefinitions)
         if (concatenatedCharacteristics.isNullOrEmpty()) {
             return 0
         }
@@ -1208,9 +1212,9 @@ object HlsPlaylistParser {
     }
 
     private fun parseOptionalBooleanAttribute(
-        line: String, pattern: Regex, defaultValue: Boolean
+        line: String, attr: String, defaultValue: Boolean
     ): Boolean {
-        val matcher = pattern.find(line)?.groupValues?.get(1)
+        val matcher = attrValue(line, attr)
         return if (matcher != null) {
             matcher.equals(BOOLEAN_TRUE, ignoreCase = true)
         } else {
@@ -1731,9 +1735,9 @@ object HlsPlaylistParser {
                 // sloppy servers omit NAME/VALUE — neither may
                 // abort the whole master playlist.
                 val defineName =
-                    parseOptionalStringAttr(line, REGEX_NAME, variableDefinitions)
+                    parseOptionalStringAttr(line, "NAME", variableDefinitions)
                 val defineValue =
-                    parseOptionalStringAttr(line, REGEX_VALUE, variableDefinitions)
+                    parseOptionalStringAttr(line, "VALUE", variableDefinitions)
                 if (defineName != null && defineValue != null &&
                     defineValue.length <= MAX_DEFINE_VALUE &&
                     variableDefinitions.size < MAX_DEFINE_COUNT
@@ -1746,7 +1750,7 @@ object HlsPlaylistParser {
                     // variableDefinitions so the media playlist
                     // below can import it again.
                     val importName =
-                        parseOptionalStringAttr(line, REGEX_IMPORT, variableDefinitions)
+                        parseOptionalStringAttr(line, "IMPORT", variableDefinitions)
                     if (importName != null) {
                         inheritedVariables[importName]
                             ?.takeIf {
@@ -1758,7 +1762,7 @@ object HlsPlaylistParser {
                     } else {
                         // Audit-24 #37: QUERYPARAM form.
                         val queryParam =
-                            parseOptionalStringAttr(line, REGEX_QUERYPARAM, variableDefinitions)
+                            parseOptionalStringAttr(line, "QUERYPARAM", variableDefinitions)
                         if (queryParam != null) {
                             runCatching { Url(baseUri).parameters[queryParam] }
                                 .getOrNull()
@@ -1779,7 +1783,7 @@ object HlsPlaylistParser {
                 val keyFormat: String =
                     parseOptionalStringAttr(
                         line,
-                        REGEX_KEYFORMAT,
+                        "KEYFORMAT",
                         KEYFORMAT_IDENTITY,
                         variableDefinitions
                     )!!
@@ -1787,24 +1791,24 @@ object HlsPlaylistParser {
                     parseDrmSchemeData(line, keyFormat, variableDefinitions)
                 if (schemeData != null) {
                     val method: String =
-                        parseStringAttr(line, REGEX_METHOD, variableDefinitions)
+                        parseStringAttr(line, "METHOD", variableDefinitions)
                     val scheme: String = parseEncryptionScheme(method)
                     sessionKeyDrmInitData.add(DrmInitData(scheme, arrayOf(schemeData)))
                 }
             } else if (line.startsWith(TAG_STREAM_INF) || isIFrameOnlyVariant) {
-                noClosedCaptions = noClosedCaptions or line.contains(ATTR_CLOSED_CAPTIONS_NONE)
+                noClosedCaptions = noClosedCaptions or (attrValue(line, "CLOSED-CAPTIONS") == "NONE")
                 val roleFlags = if (isIFrameOnlyVariant) C.ROLE_FLAG_TRICK_PLAY else 0
-                val peakBitrate: Int = parseOptionalIntAttr(line, REGEX_BANDWIDTH, 0)
+                val peakBitrate: Int = parseOptionalIntAttr(line, "BANDWIDTH", 0)
                 val averageBitrate: Int =
-                    parseOptionalIntAttr(line, REGEX_AVERAGE_BANDWIDTH, -1)
+                    parseOptionalIntAttr(line, "AVERAGE-BANDWIDTH", -1)
                 val videoRange: String? =
-                    parseOptionalStringAttr(line, REGEX_VIDEO_RANGE, variableDefinitions)
+                    parseOptionalStringAttr(line, "VIDEO-RANGE", variableDefinitions)
                 var codecs: String? =
-                    parseOptionalStringAttr(line, REGEX_CODECS, variableDefinitions)
+                    parseOptionalStringAttr(line, "CODECS", variableDefinitions)
                 val supplementalCodecsStrings: String? =
                     parseOptionalStringAttr(
                         line,
-                        REGEX_SUPPLEMENTAL_CODECS,
+                        "SUPPLEMENTAL-CODECS",
                         variableDefinitions
                     )
                 var supplementalCodecs: String? = null
@@ -1834,7 +1838,7 @@ object HlsPlaylistParser {
                 }
 
                 val resolutionString: String? =
-                    parseOptionalStringAttr(line, REGEX_RESOLUTION, variableDefinitions)
+                    parseOptionalStringAttr(line, "RESOLUTION", variableDefinitions)
                 var width: Int
                 var height: Int
                 if (resolutionString != null) {
@@ -1855,7 +1859,7 @@ object HlsPlaylistParser {
                 }
                 var frameRate: Float = Format.NO_VALUE.toFloat()
                 val frameRateString: String? =
-                    parseOptionalStringAttr(line, REGEX_FRAME_RATE, variableDefinitions)
+                    parseOptionalStringAttr(line, "FRAME-RATE", variableDefinitions)
                 if (frameRateString != null) {
                     // Audit-15 #5: the regex accepts "1.2.3"
                     // or "." — a raw toFloat() threw
@@ -1866,19 +1870,19 @@ object HlsPlaylistParser {
                         ?: Format.NO_VALUE.toFloat()
                 }
                 val videoGroupId: String? =
-                    parseOptionalStringAttr(line, REGEX_VIDEO, variableDefinitions)
+                    parseOptionalStringAttr(line, "VIDEO", variableDefinitions)
                 val audioGroupId: String? =
-                    parseOptionalStringAttr(line, REGEX_AUDIO, variableDefinitions)
+                    parseOptionalStringAttr(line, "AUDIO", variableDefinitions)
                 val subtitlesGroupId: String? =
-                    parseOptionalStringAttr(line, REGEX_SUBTITLES, variableDefinitions)
+                    parseOptionalStringAttr(line, "SUBTITLES", variableDefinitions)
                 val closedCaptionsGroupId: String? =
-                    parseOptionalStringAttr(line, REGEX_CLOSED_CAPTIONS, variableDefinitions)
+                    parseOptionalStringAttr(line, "CLOSED-CAPTIONS", variableDefinitions)
                 val url: Url
                 if (isIFrameOnlyVariant) {
                     url =
                         UrlUtil.resolveToUrl(
                             baseUri,
-                            parseStringAttr(line, REGEX_URI, variableDefinitions)
+                            parseStringAttr(line, "URI", variableDefinitions)
                         )
                 } else {
                     // Audit-25 #32: sloppy servers put blank
@@ -1961,9 +1965,9 @@ object HlsPlaylistParser {
         for (i in mediaTags.indices) {
             line = mediaTags[i]
             val groupId: String =
-                parseOptionalStringAttr(line, REGEX_GROUP_ID, variableDefinitions) ?: ""
+                parseOptionalStringAttr(line, "GROUP-ID", variableDefinitions) ?: ""
             val name: String =
-                parseOptionalStringAttr(line, REGEX_NAME, variableDefinitions)
+                parseOptionalStringAttr(line, "NAME", variableDefinitions)
                     ?: groupId.ifEmpty { "rendition-$i" }
             var formatBuilder = Format(
                 id = "$groupId:$name",
@@ -1972,19 +1976,19 @@ object HlsPlaylistParser {
                 label = name,
                 language = parseOptionalStringAttr(
                     line,
-                    REGEX_LANGUAGE,
+                    "LANGUAGE",
                     variableDefinitions
                 ),
                 containerMimeType = MimeTypes.APPLICATION_M3U8,
             )
 
             val referenceUrl: String? =
-                parseOptionalStringAttr(line, REGEX_URI, variableDefinitions)
+                parseOptionalStringAttr(line, "URI", variableDefinitions)
             val url: Url? =
                 if (referenceUrl == null) null else UrlUtil.resolveToUrl(baseUri, referenceUrl)
             //val metadata =
             //    Metadata(HlsTrackMetadataEntry(groupId, name, emptyList<T>()))
-            when (parseOptionalStringAttr(line, REGEX_TYPE, variableDefinitions)
+            when (parseOptionalStringAttr(line, "TYPE", variableDefinitions)
                 ?.uppercase()) {
                 TYPE_VIDEO -> {
                     val variant: Variant? = variantByVideoGroup[groupId]
@@ -2012,7 +2016,7 @@ object HlsPlaylistParser {
                         sampleMimeType = MimeTypes.getMediaMimeType(codecs)
                     }
                     val channelsString: String? =
-                        parseOptionalStringAttr(line, REGEX_CHANNELS, variableDefinitions)
+                        parseOptionalStringAttr(line, "CHANNELS", variableDefinitions)
                     if (channelsString != null) {
                         // Audit-15 #23: unguarded toInt() on
                         // arbitrary quoted text ("abc") threw
@@ -2071,7 +2075,7 @@ object HlsPlaylistParser {
 
                 TYPE_CLOSED_CAPTIONS -> {
                     val instreamId: String =
-                        parseStringAttr(line, REGEX_INSTREAM_ID, variableDefinitions)
+                        parseStringAttr(line, "INSTREAM-ID", variableDefinitions)
                     val accessibilityChannel: Int
                     val sampleMimeType: String
                     if (instreamId.startsWith("CC", ignoreCase = true)) {
