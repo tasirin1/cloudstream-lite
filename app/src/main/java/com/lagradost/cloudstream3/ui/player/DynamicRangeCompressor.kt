@@ -9,7 +9,6 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.exp
-import kotlin.math.ln
 import kotlin.math.pow
 
 /**
@@ -172,26 +171,30 @@ class DynamicRangeCompressor : AudioProcessor {
             out.put(inputBuffer); out.flip(); return
         }
         updateCoefficients()
+        // Audit-26 #40: read the volatile settings once per buffer
+        // and precompute the gain exponent; computeGain used to
+        // run ln()+pow() for EVERY frame above threshold.
         val makeupLinear = dbToLinear(makeupGain)
         val threshLinear = dbToLinear(threshold)
+        val gainExponent = 1f - 1f / ratio
         val bytesPerSample = if (isFloat) 4 else 2
         val frameCount = remaining / (channelCount * bytesPerSample)
-        if (isFloat) processFloat(inputBuffer, out, frameCount, threshLinear, makeupLinear)
-        else processShort(inputBuffer, out, frameCount, threshLinear, makeupLinear)
+        if (isFloat) processFloat(inputBuffer, out, frameCount, threshLinear, makeupLinear, gainExponent)
+        else processShort(inputBuffer, out, frameCount, threshLinear, makeupLinear, gainExponent)
         out.flip()
     }
 
     /** Processes PCM_FLOAT frames. Two-pass: peak detection then gain application. */
     private fun processFloat(
         input: ByteBuffer, out: ByteBuffer,
-        frameCount: Int, threshLinear: Float, makeupLinear: Float
+        frameCount: Int, threshLinear: Float, makeupLinear: Float, gainExponent: Float
     ) {
         repeat(frameCount) {
             val frameStart = input.position()
             var peak = 0f
             repeat(channelCount) { val s = input.getFloat(); val a = if (s < 0f) -s else s; if (a > peak) peak = a }
             advanceEnvelope(peak)
-            val gain = computeGain(threshLinear) * makeupLinear
+            val gain = computeGain(threshLinear, gainExponent) * makeupLinear
             input.position(frameStart)
             // Audit-14 #22: clamp like the PCM16 path — float
             // samples far above 1.0 (makeup gain goes to +24 dB)
@@ -203,14 +206,14 @@ class DynamicRangeCompressor : AudioProcessor {
     /** Processes PCM_16BIT frames. Two-pass: peak detection then gain application. */
     private fun processShort(
         input: ByteBuffer, out: ByteBuffer,
-        frameCount: Int, threshLinear: Float, makeupLinear: Float
+        frameCount: Int, threshLinear: Float, makeupLinear: Float, gainExponent: Float
     ) {
         repeat(frameCount) {
             val frameStart = input.position()
             var peak = 0f
             repeat(channelCount) { val s = input.getShort() / 32768f; val a = if (s < 0f) -s else s; if (a > peak) peak = a }
             advanceEnvelope(peak)
-            val gain = computeGain(threshLinear) * makeupLinear
+            val gain = computeGain(threshLinear, gainExponent) * makeupLinear
             input.position(frameStart)
             repeat(channelCount) {
                 val s = input.getShort() / 32768f
@@ -262,12 +265,14 @@ class DynamicRangeCompressor : AudioProcessor {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private fun computeGain(threshLinear: Float): Float {
+    private fun computeGain(threshLinear: Float, gainExponent: Float): Float {
+        // Algebraically identical to the dB form:
+        // 10^(-(20*log10(env/thresh) * k)/20) == (env/thresh)^-k
+        // — one pow() per frame instead of ln() + pow().
         return if (envelope <= threshLinear) {
             1f
         } else {
-            val overDb = linearToDb(envelope) - threshold
-            dbToLinear(-(overDb * (1f - 1f / ratio)))
+            (envelope / threshLinear).pow(-gainExponent)
         }
     }
 
@@ -292,6 +297,4 @@ class DynamicRangeCompressor : AudioProcessor {
     }
 
     private fun dbToLinear(db: Float): Float = 10f.pow(db / 20f)
-    private fun linearToDb(linear: Float): Float =
-        if (linear <= 0f) -120f else (20.0 * ln(linear.toDouble()) / ln(10.0)).toFloat()
 }
