@@ -686,8 +686,14 @@ object VideoDownloadManager {
 
                     DownloadActionType.Stop -> {
                         type = DownloadType.IsStopped
-                        stopListener?.invoke()
+                        // Audit-26 #4: clear before invoking —
+                        // the callback cancels jobs, which can
+                        // re-enter this listener; invoking first
+                        // fired it twice (and a throw left it
+                        // armed for the next Stop).
+                        val listener = stopListener
                         stopListener = null
+                        listener?.invoke()
                     }
 
                     DownloadActionType.Resume -> {
@@ -887,8 +893,9 @@ object VideoDownloadManager {
                 }
 
                 if (snapshot.type == DownloadType.IsStopped || snapshot.type == DownloadType.IsFailed) {
-                    stopListener?.invoke()
+                    val listener = stopListener
                     stopListener = null
+                    listener?.invoke()
                 }
 
                 // push all events, this *should* not crash
