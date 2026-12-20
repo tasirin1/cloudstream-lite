@@ -230,10 +230,17 @@ class HomeViewModel : ViewModel() {
     private var onGoingLoad: Job? = null
     private var isCurrentlyLoadingName: String? = null
     private fun loadAndCancel(api: MainAPI) {
-        //println("loaded ${api.name}")
         onGoingLoad?.cancel()
         isCurrentlyLoadingName = api.name
-        onGoingLoad = load(api)
+        // Audit-27: claim the generation HERE, on the caller
+        // thread. load() used to increment homeLoadIndex
+        // inside its async job, so two rapid loads could run
+        // out of order: the older job resumed after the newer
+        // one, cleared/rebuilt expandable and posted its stale
+        // provider over the new home (cancellation alone does
+        // not stop a provider call that ignores it).
+        val generation = ++homeLoadIndex
+        onGoingLoad = load(api, generation)
     }
 
     data class ExpandableHomepageList(
@@ -291,6 +298,10 @@ class HomeViewModel : ViewModel() {
         try {
         repo?.apply {
             waitForHomeDelay()
+            // Audit-27: home reloaded during the delay — repo
+            // is now the NEW provider; expanding the old
+            // section name against it mixes providers.
+            if (loadIndex != homeLoadIndex) return null
 
             expandable[name]?.let { current ->
                 debugAssert({ !current.hasNext }) {
@@ -401,24 +412,16 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    private fun load(api: MainAPI): Job = ioSafe {
-        repo = //if (api != null) {
-            APIRepository(api)
-        //} else {
-        //    autoloadRepo()
-        //}
+    private fun load(api: MainAPI, generation: Int): Job = ioSafe {
+        // Audit-9 #3 / Audit-27: the generation was claimed
+        // synchronously by loadAndCancel; if a newer load has
+        // already claimed the next one, this job is stale
+        // before it even starts — do not touch repo/apiName.
+        if (generation != homeLoadIndex) return@ioSafe
+        repo = APIRepository(api)
 
         _apiName.postValue(repo?.name)
         _randomItems.postValue(listOf())
-
-        // Audit-9 #3: EVERY load() invalidates the previous
-        // generation — Audit-8 #7 only advanced homeLoadIndex on
-        // the Success exit, so the no-homepage early return and
-        // the Failure exit left the old provider's in-flight
-        // expand postable over the new provider's state, and its
-        // sections sitting in the map for a new expand to append
-        // to. Advance + clear up here, before any exit can run.
-        homeLoadIndex++
         expandable.clear()
 
         if (repo?.hasMainPage != true) {
@@ -436,7 +439,12 @@ class HomeViewModel : ViewModel() {
         // cancel the current preview expand as that is no longer relevant
         addJob?.cancel()
 
-        when (val data = repo?.getMainPage(1, null)) {
+        val data = repo?.getMainPage(1, null)
+        // Audit-27: a newer load claimed the generation while
+        // this fetch was in flight — drop the stale result
+        // instead of clearing/posting over the new home.
+        if (generation != homeLoadIndex) return@ioSafe
+        when (data) {
             is Resource.Success -> {
                 try {
                     // Generation advanced + map cleared at the top
@@ -473,7 +481,6 @@ class HomeViewModel : ViewModel() {
                     // preview (or a hung provider call).
                     _page.postValue(Resource.Success(expandableSnapshot()))
 
-                    val generation = homeLoadIndex
                     addJob?.cancel()
                     addJob = ioSafe {
                         if (items.isNotEmpty()) {
@@ -510,7 +517,9 @@ class HomeViewModel : ViewModel() {
                         }
                     }
                 } catch (e: Exception) {
-                    _randomItems.postValue(emptyList())
+                    if (generation == homeLoadIndex) {
+                        _randomItems.postValue(emptyList())
+                    }
                     logError(e)
                 }
             }
@@ -524,7 +533,9 @@ class HomeViewModel : ViewModel() {
 
             else -> Unit
         }
-        isCurrentlyLoadingName = null
+        if (generation == homeLoadIndex) {
+            isCurrentlyLoadingName = null
+        }
     }
 
     fun click(callback: SearchClickCallback) {
