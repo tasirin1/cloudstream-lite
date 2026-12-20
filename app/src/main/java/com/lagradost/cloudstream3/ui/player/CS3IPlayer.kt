@@ -911,21 +911,23 @@ class CS3IPlayer : IPlayer {
                 if (existing != null && builtCacheSize == cacheSize) {
                     return@synchronized existing
                 }
-                // Audit-15 #9: build the replacement FIRST.
-                // The Audit-14 #54 version released the old
-                // cache before building, so a failed rebuild
-                // (disk full, locked dir) destroyed a working
-                // cache. Only swap on success; on failure the
-                // old cache keeps serving.
+                // Audit-27: release the old cache BEFORE
+                // building the replacement. Both live on the
+                // same directory, so building first (Audit-15
+                // #9) collided with the live cache's lock and
+                // the size change silently never applied.
+                // On failure clear the reference so the next
+                // load retries instead of serving a released
+                // cache.
+                existing?.release()
+                simpleCache = null
+                builtCacheSize = -1L
                 val built = getCache(context, cacheSize)
                 if (built != null) {
-                    existing?.release()
                     simpleCache = built
                     builtCacheSize = cacheSize
-                    built
-                } else {
-                    existing
                 }
+                built
             }
         }
 
