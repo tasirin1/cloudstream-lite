@@ -98,14 +98,42 @@ object HlsPlaylistParser {
         return result
     }
 
+    // Audit-27 (Sedang): attrValue re-parsed the whole
+    // attribute list for EVERY attribute lookup — a variant
+    // line is queried ~10 times and a media tag more, so a
+    // big master playlist paid quadratic parse churn.
+    // Cache the last line's map in one immutable holder
+    // behind a volatile reference: concurrent parses may
+    // duplicate a parse, never read a mismatched pair.
+    private class CachedAttrMap(
+        val line: String,
+        val map: Map<String, String>,
+    )
+
+    @kotlin.concurrent.Volatile
+    private var cachedAttrMap: CachedAttrMap? = null
+
+    private fun attrMapFor(line: String): Map<String, String> {
+        val cached = cachedAttrMap
+        if (cached != null && (cached.line === line || cached.line == line)) {
+            return cached.map
+        }
+        val map = parseAttrMap(line)
+        cachedAttrMap = CachedAttrMap(line, map)
+        return map
+    }
+
+    private val RESOLUTION_REGEX = Regex("\\d+x\\d+")
+    private val INSTREAM_ID_REGEX = Regex("(?i)(CC|SERVICE)\\d+")
+
     private fun attrValue(line: String, attr: String): String? {
-        val value = parseAttrMap(line)[attr] ?: return null
+        val value = attrMapFor(line)[attr] ?: return null
         // Preserve the old regexes' value validation.
         return when (attr) {
             "BANDWIDTH", "AVERAGE-BANDWIDTH" ->
                 value.takeIf { it.isNotEmpty() && it.all { c -> c.isDigit() } }
             "RESOLUTION" -> value.takeIf {
-                Regex("\\d+x\\d+").matches(it)
+                RESOLUTION_REGEX.matches(it)
             }
             "FRAME-RATE" -> value.takeIf { it.toFloatOrNull() != null }
             "VIDEO-RANGE" -> value.takeIf { it in setOf("SDR", "PQ", "HLG") }
@@ -122,7 +150,7 @@ object HlsPlaylistParser {
                 )
             }
             "INSTREAM-ID" -> value.takeIf {
-                Regex("(?i)(CC|SERVICE)\\d+").matches(it)
+                INSTREAM_ID_REGEX.matches(it)
             }
             else -> value
         }
@@ -1101,6 +1129,13 @@ object HlsPlaylistParser {
     // parser's ParserException contract (Audit-17 #1 closed
     // the comma case; the payload itself was still raw).
     private fun decodeDrmDataUriPayload(payload: String): ByteArray {
+        // Audit-27 (Sedang): a PSSH payload is kilobytes;
+        // cap the base64 before decoding megabytes of it.
+        if (payload.length > 1_000_000) {
+            throw ParserException.createForMalformedManifest(
+                "DRM data URI payload too large", null
+            )
+        }
         return try {
             base64DecodeArray(payload)
         } catch (e: IllegalArgumentException) {
@@ -1781,6 +1816,12 @@ object HlsPlaylistParser {
                 // tags.
                 if (mediaTags.size < 2048) mediaTags.add(line)
             } else if (line.startsWith(TAG_SESSION_KEY)) {
+                // Audit-27 (Sedang): session keys were
+                // retained (and their base64 payloads
+                // decoded) without bound — a master naming
+                // 100k of them allocated 100k DRM init
+                // blobs. Real playlists carry a handful.
+                if (sessionKeyDrmInitData.size >= 64) continue
                 val keyFormat: String =
                     parseOptionalStringAttr(
                         line,
