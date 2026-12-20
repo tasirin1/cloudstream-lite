@@ -217,9 +217,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
             searchViewModel.searchAndCancel(
                 query = query,
-                providersActive = notFilteredBySelectedTypes.filter { (_, types) ->
-                    types?.any { selectedSearchTypes.contains(it) } == true
-                }.ifEmpty { notFilteredBySelectedTypes }.map { it.first }.toSet()
+                // Empty selectedApis is the persisted
+                // "all providers" sentinel -> null. A non-empty
+                // selection filtering to zero stays empty =
+                // search none, never sweep all (#80).
+                providersActive = if (selectedApis.isEmpty()) null else
+                    notFilteredBySelectedTypes.filter { (_, types) ->
+                        types?.any { selectedSearchTypes.contains(it) } == true
+                    }.ifEmpty { notFilteredBySelectedTypes }.map { it.first }.toSet()
             )
         }
     }

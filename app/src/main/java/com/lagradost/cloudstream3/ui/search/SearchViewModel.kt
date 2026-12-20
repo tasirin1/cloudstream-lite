@@ -97,7 +97,10 @@ class SearchViewModel : ViewModel() {
 
     fun searchAndCancel(
         query: String,
-        providersActive: Set<String> = setOf(),
+        // Audit-26 #80: null = all providers, empty = NONE.
+        // Empty used to mean "all", so a selection that
+        // filtered down to zero providers swept every provider.
+        providersActive: Set<String>? = null,
         ignoreSettings: Boolean = false,
         isQuickSearch: Boolean = false,
     ) {
@@ -280,7 +283,7 @@ class SearchViewModel : ViewModel() {
 
     private fun search(
         query: String,
-        providersActive: Set<String>,
+        providersActive: Set<String>?,
         ignoreSettings: Boolean = false,
         isQuickSearch: Boolean = false,
     ) =
@@ -321,7 +324,7 @@ class SearchViewModel : ViewModel() {
 
             withContext(Dispatchers.IO) { // This interrupts UI otherwise
                 repos.filter { a ->
-                    (ignoreSettings || (providersActive.isEmpty() || providersActive.contains(a.name))) && (!isQuickSearch || a.hasQuickSearch)
+                    (ignoreSettings || providersActive == null || providersActive.contains(a.name)) && (!isQuickSearch || a.hasQuickSearch)
                 }.amapLimited(6) { a -> // Perf #3: search providers in waves of 6, results still complete and posted as they arrive
                     val search = if (isQuickSearch) a.quickSearch(query) else a.search(query, 1)
                     if (currentSearchIndex != currentIndex) return@amapLimited
