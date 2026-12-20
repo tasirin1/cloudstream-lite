@@ -8,6 +8,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -103,12 +104,25 @@ data class SingleActiveQuery(
     private var job: Job? = null,
     private val mutex: Mutex = Mutex(),
 ) {
+    // Audit-27: generation claimed under the mutex, but the
+    // cancel+join of the previous job happens OUTSIDE it.
+    // Joining while holding the mutex deadlocked whenever the
+    // running block (or its cleanup) called launch()/cancel()
+    // on this same query, and blocked every other caller for
+    // the whole teardown. The generation makes a launch that
+    // was superseded while joining drop itself instead of
+    // overwriting the newer job.
+    private var generation = 0
+
     suspend fun cancel() {
-        mutex.withLock {
-            job?.cancel()
-            job?.join()
+        val previous = mutex.withLock {
+            generation++
+            val old = job
             job = null
+            old
         }
+        previous?.cancel()
+        previous?.join()
     }
 
     suspend fun launch(block: suspend CoroutineScope.() -> Unit) {
@@ -118,14 +132,30 @@ data class SingleActiveQuery(
                 withContext(dispatcher) {
                     block()
                 }
-            } catch (_: Throwable) {
-                //logError(t)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                // Audit-27: do not swallow silently — a failed
+                // repository/plugin update looked exactly like
+                // success. Surface it in the log.
+                println("SingleActiveQuery failed: $t")
             }
         }
+        val (myGeneration, previous) = mutex.withLock {
+            val old = job
+            job = null
+            ++generation to old
+        }
+        // A block re-launching its own query must not join
+        // itself.
+        if (previous != null && previous != currentCoroutineContext()[Job]) {
+            previous.cancel()
+            previous.join()
+        }
         mutex.withLock {
-            job?.cancel()
-            job?.join()
-            job = currentScope.launch(block = obj)
+            if (myGeneration == generation) {
+                job = currentScope.launch(block = obj)
+            }
         }
     }
 }
