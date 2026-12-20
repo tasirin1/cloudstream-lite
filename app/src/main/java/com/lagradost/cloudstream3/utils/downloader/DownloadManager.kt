@@ -225,6 +225,22 @@ object VideoDownloadManager {
     val downloadEvent = Event<Pair<Int, DownloadActionType>>()
     val downloadProgressEvent = Event<Triple<Int, Long, Long>>()
 
+    // Audit-27: notification builds suspend on the poster
+    // fetch, so an IsDownloading/IsPending build started
+    // before Done/Paused could finish after it and post
+    // over the newer state (with Pause/Stop actions for a
+    // finished download). Every build takes a sequence
+    // number at entry; posting is dropped when a newer
+    // build for the same episode already posted. The map
+    // is a bounded LRU of tombstones, like fileInfoCache.
+    private val notificationSeq = java.util.concurrent.atomic.AtomicLong(0)
+    private val latestPostedNotificationSeq =
+        object : LinkedHashMap<Int, Long>(16, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<Int, Long>?
+            ): Boolean = size > 256
+        }
+
     private var hasCreatedNotChannel = false
 
     private fun Context.createNotificationChannel() {
@@ -264,6 +280,7 @@ object VideoDownloadManager {
         hlsTotal: Long? = null,
         bytesPerSecond: Long
     ): Notification? {
+        val seq = notificationSeq.incrementAndGet()
         try {
             // Audit-25 #38: an unknown total used to suppress
             // even the terminal (done/failed/canceled)
@@ -522,6 +539,12 @@ object VideoDownloadManager {
             // tag/id. This function ALSO posted directly below,
             // so every update cost two Binder calls and the
             // second post overwrote the first.
+            // Audit-27: drop stale builds (see notificationSeq).
+            synchronized(latestPostedNotificationSeq) {
+                val latest = latestPostedNotificationSeq[ep.id] ?: 0L
+                if (seq < latest) return null
+                latestPostedNotificationSeq[ep.id] = seq
+            }
             notificationCallback(ep.id, notification)
             return notification
         } catch (e: Exception) {
