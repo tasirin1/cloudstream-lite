@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.utils
 
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.ErrorLoadingException
+import com.lagradost.cloudstream3.amapLimited
 import com.lagradost.cloudstream3.Prerelease
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.extractors.helper.getPublic
@@ -56,6 +57,12 @@ private const val MAX_HLS_PLAYLIST_BYTES = 10_000_000L
 // covers a 10 s segment at ~50 Mbps.
 private const val MAX_HLS_SEGMENT_BYTES = 64_000_000L
 private const val MAX_HLS_KEY_BYTES = 65_536L
+// Audit-27 (Sedang): segment-count and byte-range offset
+// caps for hslLazy (see there). 100k segments is ~55 hours
+// of 2 s segments; an 8 GiB offset covers any single-file
+// VOD while bounding the discard-skip below.
+private const val MAX_HLS_SEGMENTS = 100_000
+private const val MAX_HLS_RANGE_OFFSET = 8L * 1024 * 1024 * 1024
 
 // Audit-26 #16: 429/503 (and 408) are transient — the old
 // code turned every non-2xx into ErrorLoadingException,
@@ -143,6 +150,15 @@ private fun okio.BufferedSource.readBytesSlice(
 ): ByteArray {
     if (length > MAX_HLS_SEGMENT_BYTES) {
         throw ErrorLoadingException("$what exceeds $MAX_HLS_SEGMENT_BYTES bytes")
+    }
+    // Audit-27 (Sedang): skipping discards real network
+    // bytes from a Range-ignoring server; bound it so a
+    // playlist cannot make the device download-and-discard
+    // an unbounded stream per segment.
+    if (skipBytes !in 0..MAX_HLS_RANGE_OFFSET) {
+        throw ErrorLoadingException(
+            "$what range offset $skipBytes out of bounds"
+        )
     }
     try {
         skip(skipBytes)
@@ -298,8 +314,6 @@ object M3u8Helper2 {
             else -> decoded.copyOfRange(decoded.size - 16, decoded.size)
         }
     }
-
-    private val MEDIA_SEQUENCE_REGEX = Regex("#EXT-X-MEDIA-SEQUENCE:(\\d+)")
 
     // Audit-5 #20: single-entry cache for the decoded AES key —
     // decoding ran on every segment. Playlists overwhelmingly
@@ -957,151 +971,31 @@ object M3u8Helper2 {
 
         // This is already a "Media Segments" file
 
-        // Encryption, this is because crunchy uses it
-        var encryptionIv = byteArrayOf()
-        var encryptionData = byteArrayOf()
-
-        // Audit-4 #11: scan EVERY #EXT-X-KEY tag, not just the
-        // first, and actually look at METHOD. The old code treated
-        // any key tag as AES-128: a METHOD=NONE tag (segments are
-        // plain) still flipped the playlist to "encrypted" and
-        // "decrypted" plain segments into garbage, and when a
-        // playlist rotated keys mid-stream, every segment after
-        // the rotation was decrypted with the first key only.
-        val keyRanges = mutableListOf<LazyHlsDownloadData.KeyRange>()
+        // Audit-27 (Sedang): ONE scan collects key events
+        // and segments together (the old code scanned the
+        // playlist twice, fetching each distinct key
+        // sequentially inside the first scan — up to 256
+        // serial round trips). Keys are fetched after the
+        // scan, distinct URLs only, 8-way parallel.
+        // Audit-4 #11 semantics are preserved: every
+        // #EXT-X-KEY tag is honoured by position, METHOD is
+        // checked, and a segment counts only when its URI
+        // line arrives (Audit-7 #37), so a key tag between
+        // #EXTINF and its URI applies to that segment.
+        class KeyEvent(
+            val fromIndex: Int,
+            val url: String?,
+            val iv: ByteArray,
+        )
+        val keyEvents = mutableListOf<KeyEvent>()
+        val distinctKeyUrls = LinkedHashSet<String>()
         var encryptionState = false
-        var keySegmentIndex = 0
-        // Audit-7 #37: see the EXTINF branch of the scan below.
-        var pendingKeyExtinf = false
-        val keyCache = mutableMapOf<String, ByteArray>()
-        for (rawLine in playlistText.lineSequence()) {
-            val line = rawLine.trim().trimStart('\uFEFF')
-            when {
-                line.startsWith("#EXT-X-KEY:") -> {
-                    val attributes = parseHlsAttributes(
-                        line.substringAfter("#EXT-X-KEY:")
-                    )
-                    val method = attributes["METHOD"]
-                        ?: throw IllegalStateException("EXT-X-KEY without a METHOD: $line")
-                    when {
-                        method.equals("NONE", ignoreCase = true) -> {
-                            keyRanges += LazyHlsDownloadData.KeyRange(
-                                fromIndex = keySegmentIndex,
-                                key = byteArrayOf(),
-                                iv = byteArrayOf()
-                            )
-                        }
-
-                        method.equals("AES-128", ignoreCase = true) -> {
-                            val keyUrl = attributes["URI"]
-                                ?.takeIf { it.isNotEmpty() }
-                                ?: throw IllegalStateException("EXT-X-KEY without a URI")
-                            val resolvedKeyUrl =
-                                resolveUrl(playlistStream.streamUrl, keyUrl)
-                            if (!isSecondOrderAllowed(
-                                    playlistStream.streamUrl, resolvedKeyUrl
-                                )
-                            ) throw IllegalStateException(
-                                "Encryption key URL leaves the public internet"
-                            )
-                            // Audit-26 #45: each distinct key URL
-                            // is a fetch; a playlist naming 100k
-                            // of them hung hslLazy fetching keys
-                            // sequentially. Cap distinct fetches
-                            // (rotation reuses the cache).
-                            if (resolvedKeyUrl !in keyCache &&
-                                keyCache.size >= 256
-                            ) throw IllegalStateException(
-                                "Too many distinct HLS encryption keys"
-                            )
-                            val key = keyCache.getOrPut(resolvedKeyUrl) {
-                                val keyResponse = getGuarded(
-                                    resolvedKeyUrl,
-                                    playlistStream.headers,
-                                    playlistStream.streamUrl
-                                ) ?: throw IllegalStateException(
-                                    "Encryption key redirect left the public internet"
-                                )
-                                val keyBody = keyResponse.body
-                                // Audit-4 #12: finally-close, as
-                                // with the segment body.
-                                val keyBytes = try {
-                                    // Audit-25 #21: the status was
-                                    // never checked, so a 403/404
-                                    // error page became the "key"
-                                    // and every segment decrypted
-                                    // to garbage (or failed deep in
-                                    // the cipher with no hint why).
-                                    if (keyResponse.code !in 200..299) {
-                                        throw IllegalStateException(
-                                            "Encryption key answered HTTP ${keyResponse.code}"
-                                        )
-                                    }
-                                    keyBody.source()
-                                        .readBytesBounded(MAX_HLS_KEY_BYTES, "Encryption key")
-                                } finally {
-                                    keyBody.close()
-                                }
-                                // Audit-25 #21: an AES-128 key is
-                                // exactly 16 bytes (RFC 8216
-                                // 4.3.2.4); anything else is an
-                                // error page or a wrong URL, not
-                                // a key to feed the cipher.
-                                if (keyBytes.size != 16) {
-                                    throw IllegalStateException(
-                                        "Encryption key is ${keyBytes.size} bytes, expected 16"
-                                    )
-                                }
-                                keyBytes
-                            }
-                            val iv = parseEncryptionIv(attributes["IV"])
-                            keyRanges += LazyHlsDownloadData.KeyRange(
-                                fromIndex = keySegmentIndex,
-                                key = key,
-                                iv = iv
-                            )
-                            encryptionState = true
-                            if (encryptionData.isEmpty()) {
-                                encryptionData = key
-                                encryptionIv = iv
-                            }
-                        }
-
-                        else -> throw IllegalStateException(
-                            "Unsupported HLS encryption method: $method"
-                        )
-                    }
-                }
-
-                // Audit-7 #37: count a segment only when its
-                // URI line actually arrives — exactly like the
-                // segment scan below (Audit-5 #4). Counting every
-                // #EXTINF: line made one orphan EXTINF (no URI)
-                // shift every later key range by one segment, so
-                // the segment at a key-rotation boundary was
-                // decrypted with its neighbour's key/IV.
-                line.startsWith("#EXTINF:") -> pendingKeyExtinf = true
-
-                !line.startsWith("#") && line.isNotEmpty() -> {
-                    if (pendingKeyExtinf) {
-                        keySegmentIndex++
-                        pendingKeyExtinf = false
-                    }
-                }
-            }
-        }
 
         val relativeUrl = getParentLink(playlistStream.streamUrl)
-        // Audit-5 #4: line-based segment scan. The old
-        // TS_EXTENSION_REGEX demanded the segment URI on the very
-        // next line after #EXTINF:, so a legal intervening tag
-        // (#EXT-X-BYTERANGE in single-file VOD, #EXT-X-PROGRAM-
-        // DATE-TIME) was stored AS the segment URL and the real
-        // segment was dropped — every fetch for such playlists
-        // failed. Now a tag line between #EXTINF: and its URI is
-        // skipped, matching the #EXT-X-KEY scan above (segment
-        // indices stay aligned with the key ranges).
         val allTsList = mutableListOf<TsLink>()
+        // Key-tag count in effect for each segment's init
+        // section; resolved to key bytes after the fetch.
+        val initKeyTags = mutableListOf<Int>()
         var pendingDuration: Double? = null
         var awaitingSegment = false
         // Audit-23 #37: #EXT-X-BYTERANGE applies to the next
@@ -1116,15 +1010,70 @@ object M3u8Helper2 {
         var currentInitUrl: String? = null
         var currentInitStart: Long? = null
         var currentInitLength: Long? = null
-        var currentInitKey: ByteArray? = null
-        var currentInitIv: ByteArray? = null
         var currentInitKeyTag = 0
-        var keyTagCount = 0
+        var currentInitHasKey = false
         var emittedInitKey: String? = null
+        var sawEndList = false
+        var sawVodType = false
+        var mediaSequenceValue = 0
         for (rawLine in playlistText.lineSequence()) {
             val line = rawLine.trim().trimStart('\uFEFF')
             when {
-                line.startsWith("#EXT-X-KEY:") -> keyTagCount++
+                line == "#EXT-X-ENDLIST" -> sawEndList = true
+
+                line.equals(
+                    "#EXT-X-PLAYLIST-TYPE:VOD", ignoreCase = true
+                ) -> sawVodType = true
+
+                line.startsWith("#EXT-X-MEDIA-SEQUENCE:") -> {
+                    mediaSequenceValue = line
+                        .substringAfter("#EXT-X-MEDIA-SEQUENCE:")
+                        .trim().toIntOrNull() ?: mediaSequenceValue
+                }
+
+                line.startsWith("#EXT-X-KEY:") -> {
+                    val attributes = parseHlsAttributes(
+                        line.substringAfter("#EXT-X-KEY:")
+                    )
+                    val method = attributes["METHOD"]
+                        ?: throw IllegalStateException("EXT-X-KEY without a METHOD")
+                    when {
+                        method.equals("NONE", ignoreCase = true) -> {
+                            keyEvents += KeyEvent(
+                                allTsList.size, null, byteArrayOf()
+                            )
+                        }
+                        method.equals("AES-128", ignoreCase = true) -> {
+                            val keyUrl = attributes["URI"]
+                                ?.takeIf { it.isNotEmpty() }
+                                ?: throw IllegalStateException("EXT-X-KEY without a URI")
+                            val resolvedKeyUrl =
+                                resolveUrl(playlistStream.streamUrl, keyUrl)
+                            if (!isSecondOrderAllowed(
+                                    playlistStream.streamUrl, resolvedKeyUrl
+                                )
+                            ) throw IllegalStateException(
+                                "Encryption key URL leaves the public internet"
+                            )
+                            // Audit-26 #45 cap, kept: distinct
+                            // key fetches are bounded.
+                            if (resolvedKeyUrl !in distinctKeyUrls &&
+                                distinctKeyUrls.size >= 256
+                            ) throw IllegalStateException(
+                                "Too many distinct HLS encryption keys"
+                            )
+                            distinctKeyUrls += resolvedKeyUrl
+                            keyEvents += KeyEvent(
+                                allTsList.size, resolvedKeyUrl,
+                                parseEncryptionIv(attributes["IV"])
+                            )
+                            encryptionState = true
+                        }
+                        else -> throw IllegalStateException(
+                            "Unsupported HLS encryption method: $method"
+                        )
+                    }
+                }
 
                 line.startsWith("#EXTINF:") -> {
                     pendingDuration = line.removePrefix("#EXTINF:")
@@ -1137,15 +1086,26 @@ object M3u8Helper2 {
                     // Audit-26 #90: validate here — a huge
                     // length/offset overflowed lastRangeEnd
                     // arithmetic below and wrapped negative.
+                    // Audit-27 (Sedang): offset is also
+                    // capped — an offset near Long.MAX made
+                    // the range-ignoring-server path discard
+                    // (skip) an unbounded stream.
                     val len = value.substringBefore('@').toLongOrNull()
                     val off = value.substringAfter('@', "").toLongOrNull()
                     pendingRangeLength = len?.takeIf {
                         it in 1..MAX_HLS_SEGMENT_BYTES
                     }
-                    pendingRangeOffset = off?.takeIf { it >= 0 }
+                    pendingRangeOffset = off?.takeIf {
+                        it in 0..MAX_HLS_RANGE_OFFSET
+                    }
                     if (len != null && pendingRangeLength == null) {
                         throw IllegalStateException(
                             "Invalid EXT-X-BYTERANGE length: $value"
+                        )
+                    }
+                    if (off != null && pendingRangeOffset == null) {
+                        throw IllegalStateException(
+                            "Invalid EXT-X-BYTERANGE offset: $value"
                         )
                     }
                 }
@@ -1164,18 +1124,42 @@ object M3u8Helper2 {
                             "Init segment URL leaves the public internet"
                         )
                         val range = attributes["BYTERANGE"]
-                        currentInitLength = range?.substringBefore('@')?.toLongOrNull()
-                        currentInitStart = range?.substringAfter('@', "")
+                        val initLen = range?.substringBefore('@')
                             ?.toLongOrNull()
-                            ?: if (currentInitLength != null) 0L else null
-                        val initKeyRange = keyRanges.getOrNull(keyTagCount - 1)
-                        currentInitKey = initKeyRange?.key?.takeIf { it.isNotEmpty() }
-                        currentInitIv = initKeyRange?.iv
-                        currentInitKeyTag = keyTagCount
+                        val initOff = range?.substringAfter('@', "")
+                            ?.toLongOrNull()
+                        // Audit-27 (Sedang): MAP byte range
+                        // was unvalidated (negative/huge
+                        // offset reached the fetch path).
+                        if (initLen != null &&
+                            initLen !in 1..MAX_HLS_SEGMENT_BYTES
+                        ) throw IllegalStateException(
+                            "Invalid EXT-X-MAP byte range: $range"
+                        )
+                        if (initOff != null &&
+                            initOff !in 0..MAX_HLS_RANGE_OFFSET
+                        ) throw IllegalStateException(
+                            "Invalid EXT-X-MAP byte range: $range"
+                        )
+                        currentInitLength = initLen
+                        currentInitStart = initOff
+                            ?: if (initLen != null) 0L else null
+                        currentInitKeyTag = keyEvents.size
+                        currentInitHasKey =
+                            keyEvents.lastOrNull()?.url != null
                     }
                 }
 
                 awaitingSegment && line.isNotEmpty() && !line.startsWith("#") -> {
+                    // Audit-27 (Sedang): segment count cap —
+                    // a 10 MB playlist of tiny entries built
+                    // a ~500k-entry list (and download queue)
+                    // with no bound.
+                    if (allTsList.size >= MAX_HLS_SEGMENTS) {
+                        throw IllegalStateException(
+                            "Too many HLS segments"
+                        )
+                    }
                     val url = resolveUrl(playlistStream.streamUrl, line)
                     if (!isSecondOrderAllowed(playlistStream.streamUrl, url)) {
                         throw IllegalStateException(
@@ -1200,7 +1184,7 @@ object M3u8Helper2 {
                     }
                     val initKey = currentInitUrl?.let {
                         "$it|${currentInitStart}|${currentInitLength}|" +
-                            "${if (currentInitKey != null) currentInitKeyTag else 0}"
+                            "${if (currentInitHasKey) currentInitKeyTag else 0}"
                     }
                     allTsList += TsLink(
                         url = url,
@@ -1211,9 +1195,8 @@ object M3u8Helper2 {
                         initByteRangeStart = currentInitStart,
                         initByteRangeLength = currentInitLength,
                         includeInit = initKey != null && initKey != emittedInitKey,
-                        initKey = currentInitKey,
-                        initIv = currentInitIv
                     )
+                    initKeyTags += currentInitKeyTag
                     if (initKey != null) emittedInitKey = initKey
                     pendingRangeLength = null
                     pendingRangeOffset = null
@@ -1222,16 +1205,76 @@ object M3u8Helper2 {
             }
         }
 
+        // Fetch distinct keys, bounded-parallel (Audit-27).
+        val fetchedKeys: Map<String, ByteArray> =
+            distinctKeyUrls.toList().amapLimited(8) { keyUrl ->
+                val keyResponse = getGuarded(
+                    keyUrl,
+                    playlistStream.headers,
+                    playlistStream.streamUrl
+                ) ?: throw IllegalStateException(
+                    "Encryption key redirect left the public internet"
+                )
+                val keyBody = keyResponse.body
+                val keyBytes = try {
+                    if (keyResponse.code !in 200..299) {
+                        throw IllegalStateException(
+                            "Encryption key answered HTTP ${keyResponse.code}"
+                        )
+                    }
+                    keyBody.source()
+                        .readBytesBounded(MAX_HLS_KEY_BYTES, "Encryption key")
+                } finally {
+                    keyBody.close()
+                }
+                if (keyBytes.size != 16) {
+                    throw IllegalStateException(
+                        "Encryption key is ${keyBytes.size} bytes, expected 16"
+                    )
+                }
+                keyUrl to keyBytes
+            }.toMap()
+
+        val keyRanges = keyEvents.map { event ->
+            LazyHlsDownloadData.KeyRange(
+                fromIndex = event.fromIndex,
+                key = event.url?.let { fetchedKeys[it] }
+                    ?: byteArrayOf(),
+                iv = event.iv
+            )
+        }
+        var encryptionData = byteArrayOf()
+        var encryptionIv = byteArrayOf()
+        for (range in keyRanges) {
+            if (range.key.isNotEmpty()) {
+                encryptionData = range.key
+                encryptionIv = range.iv
+                break
+            }
+        }
+        // Resolve each segment's init-section key now that
+        // key bytes exist (Audit-24 #37 semantics).
+        val resolvedTsList = allTsList.mapIndexed { index, ts ->
+            if (ts.initUrl == null) {
+                ts
+            } else {
+                val range = keyRanges.getOrNull(initKeyTags[index] - 1)
+                ts.copy(
+                    initKey = range?.key?.takeIf { it.isNotEmpty() },
+                    initIv = range?.iv
+                )
+            }
+        }
+
         if (allTsList.isEmpty()) throw IllegalStateException("M3u8 must contains TS files")
 
-        val mediaSequence = MEDIA_SEQUENCE_REGEX.find(playlistText)
-            ?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val mediaSequence = mediaSequenceValue
 
         return LazyHlsDownloadData(
             encryptionData = encryptionData,
             encryptionIv = encryptionIv,
             isEncrypted = encryptionState,
-            allTsLinks = allTsList,
+            allTsLinks = resolvedTsList,
             relativeUrl = relativeUrl,
             headers = playlistStream.headers
         ).apply {
@@ -1243,12 +1286,7 @@ object M3u8Helper2 {
             // live, so its download failed forever after
             // fetching every segment. PLAYLIST-TYPE:VOD is
             // definitive: the playlist will not change.
-            val lines = playlistText.lineSequence()
-                .map { it.trim().trimStart('\uFEFF') }.toList()
-            this.isLive = lines.none { it == "#EXT-X-ENDLIST" } &&
-                lines.none {
-                    it.equals("#EXT-X-PLAYLIST-TYPE:VOD", ignoreCase = true)
-                }
+            this.isLive = !sawEndList && !sawVodType
         }
     }
 
