@@ -153,10 +153,11 @@ object CommonActivity {
     @MainThread
     fun showToast(act: Activity?, message: String?, duration: Int? = null) {
         if (act == null || message == null) {
-            Log.w(TAG, "invalid showToast act = $act message = $message")
+            // Audit-28: toast text (titles, names, errors)
+            // does not belong in logcat.
+            Log.w(TAG, "invalid showToast")
             return
         }
-        Log.i(TAG, "showToast = $message")
 
         try {
             currentToast?.cancel()

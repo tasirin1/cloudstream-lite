@@ -110,6 +110,20 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     // re-submitted every page.
     private var lastPagesSignature: Int? = null
     private var lastTabTitles: List<String?>? = null
+    // Audit-28: pending debounced search runnable + its
+    // SearchView, cleared with the view so a stale query
+    // text cannot re-sort the library after navigation.
+    private var librarySearchCallback: Runnable? = null
+    private var librarySearchView: SearchView? = null
+
+    override fun onDestroyView() {
+        librarySearchCallback?.let { callback ->
+            librarySearchView?.removeCallbacks(callback)
+        }
+        librarySearchCallback = null
+        librarySearchView = null
+        super.onDestroyView()
+    }
 
     override fun pickLayout(): Int? =
         if (isLayout(PHONE)) R.layout.fragment_library else R.layout.fragment_library_tv
@@ -180,6 +194,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             val newText = binding.mainSearch.query.toString()
             libraryViewModel.search(newText)
         }
+        librarySearchCallback = searchCallback
+        librarySearchView = binding.mainSearch
 
         binding.mainSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String?): Boolean {

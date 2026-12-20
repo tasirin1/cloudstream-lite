@@ -113,6 +113,13 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     private val searchViewModel: SearchViewModel by activityViewModels()
     private var bottomSheetDialog: BottomSheetDialog? = null
+    // Audit-28: the filter dialog was a local — destroying
+    // the view (rotation, navigation) left it showing over
+    // the new screen, and its dismiss listener then applied
+    // a stale selection and searched from the dead view's
+    // query text. Track it and cancel it with the view.
+    private var filterDialog: BottomSheetDialog? = null
+    private var filterDialogCancel: (() -> Unit)? = null
 
     private val speechRecognizerLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -143,6 +150,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     override fun onDestroyView() {
         hideKeyboard()
+        filterDialogCancel?.invoke()
+        filterDialogCancel = null
+        filterDialog = null
         bottomSheetDialog?.ownHide()
         activity?.detachBackPressedCallback("SearchFragment")
         super.onDestroyView()
@@ -361,6 +371,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         false
                     )
                 builder.setContentView(selectMainpageBinding.root)
+                filterDialog = builder
                 builder.show()
                 builder.let { dialog ->
                     val previousSelectedApis = selectedApis.toSet()
@@ -448,8 +459,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         dialogCancelled = true
                         dialog.dismissSafe()
                     }
-
-                    cancelBtt?.setOnClickListener {
+                    filterDialogCancel = {
                         dialogCancelled = true
                         dialog.dismissSafe()
                     }
@@ -462,6 +472,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     }
 
                     dialog.setOnDismissListener {
+                        if (filterDialog === dialog) {
+                            filterDialog = null
+                            filterDialogCancel = null
+                        }
                         if (dialogCancelled) {
                             // Audit-13 #10: roll back everything
                             // the dialog already mutated/persisted
