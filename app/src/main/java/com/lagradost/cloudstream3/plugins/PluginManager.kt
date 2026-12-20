@@ -1677,8 +1677,29 @@ object PluginManager {
         val list =
             (getPluginsLocal() + getPluginsOnline()).filter { it.filePath == file.absolutePath }
 
+        // Audit-26 #69: only delete registered plugins or
+        // files inside the plugin folders with a plugin
+        // extension — a stray location string must not become
+        // an arbitrary file delete.
+        val canonical = runCatching { file.canonicalPath }
+            .getOrDefault(file.absolutePath)
+        val inPluginDir = canonical.contains(
+            "${File.separator}$ONLINE_PLUGINS_FOLDER${File.separator}"
+        ) || canonical.contains("${File.separator}plugins${File.separator}")
+        val pluginExt = file.extension.equals("cs3", true) ||
+            file.extension.equals("zip", true)
+        if (list.isEmpty() && !(inPluginDir && pluginExt)) {
+            Log.w(TAG, "Refusing to delete non-plugin path: $canonical")
+            return false
+        }
+
         return try {
             val pluginFile = File(file.absolutePath)
+            // Audit-26 #69: unload BEFORE deleting — beforeUnload
+            // and provider teardown may still touch the file,
+            // and a loaded plugin must not keep serving from a
+            // deleted dex.
+            unloadPlugin(file.absolutePath)
             val deleted = pluginFile.delete()
             // Audit-10 #11: confirm the plugin file is really
             // gone BEFORE touching the .bak — deleting the
@@ -1701,7 +1722,6 @@ object PluginManager {
             if (!inFlightStagingFiles.contains(deleteStaging.absolutePath)) {
                 deleteStaging.delete()
             }
-            unloadPlugin(file.absolutePath)
             list.forEach { deletePluginData(it) }
             // Audit-7 #6: drop the deleted plugin's anchor
             // too — orphaned anchors accumulated forever and
