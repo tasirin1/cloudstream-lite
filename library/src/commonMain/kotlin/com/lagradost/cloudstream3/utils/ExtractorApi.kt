@@ -34,6 +34,8 @@ import com.lagradost.cloudstream3.extractors.D0000d
 import com.lagradost.cloudstream3.extractors.D000dCom
 import com.lagradost.cloudstream3.extractors.DBfilm
 import com.lagradost.cloudstream3.extractors.Dailymotion
+import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
+import com.lagradost.cloudstream3.extractors.helper.resolvePublicHttpUrl
 import com.lagradost.cloudstream3.extractors.DatabaseGdrive
 import com.lagradost.cloudstream3.extractors.DatabaseGdrive2
 import com.lagradost.cloudstream3.extractors.DesuArcg
@@ -970,6 +972,22 @@ suspend fun loadExtractor(
     coroutineScope { ensureActive() }
 
     val currentUrl = unshortenLinkSafe(url)
+    // Audit-25 #42: subtitle URLs are second-order remote
+    // content in every extractor; guard them centrally
+    // here instead of per extractor. A public embed page
+    // may only hand out public subtitle URLs (relative
+    // ones are resolved against the page); a deliberately
+    // LAN-hosted embed keeps its LAN subtitles.
+    val guardedSubtitleCallback: (SubtitleFile) -> Unit = { subtitle ->
+        if (!isPublicHttpUrl(currentUrl)) {
+            subtitleCallback(subtitle)
+        } else {
+            resolvePublicHttpUrl(subtitle.url, currentUrl)?.let { resolved ->
+                subtitle.url = resolved
+                subtitleCallback(subtitle)
+            }
+        }
+    }
     val compareUrl = currentUrl.lowercase().replace(schemaStripRegex, "")
 
     // Snapshot under the lock (audit sesi 15 #7): iterating the live
@@ -988,7 +1006,7 @@ suspend fun loadExtractor(
                 compareUrl[extractorBase.length] in "/?#:")
         ) {
             try {
-                extractor.getUrl(currentUrl, referer, subtitleCallback, callback)
+                extractor.getUrl(currentUrl, referer, guardedSubtitleCallback, callback)
             } catch (e: Exception) {
                 logError(e)
                 // Rethrow if we have timed out
@@ -1044,7 +1062,7 @@ suspend fun loadExtractor(
             ) > 80
         ) {
             try {
-                extractor.getUrl(currentUrl, referer, subtitleCallback, callback)
+                extractor.getUrl(currentUrl, referer, guardedSubtitleCallback, callback)
             } catch (e: Exception) {
                 logError(e)
                 // Rethrow if we have timed out

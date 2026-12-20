@@ -54,6 +54,12 @@ internal fun isPublicHttpUrl(url: String?): Boolean {
         if (first in 0xfc00..0xfdff) return false
         if (first in 0xff00..0xffff) return false
         if (first == 0x2001 && groups[1] == 0x0db8) return false
+        // Audit-25 #42: Teredo 2001:0000::/32 and 6to4
+        // 2002::/16 tunnel an embedded IPv4 (Teredo's is
+        // XOR-obfuscated) — a LAN address in tunnel dress
+        // is still a LAN address. Reject both prefixes.
+        if (first == 0x2001 && groups[1] == 0x0000) return false
+        if (first == 0x2002) return false
         // :: (unspecified) and ::1 (loopback), any spelling
         if (groups.take(7).all { it == 0 } && groups[7] <= 1) return false
         // IPv4-mapped ::ffff:a.b.c.d, any spelling
