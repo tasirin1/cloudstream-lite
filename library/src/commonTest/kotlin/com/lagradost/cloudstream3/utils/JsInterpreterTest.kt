@@ -1433,6 +1433,61 @@ class JsInterpreterTest {
         assertEquals(1.0, num("var r=0; try{r=1}catch(e){r=99} r"))
     }
 
+    // Audit-25 #28: try/finally without catch must rethrow,
+    // finally still runs on every completion path, and an
+    // abrupt finally overrides the pending completion.
+    @Test
+    fun tryFinallyRethrowsAfterFinally() {
+        assertEquals(
+            8.0,
+            num("var r=0; try{ try{throw 7}finally{r=1} }catch(e){r+=e} r")
+        )
+    }
+
+    @Test
+    fun returnAndBreakPassThroughFinally() {
+        assertEquals(
+            3.0,
+            num("var r=0; function f(){ try{return 3}finally{r=9} } var v=f(); v + r - 9")
+        )
+        assertEquals(
+            2.0,
+            num("function f(){ try{throw 1}finally{return 2} } f()")
+        )
+        assertEquals(
+            5.0,
+            num("var r=0; for(var i=0;i<10;i++){ try{break}finally{r=5} } r")
+        )
+    }
+
+    @Test
+    fun catchBindingShadowsAndDestructures() {
+        assertEquals(
+            11.0,
+            num("var e=10; try{throw 1}catch(e){} e + 1")
+        )
+        assertEquals(
+            "oops",
+            str("var r=''; try{throw {message:'oops'}}catch({message}){r=message} r")
+        )
+    }
+
+    @Test
+    fun runtimeErrorReachesCatch() {
+        assertTrue(bool("var r=false; try{ 5 = 3 }catch(e){ r = e.message.length > 0 } r"))
+    }
+
+    @Test
+    fun finallyReturnDoesNotOverrideBudgetAbort() {
+        assertEquals(
+            Unit,
+            evalJsInternal(
+                "function f(){ try{ while(true){} }finally{ return 1 } } f()",
+                maxInstructions = 1000
+            )
+        )
+    }
+
     @Test
     fun tryCatchThrowString() {
         assertEquals("oops", str("var r=''; try{throw 'oops'}catch(e){r=e} r"))

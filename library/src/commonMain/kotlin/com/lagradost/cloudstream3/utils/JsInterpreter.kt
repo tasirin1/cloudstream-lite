@@ -565,7 +565,13 @@ private data class ForInStmt(val target: Node, val obj: Node, val body: Node, va
 private data class ForOfStmt(val target: Node, val obj: Node, val body: Node, val declared: Boolean) : Node()
 private object BreakStmt : Node()
 private object ContinueStmt : Node()
-private data class TryCatch(val body: List<Node>, val catchParam: String?, val catchBody: List<Node>?, val finallyBody: List<Node>?) : Node()
+private data class TryCatch(
+    val body: List<Node>,
+    val catchParam: String?,
+    val catchBody: List<Node>?,
+    val finallyBody: List<Node>?,
+    val catchPattern: DestructPattern? = null
+) : Node()
 private data class ThrowStmt(val expr: Node) : Node()
 // Audit-23 #18: cases in source order; null test = default.
 private data class SwitchStmt(
@@ -933,11 +939,18 @@ private class Parser(private val lex: Lexer) {
         lex.consume() // "try"
         val body = parseBlock().stmts
         var catchParam: String? = null
+        var catchPattern: DestructPattern? = null
         var catchBody: List<Node>? = null
         if (lex.peek().type == TT.IDENT && lex.peek().raw == "catch") {
             lex.consume()
             if (lex.matchIf(TT.LPAREN)) {
-                catchParam = lex.expect(TT.IDENT).raw
+                // Audit-25 #28: catch binding may destructure
+                // (`catch ({message}) {...}`), not only name.
+                if (lex.peek().type == TT.LBRACE || lex.peek().type == TT.LBRACKET) {
+                    catchPattern = parseDestructPattern()
+                } else {
+                    catchParam = lex.expect(TT.IDENT).raw
+                }
                 lex.expect(TT.RPAREN)
             }
             catchBody = parseBlock().stmts
@@ -945,7 +958,7 @@ private class Parser(private val lex: Lexer) {
         val finallyBody = if (lex.peek().type == TT.IDENT && lex.peek().raw == "finally") {
             lex.consume(); parseBlock().stmts
         } else null
-        return TryCatch(body, catchParam, catchBody, finallyBody)
+        return TryCatch(body, catchParam, catchBody, finallyBody, catchPattern)
     }
 
     private fun parseSwitch(): SwitchStmt {
@@ -2209,23 +2222,59 @@ private class JsInterpreter(
                 Unit
             }
             is TryCatch -> {
-                try {
-                    for (s in node.body) execNode(s, scope)
-                } catch (ts: ThrowSignal) {
-                    if (node.catchBody != null) {
-                        val inner = Scope(scope)
-                        if (node.catchParam != null) inner.define(node.catchParam, ts.value)
-                        for (s in node.catchBody) execNode(s, inner)
+                // Audit-25 #28: JS completion semantics. The old
+                // form swallowed a throw when there was no catch
+                // clause (try/finally ate it), swallowed runtime
+                // errors without ever running the catch clause,
+                // and let a `return` in finally override a host
+                // abort. Now: no catch clause = rethrow after
+                // finally; runtime errors reach catch as an
+                // Error object; return/throw/break/continue from
+                // try or catch pass through finally, and an
+                // abrupt finally overrides them (Kotlin's own
+                // try/finally gives exactly that) — except a
+                // host abort (cancellation / budget), which
+                // finally must not override or even run past.
+                var hostPending: Throwable? = null
+                fun runCatch(value: Any?) {
+                    val inner = Scope(scope)
+                    if (node.catchParam != null) inner.define(node.catchParam, value)
+                    if (node.catchPattern != null) {
+                        bindLoopTarget(node.catchPattern, value, true, inner, inner)
                     }
-                } catch (e: JsCancellationException) {
-                    // CancellationException must never be swallowed by a JS try/catch.
-                    // It must propagate so withTimeout and structured concurrency
-                    // work correctly.
-                    throw e
-                } catch (_: Exception) {
-                    // swallow other exceptions inside try (e.g. runtime errors)
+                    try {
+                        for (s in node.catchBody.orEmpty()) execNode(s, inner)
+                    } catch (e: JsCancellationException) {
+                        hostPending = e; throw e
+                    } catch (e: JsExecutionLimitExceeded) {
+                        hostPending = e; throw e
+                    }
+                }
+                try {
+                    try {
+                        for (s in node.body) execNode(s, scope)
+                    } catch (ts: ThrowSignal) {
+                        if (node.catchBody == null) throw ts
+                        runCatch(ts.value)
+                    } catch (e: JsCancellationException) {
+                        hostPending = e; throw e
+                    } catch (e: JsExecutionLimitExceeded) {
+                        hostPending = e; throw e
+                    } catch (e: Exception) {
+                        if (node.catchBody == null) throw e
+                        runCatch(
+                            JsObject(
+                                mutableMapOf(
+                                    "name" to "Error",
+                                    "message" to (e.message ?: "")
+                                )
+                            )
+                        )
+                    }
                 } finally {
-                    node.finallyBody?.forEach { execNode(it, scope) }
+                    if (hostPending == null) {
+                        node.finallyBody?.forEach { execNode(it, scope) }
+                    }
                 }
                 Unit
             }
