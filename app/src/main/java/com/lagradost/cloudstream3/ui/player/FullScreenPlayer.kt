@@ -174,13 +174,16 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     protected var playBackCompressorEnabled = false
 
     /** Checks if any top level dialog is open and showing */
-    fun isDialogOpen() =
+    fun isDialogOpen() = isSelectDialogOpen() || isShowingEpisodeOverlay
+
+    /** Dialogs only, without the episode overlay (MENU must
+     * still reach its toggle while the overlay is open). */
+    fun isSelectDialogOpen() =
         selectSourceDialog?.isShowing == true
                 || selectTrackDialog?.isShowing == true
                 || selectSpeedDialog?.isShowing == true
                 || selectSubtitlesDialog?.isShowing == true
                 || selectCompressorDialog?.isShowing == true
-                || isShowingEpisodeOverlay
 
     private fun scheduleMetadataVisibility() {
         val metadataScrim = playerBinding?.playerMetadataScrim ?: return
@@ -1228,6 +1231,20 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 KeyEvent.KEYCODE_B, KeyEvent.KEYCODE_NUMPAD_1, KeyEvent.KEYCODE_CHANNEL_DOWN,
                 -> return true
                 else -> Unit
+            }
+        }
+        // Audit-28 #6: shortcuts used to fire under an open
+        // dialog (S/O/E stacked another dialog, N/B skipped
+        // episodes behind it) and while locked (only DPAD and
+        // MENU checked isLocked). Dialog owns the keys while
+        // open; while locked only unlock + volume pass.
+        if (isSelectDialogOpen()) return null
+        if (isLocked) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_NUMPAD_7, KeyEvent.KEYCODE_7,
+                KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN,
+                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> Unit
+                else -> return true
             }
         }
         // adb shell input keyevent [INT]

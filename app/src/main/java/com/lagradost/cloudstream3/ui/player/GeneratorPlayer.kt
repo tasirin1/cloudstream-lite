@@ -650,6 +650,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         val isSingleProvider = subsProviders.size == 1
 
         val dialog = Dialog(context, R.style.DialogFullscreenPlayer)
+        // Audit-28 #6: track it like the other player dialogs,
+        // or TV shortcuts fired behind the online-sub picker.
+        selectSubtitlesDialog = dialog
         val binding =
             DialogOnlineSubtitlesBinding.inflate(LayoutInflater.from(context), null, false)
         dialog.setContentView(binding.root)
@@ -923,6 +926,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
         dialog.setOnDismissListener {
+            if (selectSubtitlesDialog === dialog) selectSubtitlesDialog = null
             // Audit-13 #24: cancel this dialog's in-flight work.
             subtitleSearchJob?.cancel()
             subtitleApplyJob?.cancel()
