@@ -90,4 +90,16 @@
     <color name="colorPrimaryLavender">#6F55AF</color>
 
     <color name="playIconBackground">#B3000000</color>
+    <color name="amoledModeLight">#121213</color>
+    <color name="boxItemBackground">#161616</color>
+    <color name="colorAccent">#3b65f5</color>
+    <color name="colorPrimaryDark">#3700B3</color>
+    <color name="grayShimmer">#DCDCDC</color>
+    <color name="grayTextColor">#9ba0a4</color>
+    <color name="iconGrayBackground">#1C1C20</color>
+    <color name="primaryBlackBackground">#111111</color>
+    <color name="primaryGrayBackground">#2B2C30</color>
+    <color name="searchColorTransparent">#1AFFFFFF</color>
+    <color name="textColor">#e9eaee</color>
+    <color name="transparent">#00000000</color>
 </resources>
