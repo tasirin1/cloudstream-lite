@@ -94,14 +94,20 @@ object ApkUpdater {
             md?.update(buffer, 0, read)
 
             transferred += read.toLong()
-            // Audit-4 #8: enforce the manifest's declared size and
-            // an absolute ceiling while copying. Previously the
-            // declared length only drove the progress display, so a
-            // repository could stream unbounded data into the cache
-            // dir and fill the device storage.
-            if (transferred > MAX_PLUGIN_FILE_SIZE_BYTES ||
-                (length != null && transferred > length)
-            ) {
+            // Audit-4 #8: enforce an absolute ceiling while
+            // copying, so a repository cannot stream unbounded
+            // data into the cache dir and fill device storage.
+            // The manifest's declared size is NOT enforced as an
+            // exact limit: the plugin list on screen can be a
+            // stale cached copy while the file at the URL is a
+            // newer, slightly larger build (observed live:
+            // list said v191/112 KB, file was v193/114643 bytes
+            // and every install was rejected). Integrity is the
+            // digest check below plus the ceiling here — the
+            // same policy as the legacy downloadPluginToFile
+            // path. Declared size still drives progress and the
+            // truncated-stream check after the loop.
+            if (transferred > MAX_PLUGIN_FILE_SIZE_BYTES) {
                 throw IOException(
                     "Plugin download exceeded its size limit ($transferred bytes)"
                 )
