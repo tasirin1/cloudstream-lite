@@ -1446,6 +1446,15 @@ object PluginManager {
                     urlPlugins.entries.removeAll { it.value === instance }
                 }
             }
+            // Audit-27: cancellation (e.g. the deferred-load
+            // timeout in DownloadQueueService) is not a load
+            // failure. Swallowing it returned false, marked
+            // deferred plugins loaded, and left a half-loaded
+            // set looking complete. Rollback above still runs.
+            if (e is kotlinx.coroutines.CancellationException) {
+                currentlyLoadingSet.remove(fileName)
+                throw e
+            }
             Log.e(TAG, "Failed to load $file: ${Log.getStackTraceString(e)}")
             showToast(
                 // context.getActivity(), // we are not always on the main thread

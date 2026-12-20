@@ -247,6 +247,8 @@ object AndroidRepositoryManager : RepositoryManager {
         ) {
             try {
                 PluginManager.loadPluginLocked(context, file, data)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Best effort, same as the restore above.
             }
