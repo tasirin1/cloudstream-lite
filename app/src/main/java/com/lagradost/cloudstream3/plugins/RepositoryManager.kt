@@ -287,7 +287,7 @@ object RepositoryManager {
                 // Audit-23 #63: legacy manifest fetch skipped
                 // the HTTPS upgrade every other repo path has.
                 app.get(
-                    convertRawGitUrl(upgradeToHttps(url)),
+                    upgradeToHttps(url),
                     cacheTime = 0, // owner: no silent stale repo config
                     cacheUnit = TimeUnit.MINUTES
                 )
@@ -315,7 +315,7 @@ object RepositoryManager {
             // Audit-5 #12: bounded body, then parse the text.
             val text = readTextBounded(
                 app.get(
-                    convertRawGitUrl(upgradeToHttps(pluginUrls)),
+                    upgradeToHttps(pluginUrls),
                     cacheTime = 0, // owner: no silent stale repo config
                     cacheUnit = TimeUnit.MINUTES
                 )

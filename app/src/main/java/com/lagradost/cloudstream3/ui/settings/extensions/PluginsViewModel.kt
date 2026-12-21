@@ -69,7 +69,10 @@ class PluginsViewModel : ViewModel() {
         // until the app was force-stopped. Access is synchronized:
         // the plain HashMap was mutated from parallel ioSafe
         // coroutines with a check-then-act read.
-        private const val REPOSITORY_CACHE_TTL_MS = 15 * 60 * 1000L
+        // Owner 2026-12-21: no stale plugin list. A 15-min
+        // in-memory cache made updates invisible until the
+        // repo URL changed (new cache key = fresh fetch).
+        private const val REPOSITORY_CACHE_TTL_MS = 0L
 
         private val repositoryCache: MutableMap<String, Pair<Long, List<PluginWrapper>>> =
             java.util.Collections.synchronizedMap(mutableMapOf())

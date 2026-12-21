@@ -92,7 +92,7 @@ object AndroidRepositoryManager : RepositoryManager {
             val parsedRepository = com.lagradost.cloudstream3.utils.AppUtils.parseJson(
                 com.lagradost.cloudstream3.plugins.RepositoryManager.readTextBounded(
                     app.get(
-                        url = convertRawGitUrl(url),
+                        url = url,
                         cacheTime = 0, // owner: no silent stale repo config
                         cacheUnit = TimeUnit.MINUTES
                     )
@@ -124,7 +124,7 @@ object AndroidRepositoryManager : RepositoryManager {
                             // Audit-4 #6: plugin-list URLs from inside the
                             // manifest get the same HTTPS upgrade as the
                             // repository entry URL (Audit-3 #11).
-                            url = convertRawGitUrl(upgradeToHttps(url)),
+                            url = upgradeToHttps(url),
                             cacheTime = 0, // owner: no silent stale repo config
                             cacheUnit = TimeUnit.MINUTES
                         )
@@ -316,7 +316,7 @@ object AndroidRepositoryManager : RepositoryManager {
             val repo = com.lagradost.cloudstream3.utils.AppUtils.parseJson(
                 com.lagradost.cloudstream3.plugins.RepositoryManager
                     .readTextBounded(
-                        app.get(url = convertRawGitUrl(repoUrl), cacheTime = 0)
+                        app.get(url = repoUrl, cacheTime = 0)
                     ) ?: return@withLock null,
                 com.lagradost.cloudstream3.plugins.Repository::class
             )
@@ -327,9 +327,7 @@ object AndroidRepositoryManager : RepositoryManager {
                         com.lagradost.cloudstream3.plugins.RepositoryManager
                             .readTextBounded(
                                 app.get(
-                                    url = convertRawGitUrl(
-                                        upgradeToHttps(listUrl)
-                                    ),
+                                    url = upgradeToHttps(listUrl),
                                     cacheTime = 0
                                 )
                             ) ?: continue,

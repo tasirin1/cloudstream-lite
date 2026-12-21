@@ -1151,6 +1151,15 @@ object PluginManager {
         // old plugins on reinstall. Internal filesDir is
         // deleted with the app and satisfies the Android 14+
         // dex read-only requirement the same way.
+        // Clean legacy copies left in external storage by
+        // pre-v4.9.42 versions; they can outlive uninstall
+        // on some STB/SD setups and resurrect old plugins.
+        try {
+            context.getExternalFilesDir(null)?.let {
+                File(it, "plugins").deleteRecursively()
+            }
+        } catch (_: Exception) {
+        }
         val pluginDirectory = File(context.filesDir, "plugins_local")
         if (!pluginDirectory.exists()) {
             pluginDirectory.mkdirs() // Ensure the plugins directory exists
