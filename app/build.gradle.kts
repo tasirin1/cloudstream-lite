@@ -302,7 +302,6 @@ dependencies {
     implementation(libs.juniversalchardet) // Subtitle Decoding
 
     // UI Stuff
-    implementation(libs.tvprovider)
     implementation(libs.overlappingpanels) // Gestures
     implementation(libs.biometric) // Fingerprint Authentication
     implementation(libs.previewseekbar.media3) // SeekBar Preview

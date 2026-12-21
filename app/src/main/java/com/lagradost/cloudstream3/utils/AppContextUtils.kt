@@ -1,6 +1,5 @@
 package com.lagradost.cloudstream3.utils
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Activity.RESULT_CANCELED
 import android.app.NotificationChannel
@@ -9,11 +8,9 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.database.Cursor
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.media.tv.TvContract.Channels.COLUMN_INTERNAL_PROVIDER_ID
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -27,8 +24,6 @@ import android.view.View.LAYOUT_DIRECTION_LTR
 import android.view.View.LAYOUT_DIRECTION_RTL
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.RequiresApi
-import androidx.annotation.WorkerThread
 import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
 import androidx.core.text.HtmlCompat
@@ -39,10 +34,6 @@ import androidx.navigation.fragment.findNavController
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import androidx.tvprovider.media.tv.PreviewChannelHelper
-import androidx.tvprovider.media.tv.TvContractCompat
-import androidx.tvprovider.media.tv.WatchNextProgram
-import androidx.tvprovider.media.tv.WatchNextProgram.fromCursor
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.gms.common.wrappers.Wrappers
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -59,7 +50,6 @@ import com.lagradost.cloudstream3.MainActivity.Companion.afterRepositoryLoadedEv
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
-import com.lagradost.cloudstream3.isMovieType
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.plugins.RepositoryManager
@@ -72,18 +62,12 @@ import com.lagradost.cloudstream3.ui.settings.extensions.PluginsFragment
 import com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
-import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllResumeStateIds
-import com.lagradost.cloudstream3.utils.DataStoreHelper.getLastWatched
 import com.lagradost.cloudstream3.utils.FillerEpisodeCheck.toClassDir
 import com.lagradost.cloudstream3.utils.JsUnpacker.Companion.load
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
-import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import com.lagradost.cloudstream4.AppSettings
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import okhttp3.Cache
 import java.io.File
-import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STRING_RESUME_WATCHING
 
 object AppContextUtils {
     fun RecyclerView.isRecyclerScrollable(): Boolean {
@@ -109,18 +93,6 @@ object AppContextUtils {
         }, 200)
     }
 
-    //fun Context.deleteFavorite(data: SearchResponse) {
-    //    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-    //    safe {
-    //        val existingId =
-    //            getWatchNextProgramByVideoId(data.url, this).second ?: return@safe
-    //        contentResolver.delete(
-//
-    //            TvContractCompat.buildWatchNextProgramUri(existingId),
-    //            null, null
-    //        )
-    //    }
-    //}
     fun String?.html(): Spanned {
         return getHtmlText(this ?: return "".toSpanned())
     }
@@ -135,51 +107,6 @@ object AppContextUtils {
             logError(e)
             text.toSpanned()
         }
-    }
-
-    /** Get channel ID by name */
-    @SuppressLint("RestrictedApi")
-    private fun buildWatchNextProgramUri(
-        context: Context,
-        card: DataStoreHelper.ResumeWatchingResult,
-        resumeWatching: DownloadObjects.ResumeWatching?
-    ): WatchNextProgram {
-        val isSeries = card.type?.isMovieType() == false
-        val title = if (isSeries) {
-            context.getNameFull(card.name, card.episode, card.season)
-        } else {
-            card.name
-        }
-
-        val builder = WatchNextProgram.Builder()
-            .setEpisodeTitle(title)
-            .setType(
-                if (isSeries) {
-                    TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE
-                } else TvContractCompat.WatchNextPrograms.TYPE_MOVIE
-            )
-            .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
-            .setTitle(title)
-            .setPosterArtUri(card.posterUrl?.toUri())
-            .setIntentUri((card.id?.let {
-                "$APP_STRING_RESUME_WATCHING://$it"
-            } ?: card.url).toUri())
-            .setInternalProviderId(card.url)
-            .setLastEngagementTimeUtcMillis(
-                resumeWatching?.updateTime ?: System.currentTimeMillis()
-            )
-
-        card.watchPos?.let {
-            builder.setDurationMillis(it.duration.toInt())
-            builder.setLastPlaybackPositionMillis(it.position.toInt())
-        }
-
-        if (isSeries)
-            card.episode?.let {
-                builder.setEpisodeNumber(it)
-            }
-
-        return builder.build()
     }
 
     // https://stackoverflow.com/a/67441735/13746422
@@ -212,132 +139,6 @@ object AppContextUtils {
                 this.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
             notificationManager.createNotificationChannel(channel)
-        }
-    }
-
-    @SuppressLint("RestrictedApi")
-    fun getAllWatchNextPrograms(context: Context): Set<Long> {
-        val COLUMN_WATCH_NEXT_ID_INDEX = 0
-        val cursor = context.contentResolver.query(
-            TvContractCompat.WatchNextPrograms.CONTENT_URI,
-            WatchNextProgram.PROJECTION,
-            /* selection = */ null,
-            /* selectionArgs = */ null,
-            /* sortOrder = */ null
-        )
-        val set = mutableSetOf<Long>()
-        cursor?.use {
-            if (it.moveToFirst()) {
-                do {
-                    set.add(cursor.getLong(COLUMN_WATCH_NEXT_ID_INDEX))
-                } while (it.moveToNext())
-            }
-        }
-        return set
-    }
-
-    /**
-     * Find the Watch Next program for given id.
-     * Returns the first instance available.
-     */
-    @SuppressLint("RestrictedApi")
-    // Suppress RestrictedApi due to https://issuetracker.google.com/138150076
-    fun findFirstWatchNextProgram(context: Context, predicate: (Cursor) -> Boolean):
-            Pair<WatchNextProgram?, Long?> {
-        val COLUMN_WATCH_NEXT_ID_INDEX = 0
-//        val COLUMN_WATCH_NEXT_INTERNAL_PROVIDER_ID_INDEX = 1
-//        val COLUMN_WATCH_NEXT_COLUMN_BROWSABLE_INDEX = 2
-
-        val cursor = context.contentResolver.query(
-            TvContractCompat.WatchNextPrograms.CONTENT_URI,
-            WatchNextProgram.PROJECTION,
-            /* selection = */ null,
-            /* selectionArgs = */ null,
-            /* sortOrder = */ null
-        )
-        cursor?.use {
-            if (it.moveToFirst()) {
-                do {
-                    if (predicate(cursor)) {
-                        return fromCursor(cursor) to cursor.getLong(COLUMN_WATCH_NEXT_ID_INDEX)
-                    }
-                } while (it.moveToNext())
-            }
-        }
-        return null to null
-    }
-
-    /**
-     * Query the Watch Next list and find the program with given videoId.
-     * Return null if not found.
-     */
-
-    @RequiresApi(Build.VERSION_CODES.O)
-    @SuppressLint("Range")
-    @Synchronized
-    private fun getWatchNextProgramByVideoId(
-        id: String,
-        context: Context
-    ): Pair<WatchNextProgram?, Long?> {
-        return findFirstWatchNextProgram(context) { cursor ->
-            (cursor.getString(cursor.getColumnIndex(COLUMN_INTERNAL_PROVIDER_ID)) == id)
-        }
-    }
-
-    /** Prevents losing data when removing and adding simultaneously */
-    private val continueWatchingLock = Mutex()
-
-    // https://github.com/googlearchive/leanback-homescreen-channels/blob/master/app/src/main/java/com/google/android/tvhomescreenchannels/SampleTvProvider.java
-    @SuppressLint("RestrictedApi")
-    @Throws
-    @WorkerThread
-    suspend fun Context.addProgramsToContinueWatching(data: List<DataStoreHelper.ResumeWatchingResult>) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val context = this
-        continueWatchingLock.withLock {
-            // A way to get all last watched timestamps
-            val timeStampHashMap = HashMap<Int, DownloadObjects.ResumeWatching>()
-            getAllResumeStateIds()?.forEach { id ->
-                val lastWatched = getLastWatched(id) ?: return@forEach
-                timeStampHashMap[lastWatched.parentId] = lastWatched
-            }
-
-            val currentProgramIds = data.mapNotNull { episodeInfo ->
-                try {
-                    val customId = "${episodeInfo.id}|${episodeInfo.apiName}|${episodeInfo.url}"
-                    val (program, id) = getWatchNextProgramByVideoId(customId, context)
-                    val nextProgram = buildWatchNextProgramUri(
-                        context,
-                        episodeInfo,
-                        timeStampHashMap[episodeInfo.id]
-                    )
-
-                    // If the program is already in the Watch Next row, update it
-                    if (program != null && id != null) {
-                        PreviewChannelHelper(context).updateWatchNextProgram(
-                            nextProgram,
-                            id,
-                        )
-                        id
-                    } else {
-                        PreviewChannelHelper(context)
-                            .publishWatchNextProgram(nextProgram)
-                    }
-                } catch (e: Exception) {
-                    logError(e)
-                    null
-                }
-            }.toSet()
-
-            val allOldPrograms = getAllWatchNextPrograms(context) - currentProgramIds
-
-            // Ensures synced watch next progress by deleting all old programs.
-            allOldPrograms.forEach {
-                context.contentResolver.delete(
-                    TvContractCompat.buildWatchNextProgramUri(it),
-                    null, null
-                )
-            }
         }
     }
 
