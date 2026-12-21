@@ -594,9 +594,6 @@ object PluginManager {
     fun getPluginByUrl(url: String): BasePlugin? =
         synchronized(urlPlugins) { urlPlugins[url] }
 
-    fun hasPluginUrl(url: String): Boolean =
-        synchronized(urlPlugins) { urlPlugins.containsKey(url) }
-
     private val classLoaders: MutableMap<PathClassLoader, BasePlugin> =
         HashMap<PathClassLoader, BasePlugin>()
 

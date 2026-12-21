@@ -19,9 +19,6 @@ open class ConsistentLiveData<T>(initValue : T? = null) : LiveData<T>(initValue)
         return internalValue
     }
 
-    /** If someone want the old behavior then good for them */
-    val postedValue : T? get() = super.getValue()
-
     public override fun postValue(value : T?) {
         super.postValue(value)
         internalValue = value

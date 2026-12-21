@@ -2,13 +2,11 @@ package com.lagradost.cloudstream3.utils
 
 import android.app.Activity
 import android.app.Dialog
-import android.text.Spanned
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
@@ -17,9 +15,7 @@ import androidx.core.view.marginRight
 import androidx.core.view.marginTop
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.lagradost.cloudstream3.R
-import com.lagradost.cloudstream3.databinding.BottomInputDialogBinding
 import com.lagradost.cloudstream3.databinding.BottomSelectionDialogBinding
-import com.lagradost.cloudstream3.databinding.BottomTextDialogBinding
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
@@ -153,46 +149,6 @@ object SingleSelectionHelper {
         }
     }
 
-    private fun Activity?.showInputDialog(
-        binding: BottomInputDialogBinding,
-        dialog: Dialog,
-        value: String,
-        name: String,
-        textInputType: Int?,
-        callback: (String) -> Unit,
-        dismissCallback: () -> Unit
-    ) {
-        if (this == null) return
-
-        val inputView = binding.nginxTextInput
-        val textView = binding.text1
-        val applyButton = binding.applyBtt
-        val cancelButton = binding.cancelBtt
-        val applyHolder = binding.applyBttHolder
-
-        applyHolder.isVisible = true
-        textView.text = name
-
-        if (textInputType != null) {
-            inputView.inputType = textInputType // 16 for website url input type
-        }
-        inputView.setText(value, TextView.BufferType.EDITABLE)
-
-
-        applyButton.setOnClickListener {
-            callback.invoke(inputView.text.toString())  // try to save the setting, using callback
-            dialog.dismissSafe(this)
-        }
-
-        cancelButton.setOnClickListener {  // just dismiss
-            dialog.dismissSafe(this)
-        }
-
-        dialog.setOnDismissListener {
-            dismissCallback.invoke()
-        }
-
-    }
 
     fun Activity?.showMultiDialog(
         items: List<String>,
@@ -323,50 +279,5 @@ object SingleSelectionHelper {
         return builder
     }
 
-    fun Activity.showNginxTextInputDialog(
-        name: String,
-        value: String,
-        textInputType: Int?,
-        dismissCallback: () -> Unit,
-        callback: (String) -> Unit,
-    ) {
-        val builder = BottomSheetDialog(this)
 
-        val binding: BottomInputDialogBinding = BottomInputDialogBinding.inflate(
-            LayoutInflater.from(this)
-        )
-
-        builder.setContentView(binding.root)
-
-        builder.show()
-        showInputDialog(
-            binding,
-            builder,
-            value,
-            name,
-            textInputType,  // type is a uri
-            callback,
-            dismissCallback
-        )
-    }
-
-    fun Activity.showBottomDialogText(
-        title: String,
-        text: Spanned,
-        dismissCallback: () -> Unit
-    ) {
-        val binding = BottomTextDialogBinding.inflate(layoutInflater)
-        val dialog = BottomSheetDialog(this)
-
-        dialog.setContentView(binding.root)
-
-        binding.dialogTitle.text = title
-        binding.dialogText.text = text
-
-        dialog.setOnDismissListener {
-            dismissCallback.invoke()
-        }
-
-        dialog.show()
-    }
 }

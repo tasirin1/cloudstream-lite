@@ -52,8 +52,6 @@ data class PositionEvent(
     /** duration of the entire video */
     val durationMs: Long,
 ) : PlayerEvent() {
-    /** how many ms (+-) we have skipped */
-    val seekMs : Long get() = toMs - fromMs
 }
 
 /** player error when rendering or misc, used to display toast or log */
