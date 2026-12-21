@@ -227,7 +227,11 @@ object DownloadUtils {
             ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
         }
 
-        val status = VideoDownloadManager.downloadThing(
+        // Audit-29 B#16: downloadThing can throw (setupStream
+        // IOException) after deleting the old subtitle — the
+        // restore below only ran on a returned failure status.
+        val status = try {
+            VideoDownloadManager.downloadThing(
             ctx,
             link,
             subtitleName,
@@ -245,9 +249,18 @@ object DownloadUtils {
             // above any real track (the backup above caps at
             // 5 MB) and stops a wrong-URL blob filling disk.
             maximumSize = 10L * 1024 * 1024
-        )
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            logError(t)
+            null
+        }
 
-        if (!status.success && backup != null) {
+        // Audit-29 B#16: a stopped download means delete/stop
+        // cleanup owns the subtitle — restoring would resurrect
+        // it after the user deleted the episode.
+        if (status?.success != true && status?.stopped != true && backup != null) {
             safe {
                 val dir = ctx.getBasePath().first
                     ?.gotoDirectory(folder, createMissingDirectories = true)
