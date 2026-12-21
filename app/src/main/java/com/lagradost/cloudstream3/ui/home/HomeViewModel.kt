@@ -17,7 +17,6 @@ import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.amap
 import com.lagradost.cloudstream3.mvvm.Resource
-import com.lagradost.cloudstream3.mvvm.debugAssert
 import com.lagradost.cloudstream3.mvvm.debugWarning
 import com.lagradost.cloudstream3.mvvm.launchSafe
 import com.lagradost.cloudstream3.mvvm.logError
@@ -285,9 +284,12 @@ class HomeViewModel : ViewModel() {
             if (loadIndex != homeLoadIndex) return null
 
             expandable[name]?.let { current ->
-                debugAssert({ !current.hasNext }) {
-                    "Expand called when not needed"
-                }
+                // Audit-29 E#2: the row adapter's hasNext can
+                // lag one emission behind the final page, so a
+                // scroll at the end fetched one page past the
+                // end (and advanced the counter) instead of
+                // stopping. The ViewModel state is the truth.
+                if (!current.hasNext) return current
 
                 // Audit-28: exact section name only. A name
                 // not in mainPage (synthetic/renamed section)

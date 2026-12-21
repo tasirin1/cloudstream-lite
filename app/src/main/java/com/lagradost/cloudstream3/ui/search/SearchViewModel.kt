@@ -13,7 +13,6 @@ import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.amapLimited
 import com.lagradost.cloudstream3.mvvm.Resource
-import com.lagradost.cloudstream3.mvvm.debugAssert
 import com.lagradost.cloudstream3.mvvm.debugWarning
 import com.lagradost.cloudstream3.mvvm.launchSafe
 import com.lagradost.cloudstream3.ui.APIRepository
@@ -168,8 +167,14 @@ class SearchViewModel : ViewModel() {
         try {
 
         expandableSearches[name]?.let { current ->
-            debugAssert({ !current.hasNext }) {
-                "Expand called when not needed"
+            // Audit-29 E#2: same stale-adapter hasNext race
+            // as HomeViewModel — never fetch past the end.
+            if (!current.hasNext) {
+                return HomeViewModel.ExpandableHomepageList(
+                    HomePageList(name, current.list),
+                    current.currentPage,
+                    false
+                )
             }
 
             val nextPage = current.currentPage + 1
