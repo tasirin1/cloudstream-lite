@@ -28,16 +28,46 @@ class AccountSelectActivity2 : FragmentActivity() {
         var hasLoggedIn: Boolean = false
         const val IS_FROM_MAIN_ACTIVITY = "isFromMainActivity"
         const val IS_EDITING_FROM_MAIN_ACTIVITY = "isEditingFromMainActivity"
+        private const val INTERNAL_LAUNCH_TOKEN = "internalLaunchToken"
+
+        // Audit-29 #D1/E1: this activity is exported (it is
+        // the launcher + deep-link entry), so any app could
+        // set the internal extras above — forcing the
+        // account picker past the logged-in/skip-selection
+        // shortcuts and into edit mode. Internal launches
+        // carry a random in-process token another app
+        // cannot guess; the extras are honoured only with
+        // it. The token rotates per internal launch and is
+        // never persisted or shared.
+        @Volatile
+        private var pendingInternalToken: String? = null
+
+        fun internalLaunchBundle(): Bundle {
+            val token = java.util.UUID.randomUUID().toString()
+            pendingInternalToken = token
+            return Bundle().apply {
+                putBoolean(IS_FROM_MAIN_ACTIVITY, true)
+                putString(INTERNAL_LAUNCH_TOKEN, token)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Audit-29 #D1/E1: see internalLaunchBundle — an
+        // external intent's extras are not trusted.
+        val isInternalLaunch = pendingInternalToken != null &&
+            intent.getStringExtra(INTERNAL_LAUNCH_TOKEN) ==
+            pendingInternalToken
+
         // Are we editing and coming from MainActivity?
-        val isEditingFromMainActivity = intent.getBooleanExtra(IS_EDITING_FROM_MAIN_ACTIVITY, false)
+        val isEditingFromMainActivity = isInternalLaunch &&
+            intent.getBooleanExtra(IS_EDITING_FROM_MAIN_ACTIVITY, false)
 
         // Are we invoked from the main activity to edit it?
-        val isFromMainActivity = intent.getBooleanExtra(IS_FROM_MAIN_ACTIVITY, false)
+        val isFromMainActivity = isInternalLaunch &&
+            intent.getBooleanExtra(IS_FROM_MAIN_ACTIVITY, false)
 
         /**
          * Sometimes we start this activity when we have already logged in
