@@ -27,11 +27,20 @@ class LocalList : SyncAPI() {
     override val syncIdName = SyncIdName.LocalList
 
     override suspend fun library(auth : AuthData?): SyncAPI.LibraryMetadata? {
+        // Audit-29 D#14: every read below keys off the LIVE
+        // currentAccount, so a profile switch mid-load mixed
+        // two profiles' libraries into one list. Bind the
+        // profile and bail (the switch reloads) if it moved.
+        val account = com.lagradost.cloudstream3.utils.DataStoreHelper
+            .currentAccount
         val watchStatusIds = ioWork {
             getAllWatchStateIds()?.map { id ->
                 Pair(id, getResultWatchState(id))
             }
         }?.distinctBy { it.first } ?: return null
+        if (com.lagradost.cloudstream3.utils.DataStoreHelper
+                .currentAccount != account
+        ) return null
 
         val list = ioWork {
             val isTrueTv = isLayout(TV)
@@ -49,7 +58,12 @@ class LocalList : SyncAPI() {
                 emptyMap()
             }
 
-            val watchStatusMap = watchStatusIds.groupBy { it.second.stringRes }.mapValues { group ->
+            // Audit-29 D#14: corrupt/legacy status reads as
+            // NONE and re-added the "None" list baseMap
+            // deliberately excludes.
+            val watchStatusMap = watchStatusIds
+                .filter { it.second != WatchType.NONE }
+                .groupBy { it.second.stringRes }.mapValues { group ->
                 group.value.mapNotNull {
                     getBookmarkedData(it.first)?.toLibraryItem(it.first.toString())
                 }
@@ -73,6 +87,9 @@ class LocalList : SyncAPI() {
 
             result
         }
+        if (com.lagradost.cloudstream3.utils.DataStoreHelper
+                .currentAccount != account
+        ) return null
 
         return LibraryMetadata(
             list.map { LibraryList(txt(it.key), it.value) },
