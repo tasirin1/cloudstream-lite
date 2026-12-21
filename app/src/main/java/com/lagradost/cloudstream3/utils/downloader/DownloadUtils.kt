@@ -347,9 +347,12 @@ object DownloadUtils {
      * */
     internal fun <V> Map<String, V>.appendAndDontOverride(rhs: Map<String, V>): Map<String, V> {
         val out = this.toMutableMap()
-        val current = this.keys.map { it.lowercase() }
+        // Audit-29 B#8: the seen-set was frozen at the LHS keys,
+        // so an RHS carrying both "Referer" and "referer" (or
+        // any case pair) inserted BOTH as duplicate headers.
+        val current = this.keys.mapTo(mutableSetOf()) { it.lowercase() }
         for ((key, value) in rhs) {
-            if (current.contains(key.lowercase())) continue
+            if (!current.add(key.lowercase())) continue
             out[key] = value
         }
         return out
