@@ -124,11 +124,6 @@ class HomeViewModel : ViewModel() {
 
     private var currentPreviewList: List<SearchResponse> = listOf()
 
-    // Audit-5 #41: autoloadRepo() was removed — its only caller
-    // was commented out. (The audit's other two candidates here,
-    // AccountAdapter and AccountSelectLinearItemDecoration, were
-    // verified LIVE via showAccountSelectLinear() and kept.)
-
     private val _availableWatchStatusTypes =
         MutableLiveData<Pair<Set<WatchType>, Set<WatchType>>>()
     val availableWatchStatusTypes: LiveData<Pair<Set<WatchType>, Set<WatchType>>> =
@@ -636,7 +631,6 @@ class HomeViewModel : ViewModel() {
         val requestIndex = ++homeRequestIndex
         return ioSafe {
             if (requestIndex != homeRequestIndex) return@ioSafe
-            //println("trying to load $preferredApiName")
             // Since plugins are loaded in stages this function can get called multiple times.
             // The issue with this is that the homepage may be fetched multiple times while the first request is loading
             // api?.let { expandable[it.name]?.list?.list?.isNotEmpty() } == true
