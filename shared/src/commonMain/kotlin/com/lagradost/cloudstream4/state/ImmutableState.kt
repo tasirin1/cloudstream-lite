@@ -45,18 +45,7 @@ fun <T> sortByInt(keyExtractor: ((T) -> Int)): Comparator<T> {
     }
 }
 
-fun <T> Comparator<T>.rev(): Comparator<T> {
-    return Comparator { c1: T, c2: T ->
-        this@rev.compare(c2, c1)
-    }
-}
 
-/** Helper function to apply updater directly to a specific item instead of doing the get put manually */
-fun <K, V> PersistentMap<K, V>.edit(key: K, updater: V.() -> V): PersistentMap<K, V> {
-    val value = get(key) ?: return this
-    val newValue = updater(value)
-    return putting(key, newValue)
-}
 
 /**
  * **Associative** and **Invertible** derived state of the SearchableData values, useful for
