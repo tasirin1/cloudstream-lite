@@ -338,13 +338,19 @@ class DownloadQueueService : Service() {
                 }
 
                 // The downloads actually displayed to the user with a notification
+                // Audit-29 B#29: counts came from the pre-pop
+                // snapshot — just-started downloads still counted
+                // as queued (and not as active) until the next
+                // emission. Read the post-pop state.
+                val liveInstances = _downloadInstances.value
                 val currentVisualDownloads =
-                    currentDownloads.size + newInstances.count {
-                        currentDownloads.contains(it.downloadQueueWrapper.id)
-                            .not()
+                    currentDownloads.size + liveInstances.count {
+                        !it.isPaused &&
+                            currentDownloads.contains(it.downloadQueueWrapper.id)
+                                .not()
                     }
                 // Just the queue
-                val currentVisualQueue = queue.size
+                val currentVisualQueue = DownloadQueueManager.queue.value.size
 
                 updateNotification(context, currentVisualDownloads, currentVisualQueue)
             }
