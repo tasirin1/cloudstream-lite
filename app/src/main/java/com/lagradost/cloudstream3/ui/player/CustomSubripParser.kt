@@ -99,7 +99,7 @@ class CustomSubripParser : SubtitleParser {
             }
 
             val startTimeUs: Long
-            val endTimeUs: Long
+            var endTimeUs: Long
             val matcher = SUBRIP_TIMING_LINE.matcher(currentLine)
             if (matcher.matches()) {
                 // Audit-10 #18: the timecode groups are
@@ -112,6 +112,9 @@ class CustomSubripParser : SubtitleParser {
                 try {
                     startTimeUs = parseTimecode(matcher,  /* groupOffset= */1)
                     endTimeUs = parseTimecode(matcher,  /* groupOffset= */6)
+                    // Audit-29 A#13: end <= start (broken authoring
+                    // tools) produced negative-duration cues.
+                    if (endTimeUs <= startTimeUs) endTimeUs = startTimeUs + 1_000_000L
                 } catch (_: NumberFormatException) {
                     Log.w(TAG, "Skipping invalid timing: $currentLine")
                     continue
@@ -257,8 +260,11 @@ class CustomSubripParser : SubtitleParser {
 
         // The google devs are useless, this entire class is just to override this
         private const val SUBRIP_TIMECODE = "(?:(\\d+):)?(\\d+):(\\d+)(?:[,.](\\d+))?"
+        // Audit-29 A#13: positioned SRT cues append coordinates
+        // after the end timecode ("X1:10 X2:600 Y1:400 Y2:450");
+        // the anchored pattern rejected the whole cue.
         private val SUBRIP_TIMING_LINE: Pattern =
-            Pattern.compile("\\s*($SUBRIP_TIMECODE)\\s*-->\\s*($SUBRIP_TIMECODE)\\s*")
+            Pattern.compile("\\s*($SUBRIP_TIMECODE)\\s*-->\\s*($SUBRIP_TIMECODE)(\\s+.*)?\\s*")
 
         // NOTE: Android Studio's suggestion to simplify '\\}' is incorrect [internal: b/144480183].
         private val SUBRIP_TAG_PATTERN: Pattern = Pattern.compile("\\{\\\\.*?\\}")
