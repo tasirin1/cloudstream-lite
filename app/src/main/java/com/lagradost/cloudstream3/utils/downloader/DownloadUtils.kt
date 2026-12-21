@@ -66,10 +66,18 @@ object DownloadUtils {
         // large copy never alias.
         maxPx: Int = MAX_BITMAP_PX
     ): Bitmap? = safe {
-        val cacheKey = url + "@" + maxPx +
-            if (headers.isNullOrEmpty()) ""
-            else "#" + headers.entries.sortedBy { it.key }
-                .joinToString("&") { "${it.key}=${it.value}" }
+        // Audit-29 B#9: length-prefixed key parts — joining
+        // headers with &/= let different header sets collide
+        // ({"a":"b&c=d"} vs {"a":"b","c":"d"}), serving a poster
+        // fetched with the wrong headers.
+        val cacheKey = buildString {
+            append(url.length).append(':').append(url)
+            append('@').append(maxPx)
+            headers?.entries?.sortedBy { it.key }?.forEach { (k, v) ->
+                append('#').append(k.length).append(':').append(k)
+                append('=').append(v.length).append(':').append(v)
+            }
+        }
         synchronized(cachedBitmaps) { cachedBitmaps[cacheKey] }?.let {
             return@safe it
         }
