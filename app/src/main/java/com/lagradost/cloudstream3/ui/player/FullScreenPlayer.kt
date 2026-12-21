@@ -285,14 +285,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         playerBinding?.bottomPlayerBar?.post {
             val sView = subView ?: return@post
             val sStyle = CustomDecoder.style
-            val binding = playerBinding ?: return@post
-
-            val move = if (isShowing) minOf(
-                // We do not want to drag down subtitles if the subtitle elevation is large
-                -sStyle.elevation.toPx,
-                // The lib uses Invisible instead of Gone for no reason
-                binding.previewFrameLayout.height - binding.bottomPlayerBar.height
-            ) else -sStyle.elevation.toPx
+            // Slim #13: no preview frame above the bar anymore, so the
+            // subtitle shift is just the configured elevation.
+            val move = -sStyle.elevation.toPx
 
             sView.animateY(move.toFloat())
         }

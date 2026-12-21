@@ -127,7 +127,6 @@ import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.cloudstream3.utils.videoskip.VideoSkipStamp
 import com.lagradost.safefile.SafeFile
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.Serializable
@@ -417,10 +416,10 @@ class GeneratorPlayer : FullScreenPlayer() {
                 ): Bitmap? {
                     // Audit-14 #56: Media3 calls this on every
                     // notification refresh, and each call spawned
-                    // its own detached polling loop (up to 10
-                    // preview decodes) — overlapping calls raced
+                    // its own detached fetch — overlapping calls raced
                     // the same callback. One fetch at a time; the
-                    // in-flight one delivers.
+                    // in-flight one delivers. Slim #13: poster only,
+                    // the preview-thumbnail fallback is gone.
                     if (largeIconJob?.isActive == true) return null
                     largeIconJob = ioSafe {
                         val url = when (val meta = currentMeta) {
@@ -437,25 +436,6 @@ class GeneratorPlayer : FullScreenPlayer() {
                                 callback.onBitmap(urlBitmap)
                                 return@ioSafe
                             }
-                        }
-
-                        // retry several times with a preview in case the preview generator is slow
-                        // Audit-5 #21: this was a repeat(10) whose
-                        // success path used return@repeat — that
-                        // only ended the current iteration, so the
-                        // loop kept going and re-delivered the icon
-                        // every second for the remaining tries. A
-                        // plain while loop with break says exactly
-                        // what it does.
-                        var previewTries = 0
-                        while (previewTries < 10) {
-                            val preview = this@GeneratorPlayer.player.getPreview(0.5f)
-                            if (preview != null) {
-                                callback.onBitmap(preview)
-                                break
-                            }
-                            previewTries++
-                            delay(1000L)
                         }
                     }
 
@@ -594,7 +574,6 @@ class GeneratorPlayer : FullScreenPlayer() {
                 (if (sameEpisode) currentSelectedSubtitles else null) ?: getAutoSelectSubtitle(
                     subtitles, settings = true, downloads = true
                 ),
-                preview = true
             )
         }
 

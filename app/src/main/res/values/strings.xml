@@ -610,8 +610,6 @@
     <string name="sort_release_date_new">Release Date (New to Old)</string>
     <string name="sort_release_date_old">Release Date (Old to New)</string>
     <string name="hide_player_control_names">Hide names of the player\'s controls</string>
-    <string name="preview_seekbar">Seekbar preview</string>
-    <string name="preview_seekbar_desc">Enable preview thumbnail on seekbar</string>
     <string name="no_subtitles_loaded">No subtitles loaded yet</string>
     <string name="backup_path_title">Backup folder location</string>
     <!--confirm exit dialog-->

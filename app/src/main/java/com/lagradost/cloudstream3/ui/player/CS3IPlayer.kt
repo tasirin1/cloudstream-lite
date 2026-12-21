@@ -4,7 +4,6 @@ package com.lagradost.cloudstream3.ui.player
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Looper
 import android.text.SpannableStringBuilder
@@ -227,8 +226,6 @@ class CS3IPlayer : IPlayer {
     var simpleCacheSize = 0L
     var videoBufferMs = 0L
 
-    val imageGenerator = IPreviewGenerator.new()
-
     private val seekActionTime = 30000L
     private val isMediaSeekable
         get() = exoPlayer?.let {
@@ -358,18 +355,6 @@ class CS3IPlayer : IPlayer {
         subtitleHelper.initSubtitles(subView, subHolder, style)
     }
 
-    override fun getPreview(fraction: Float): Bitmap? {
-        return imageGenerator.getPreviewImage(fraction)
-    }
-
-    override fun hasPreview(): Boolean {
-        // No previews on livestreams because the previews get outdated
-        if (exoPlayer?.isCurrentMediaItemDynamic == true) {
-            return false
-        }
-        return imageGenerator.hasPreview()
-    }
-
     override fun loadPlayer(
         context: Context,
         sameEpisode: Boolean,
@@ -379,7 +364,6 @@ class CS3IPlayer : IPlayer {
         subtitles: Set<SubtitleData>,
         subtitle: SubtitleData?,
         autoPlay: Boolean?,
-        preview: Boolean,
     ) {
         Log.i(TAG, "loadPlayer")
         if (sameEpisode) {
@@ -414,24 +398,9 @@ class CS3IPlayer : IPlayer {
 
         if (link != null) {
             // only video support atm
-            (imageGenerator as? PreviewGenerator)?.let { gen ->
-                if (preview) {
-                    gen.load(link, sameEpisode)
-                } else {
-                    gen.clear(sameEpisode)
-                }
-            }
-
             loadOnlinePlayer(context, link)
             reapplyTimeStampsIfSameEpisode(sameEpisode)
         } else if (data != null) {
-            (imageGenerator as? PreviewGenerator)?.let { gen ->
-                if (preview) {
-                    gen.load(context, data, sameEpisode)
-                } else {
-                    gen.clear(sameEpisode)
-                }
-            }
             loadOfflinePlayer(context, data)
             reapplyTimeStampsIfSameEpisode(sameEpisode)
         } else {
@@ -796,7 +765,6 @@ class CS3IPlayer : IPlayer {
     }
 
     override fun release() {
-        imageGenerator.release()
         releasePlayer()
     }
 

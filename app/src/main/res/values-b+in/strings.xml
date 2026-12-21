@@ -502,8 +502,6 @@
     <string name="pref_category_security">Keamanan</string>
     <string name="pref_category_accounts">Akun</string>
     <string name="dismiss">Tutup</string>
-    <string name="preview_seekbar">Pratinjau bilah pencarian</string>
-    <string name="preview_seekbar_desc">Aktifkan pratinjau gambar mini di bilah pencarian</string>
     <string name="hide_player_control_names">Sembunyikan Nama Kontrol Pemain</string>
     <string name="open_downloaded_repo">Buka repositori</string>
     <string name="downloads_empty">Tidak ada unduhan.</string>

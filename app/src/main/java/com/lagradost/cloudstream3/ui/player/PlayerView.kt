@@ -25,7 +25,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
-import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.widget.doOnTextChanged
@@ -35,21 +34,17 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.TimeBar
 import androidx.preference.PreferenceManager
 import androidx.vectordrawable.graphics.drawable.Animatable2Compat
 import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
-import com.github.rubensousa.previewseekbar.PreviewBar
-import com.github.rubensousa.previewseekbar.media3.PreviewTimeBar
-import com.lagradost.cloudstream3.CommonActivity.screenWidth
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
-import com.lagradost.cloudstream3.ui.player.live.LivePreviewTimeBar
+import com.lagradost.cloudstream3.ui.player.live.LiveTimeBar
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
@@ -200,7 +195,7 @@ class PlayerView @JvmOverloads constructor(
     private var timeLeft: TextView? = null
     private var exoPosition: TextView? = null
     private var timeLive: View? = null
-    private var exoProgress: LivePreviewTimeBar? = null
+    private var exoProgress: LiveTimeBar? = null
 
     /** Seek delta used by the basic rew/ffwd click listeners. Read from settings in [initialize]. */
     var seekTime: Long = 10_000L
@@ -253,7 +248,7 @@ class PlayerView @JvmOverloads constructor(
     }
 
     /**
-     * Called once after [bindViews].  Sets up the preview seek-bar, subtitle style listener,
+     * Called once after [bindViews].  Sets up the seek-bar, subtitle style listener,
      * player callbacks and basic controls; then delegates gesture/input setup to [gestureHelper].
      */
     fun initialize() {
@@ -272,84 +267,54 @@ class PlayerView @JvmOverloads constructor(
         )
 
         if (player is CS3IPlayer) {
-            // Preview bar
-            val progressBar: PreviewTimeBar? = exoPlayerView?.findViewById(R.id.exo_progress)
-            exoProgress = progressBar as? LivePreviewTimeBar
-            val previewImageView: ImageView? = exoPlayerView?.findViewById(R.id.previewImageView)
-            val previewFrameLayout: FrameLayout? =
-                exoPlayerView?.findViewById(R.id.previewFrameLayout)
-
-            /** Hide the previewFrameLayout on TV to make the skip op button not float,
-             * as previewFrameLayout is normally invisible */
-            if(isLayout(TV)) {
-                previewFrameLayout?.isVisible = false
-            }
-
-            if (progressBar != null && previewImageView != null && previewFrameLayout != null && !isLayout(TV)) {
-                var resume = false
-                progressBar.addOnScrubListener(object : PreviewBar.OnScrubListener {
-                    override fun onScrubStart(previewBar: PreviewBar?) {
-                        val cs3 = player as? CS3IPlayer ?: return
-                        val hasPreview = cs3.hasPreview()
-                        progressBar.isPreviewEnabled = hasPreview
-                        resume = cs3.getIsPlaying()
-                        if (resume) cs3.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.Player)
-                        // No clashing UI
-                        if (hasPreview) subView?.isVisible = false
-                    }
-
-                    override fun onScrubMove(previewBar: PreviewBar?, progress: Int, fromUser: Boolean) {}
-
-                    override fun onScrubStop(previewBar: PreviewBar?) {
-                        val cs3 = player as? CS3IPlayer ?: return
-                        if (resume) cs3.handleEvent(CSPlayerEvent.Play, PlayerEventSource.Player)
-                        // Delay to prevent the small flicker of subtitle before seeking.
-                        subView?.postDelayed({
-                            // If we are not scrubbing then show subtitles again.
-                            if (previewBar == null || !previewBar.isPreviewEnabled || !previewBar.isShowingPreview) {
-                                subView?.isVisible = true
-                            }
-                        }, 200)
-                    }
-                })
-                progressBar.attachPreviewView(previewFrameLayout)
-                progressBar.setPreviewLoader { currentPosition, max ->
-                    val cs3 = player as? CS3IPlayer ?: return@setPreviewLoader
-                    val bitmap = cs3.getPreview(currentPosition.toFloat().div(max.toFloat()))
-                    previewImageView.isGone = bitmap == null
-                    previewImageView.setImageBitmap(bitmap)
-                }
-            }
+            exoProgress = exoPlayerView?.findViewById(R.id.exo_progress)
 
             subView = exoPlayerView?.findViewById(androidx.media3.ui.R.id.exo_subtitles)
             (player as? CS3IPlayer)?.initSubtitles(subView, subtitleHolder, CustomDecoder.style)
-            (player as? CS3IPlayer)?.let {
-                (it.imageGenerator as? PreviewGenerator)?.params =
-                    ImageParams.new16by9(screenWidth)
-            }
 
             /**
              * This might seam a bit fucky and that is because it is, the seek event is captured twice, once by the player
              * and once by the UI even if it should only be registered once by the UI.
+             *
+             * Slim #13: pause/resume + subtitle hide during scrub moved here from the
+             * removed preview seek-bar listener (non-TV only, as before).
              */
-            exoPlayerView?.findViewById<DefaultTimeBar>(R.id.exo_progress)
-                ?.addListener(object : TimeBar.OnScrubListener {
-                    override fun onScrubStart(timeBar: TimeBar, position: Long) = Unit
-                    override fun onScrubMove(timeBar: TimeBar, position: Long) = Unit
-                    override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
-                        if (canceled) return
-                        val playerDuration = player.getDuration() ?: return
-                        val playerPosition = player.getPosition() ?: return
-                        mainCallback(
-                            PositionEvent(
-                                source = PlayerEventSource.UI,
-                                durationMs = playerDuration,
-                                fromMs = playerPosition,
-                                toMs = position
-                            )
+            var resumeAfterScrub = false
+            exoProgress?.addListener(object : TimeBar.OnScrubListener {
+                override fun onScrubStart(timeBar: TimeBar, position: Long) {
+                    if (isLayout(TV)) return
+                    resumeAfterScrub = player.getIsPlaying()
+                    if (resumeAfterScrub) player.handleEvent(
+                        CSPlayerEvent.Pause, PlayerEventSource.Player
+                    )
+                    // No clashing UI
+                    subView?.isVisible = false
+                }
+
+                override fun onScrubMove(timeBar: TimeBar, position: Long) = Unit
+
+                override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
+                    if (!isLayout(TV)) {
+                        if (resumeAfterScrub) player.handleEvent(
+                            CSPlayerEvent.Play, PlayerEventSource.Player
                         )
+                        resumeAfterScrub = false
+                        // Delay to prevent the small flicker of subtitle before seeking.
+                        subView?.postDelayed({ subView?.isVisible = true }, 200)
                     }
-                })
+                    if (canceled) return
+                    val playerDuration = player.getDuration() ?: return
+                    val playerPosition = player.getPosition() ?: return
+                    mainCallback(
+                        PositionEvent(
+                            source = PlayerEventSource.UI,
+                            durationMs = playerDuration,
+                            fromMs = playerPosition,
+                            toMs = position
+                        )
+                    )
+                }
+            })
 
             // Read seek time and rotation settings.
             try {

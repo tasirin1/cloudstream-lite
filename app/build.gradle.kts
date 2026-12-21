@@ -303,7 +303,6 @@ dependencies {
     // UI Stuff
     implementation(libs.overlappingpanels) // Gestures
     implementation(libs.biometric) // Fingerprint Authentication
-    implementation(libs.previewseekbar.media3) // SeekBar Preview
 
     // Extensions & Other Libs
     implementation(libs.jsoup) // HTML Parser

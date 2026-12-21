@@ -159,13 +159,6 @@ object SettingsPlayerScreen : SearchableSettings {
                         subtitle = stringResource(R.string.rotate_video_desc),
                         icon = painterResource(R.drawable.screen_rotation),
                     ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.player.previewBarEnabled,
-                        enabled = isLayout(PHONE or EMULATOR),
-                        title = stringResource(R.string.preview_seekbar),
-                        subtitle = stringResource(R.string.preview_seekbar_desc),
-                        icon = painterResource(R.drawable.picture_in_picture_center_24px),
-                    ),
                     Preference.PreferenceItem.ListPreference(
                         preference = settings.player.softwareDecoding,
                         title = stringResource(R.string.software_decoding),
