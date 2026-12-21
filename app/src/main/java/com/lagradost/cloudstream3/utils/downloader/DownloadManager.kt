@@ -598,7 +598,17 @@ object VideoDownloadManager {
                 }
             }
 
-            if (!hasCreatedNotChannel) {
+            // Audit-29 B#10: the process-lifetime flag never
+            // noticed the user deleting the channel — every
+            // later notification posted into a missing channel
+            // and vanished. Re-check existence (recreating a
+            // deleted channel restores the user's settings).
+            if (!hasCreatedNotChannel ||
+                (SDK_INT >= Build.VERSION_CODES.O &&
+                    (context.getSystemService(Context.NOTIFICATION_SERVICE)
+                        as? android.app.NotificationManager)
+                        ?.getNotificationChannel(DOWNLOAD_CHANNEL_ID) == null)
+            ) {
                 context.createNotificationChannel()
             }
 
@@ -610,12 +620,16 @@ object VideoDownloadManager {
             // so every update cost two Binder calls and the
             // second post overwrote the first.
             // Audit-27: drop stale builds (see notificationSeq).
+            // Audit-29 B#10: posting must happen inside the
+            // sequence lock — recording the seq then posting
+            // outside let a newer build post first and this
+            // stale one overwrite it.
             synchronized(latestPostedNotificationSeq) {
                 val latest = latestPostedNotificationSeq[ep.id] ?: 0L
                 if (seq < latest) return null
                 latestPostedNotificationSeq[ep.id] = seq
+                notificationCallback(ep.id, notification)
             }
-            notificationCallback(ep.id, notification)
             return notification
         } catch (e: Exception) {
             logError(e)
