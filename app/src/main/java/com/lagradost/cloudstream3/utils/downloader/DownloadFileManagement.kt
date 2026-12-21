@@ -115,7 +115,10 @@ object DownloadFileManagement {
         // downloads keep working through their stored
         // DownloadedFileInfo path; only a re-download lands
         // under the new name.
-        return if (metadata.episode == null && metadata.season == null) {
+        // Audit-29 B#27: episode==null with a season (specials)
+        // also had no disambiguating suffix, so same-name
+        // specials overwrote each other in the show folder.
+        return if (metadata.episode == null) {
             "$base [${metadata.parentId}]"
         } else {
             base
@@ -131,10 +134,16 @@ object DownloadFileManagement {
         // kinda ugly ik
         return sanitizeFilename(
             if (epName == null) {
-                if (season != null) {
-                    "${context.getString(R.string.season)} $season ${context.getString(R.string.episode)} $episode"
-                } else {
-                    "${context.getString(R.string.episode)} $episode"
+                // Audit-29 B#27: null episode interpolated as the
+                // literal text "null" in the file name.
+                when {
+                    season != null && episode != null ->
+                        "${context.getString(R.string.season)} $season ${context.getString(R.string.episode)} $episode"
+                    season != null ->
+                        "${context.getString(R.string.season)} $season"
+                    episode != null ->
+                        "${context.getString(R.string.episode)} $episode"
+                    else -> "file"
                 }
             } else {
                 if (episode != null) {
