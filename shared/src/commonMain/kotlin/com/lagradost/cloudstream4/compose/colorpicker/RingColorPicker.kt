@@ -26,8 +26,6 @@ import kotlin.math.*
  * A ring color picker that allows the user to select a hue by rotating a handle around the ring. The ring is
  * a continuous gradient of colors from red to red.
  *
- * To be able to also control the saturation, use the [CircularColorPicker] composable.
- *
  * @param color The current color
  * @param onColorChange Callback that is called when the color changes
  * @param modifier The modifier to be applied to the color picker
@@ -35,9 +33,6 @@ import kotlin.math.*
  * @param ringStrokeWidth The width of the ring
  * @param thumb The composable that is used to draw the thumb
  * @param onColorChangeFinished Callback that is called when the user finishes changing the color
- *
- * @see CircularColorPicker
- * @see SquareColorPicker
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -67,8 +62,6 @@ fun RingColorPicker(
  * A ring color picker that allows the user to select a hue by rotating a handle around the ring. The ring is
  * a continuous gradient of colors from red to red.
  *
- * To be able to also control the saturation, use the [CircularColorPicker] composable.
- *
  * @param hue The hue of the color
  * @param saturation The saturation of the color
  * @param value The value of the color
@@ -78,9 +71,6 @@ fun RingColorPicker(
  * @param ringStrokeWidth The width of the ring
  * @param thumb The composable that is used to draw the thumb
  * @param onColorChangeFinished Callback that is called when the user finishes changing the color
- *
- * @see CircularColorPicker
- * @see SquareColorPicker
  */
 @Composable
 fun RingColorPicker(

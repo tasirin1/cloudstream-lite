@@ -83,7 +83,6 @@ fun DoubleColorPicker(
  * to prevent the thumb from visually appearing outside the color picker
  * @param onColorChangeFinished Callback that is called when the user finishes changing the color
  *
- * @see CircularColorPicker
  * @see RingColorPicker
  */
 @Composable
