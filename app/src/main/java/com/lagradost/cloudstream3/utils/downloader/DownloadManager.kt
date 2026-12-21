@@ -2147,7 +2147,6 @@ object VideoDownloadManager {
                                 if (overlap >= response.size) return@callback
                                 val trim = if (overlap > 0) overlap.toInt() else 0
                                 val responseSize = response.size - trim
-                                metadata.addBytes(responseSize)
 
                                 if (response.startByte + trim == metadata.bytesWritten) {
                                     // if we are first in the queue then write it directly
@@ -2156,6 +2155,7 @@ object VideoDownloadManager {
                                         trim,
                                         responseSize.toInt()
                                     )
+                                    metadata.addBytes(responseSize)
                                     metadata.addBytesWritten(responseSize)
                                 } else {
                                     // otherwise append to queue, we need to clone the bytes as they will be overridden otherwise
@@ -2175,6 +2175,7 @@ object VideoDownloadManager {
                                             ),
                                             startByte = response.startByte + trim
                                         )
+                                    metadata.addBytes(responseSize)
                                 }
 
                                 while (true) {
@@ -2732,18 +2733,18 @@ object VideoDownloadManager {
                                     pendingData.containsKey(index)
                                 ) return@withLock
                                 val segmentLength = bytes.size.toLong()
-                                // send notification, no matter the actual write order
-                                metadata.addSegment(segmentLength)
 
                                 // directly write the bytes if you are first
                                 if (metadata.hlsWrittenProgress == index) {
                                     fileStream.write(bytes)
 
+                                    metadata.addSegment(segmentLength)
                                     metadata.addBytesWritten(segmentLength)
                                     metadata.setWrittenSegment(index)
                                 } else {
                                     // no need to clone as there will be no modification of this bytearray
                                     pendingData[index] = bytes
+                                    metadata.addSegment(segmentLength)
                                 }
 
                                 // write the cached bytes submitted by other threads
