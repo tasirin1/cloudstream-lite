@@ -222,9 +222,15 @@ object SearchResultBuilder {
 
             is DataStoreHelper.ResumeWatchingResult -> {
                 val pos = card.watchPos?.fixVisual()
-                if (pos != null) {
-                    bar?.max = (pos.duration / 1000).toInt()
-                    bar?.progress = (pos.position / 1000).toInt()
+                // Audit-29 E#10 (bundel Rendah): a stored
+                // negative/huge duration fed ProgressBar a
+                // negative or overflowed max.
+                if (pos != null && pos.duration > 0) {
+                    val maxSec = (pos.duration / 1000)
+                        .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+                    bar?.max = maxSec
+                    bar?.progress = (pos.position / 1000)
+                        .coerceIn(0L, maxSec.toLong()).toInt()
                     bar?.visibility = View.VISIBLE
                 }
                 playImg?.visibility = View.VISIBLE

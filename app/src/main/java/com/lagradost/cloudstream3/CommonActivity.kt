@@ -164,7 +164,14 @@ object CommonActivity {
 
             // custom toasts are deprecated and won't appear when cs3 sets minSDK to api30 (A11)
             val toast = Toast(act)
-            toast.duration = duration ?: Toast.LENGTH_SHORT
+            // Audit-29 E#10 (bundel Rendah): only the two
+            // platform durations exist; anything else (plugin
+            // callers) is treated as long by the platform.
+            toast.duration = if (duration == Toast.LENGTH_LONG) {
+                Toast.LENGTH_LONG
+            } else {
+                Toast.LENGTH_SHORT
+            }
             toast.setGravity(Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM, 0, 5.toPx)
             @Suppress("DEPRECATION")
             toast.view =

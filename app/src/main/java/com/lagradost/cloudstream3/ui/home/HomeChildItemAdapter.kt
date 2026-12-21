@@ -168,8 +168,12 @@ open class HomeChildItemAdapter(
         var maxPosterSize: Int = 0
 
         fun updatePosterSize(context: Context, value: Int? = null) {
-            val scale = value ?: PreferenceManager.getDefaultSharedPreferences(context)
-                ?.getInt(context.getString(R.string.poster_size_key), 0) ?: 0
+            // Audit-29 E#10 (bundel Rendah): clamp to the
+            // slider's range — a restored/corrupt value made
+            // poster sizes negative or screen-sized.
+            val scale = (value ?: PreferenceManager.getDefaultSharedPreferences(context)
+                ?.getInt(context.getString(R.string.poster_size_key), 0) ?: 0)
+                .coerceIn(0, 15)
             // Scale by +10% per step
             val mul = 1.0f + scale * 0.1f
             minPosterSize = (114.toPx.toFloat() * mul).toInt()
