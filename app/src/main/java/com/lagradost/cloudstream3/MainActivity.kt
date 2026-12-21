@@ -182,7 +182,19 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
 
             val errorFile = context.filesDir.resolve("last_error")
             if (errorFile.exists() && errorFile.isFile) {
-                lastError = errorFile.readText(Charset.defaultCharset())
+                // Audit-29 E#8 (bundel Rendah): read bounded —
+                // a huge/corrupt crash log was slurped whole
+                // into memory (and a dialog) on startup.
+                lastError = errorFile.inputStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    var offset = 0
+                    while (offset < buffer.size) {
+                        val read = input.read(buffer, offset, buffer.size - offset)
+                        if (read < 0) break
+                        offset += read
+                    }
+                    String(buffer, 0, offset, Charset.defaultCharset())
+                }
                 errorFile.delete()
             } else {
                 lastError = null
@@ -311,6 +323,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
                         !u.host.isNullOrBlank()
                 }
 
+                // Audit-29 E#8 (bundel Rendah): browsable deep
+                // links are attacker-sized; every branch below
+                // (base64 share payload, search query, repo
+                // URL) assumed a sane length. Real links fit
+                // well inside 16K.
+                if (str != null && str.length > 16 * 1024) return false
                 if (str != null && this != null) {
                     if (safeURI(str)?.scheme.equals("https", ignoreCase = true) &&
                         safeURI(str)?.host.equals("cs.repo", ignoreCase = true) &&
@@ -628,8 +646,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
                     R.id.navigation_download_child,
                     R.id.navigation_download_queue
                 ) -> {
-                    navRailView.menu.findItem(R.id.navigation_downloads).isChecked = true
-                    navView.menu.findItem(R.id.navigation_downloads).isChecked = true
+                    navRailView.menu.findItem(R.id.navigation_downloads)?.isChecked = true
+                    navView.menu.findItem(R.id.navigation_downloads)?.isChecked = true
                 }
 
                 in listOf(
@@ -643,8 +661,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
                     R.id.navigation_settings_extensions,
                     R.id.navigation_settings_plugins,
                 ) -> {
-                    navRailView.menu.findItem(R.id.navigation_settings).isChecked = true
-                    navView.menu.findItem(R.id.navigation_settings).isChecked = true
+                    navRailView.menu.findItem(R.id.navigation_settings)?.isChecked = true
+                    navView.menu.findItem(R.id.navigation_settings)?.isChecked = true
                 }
             }
         }
@@ -1105,7 +1123,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
         }
 
         // overscan
-        val padding = settingsManager.getInt(getString(R.string.overscan_key), 0).toPx
+        // Audit-29 E#8 (bundel Rendah): a corrupt/restored
+        // overscan value padded the whole UI off-screen.
+        val padding = settingsManager.getInt(getString(R.string.overscan_key), 0)
+            .coerceIn(0, 200).toPx
         binding?.homeRoot?.setPadding(padding, padding, padding, padding)
 
         changeStatusBarState(isLayout(EMULATOR))
