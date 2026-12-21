@@ -681,23 +681,36 @@ object VideoDownloadManager {
         // there but existence stays unprovable, fail the attempt
         // (partial + resume package kept) instead of duplicating.
         var foundExists = foundFile?.exists() == true
-        if (foundFile != null && !foundExists && tryResume) {
+        if (foundFile != null && !foundExists) {
             repeat(3) {
                 if (!foundExists) {
                     Thread.sleep(300)
                     foundExists = foundFile.exists() == true
                 }
             }
-            if (!foundExists) {
+            if (!foundExists && tryResume) {
                 throw IOException("Existing download file not reachable")
             }
         }
 
-        val (file, fileLength) = if (foundFile == null || !foundExists) {
+        val (file, fileLength) = if (foundFile == null) {
+            subDir.createFileOrThrow(displayName) to 0L
+        } else if (!foundExists) {
+            // Audit-29 B#11: non-resume used to createFileOrThrow
+            // beside a handle whose exists() was transiently
+            // false — SAF minted "name (1)" and the real file
+            // was orphaned. Delete the handle first; if that
+            // fails the attempt fails instead of duplicating.
+            foundFile.deleteOrThrow()
             subDir.createFileOrThrow(displayName) to 0L
         } else {
             if (tryResume) {
-                foundFile to foundFile.lengthOrThrow()
+                val length = foundFile.lengthOrThrow()
+                // Audit-29 B#11: a negative/unknown length from a
+                // flaky provider read as "not resumable" and the
+                // partial was truncated. Fail the attempt.
+                if (length < 0L) throw IOException("Download file length unknown")
+                foundFile to length
             } else {
                 foundFile.deleteOrThrow()
                 subDir.createFileOrThrow(displayName) to 0L
