@@ -172,12 +172,10 @@ class OpenSubtitlesApi : SubtitleAPI() {
                 val year = featureDetails?.year ?: query.year
                 val type = if ((resSeasonNum ?: 0) > 0) TvType.TvSeries else TvType.Movie
                 val isHearingImpaired = attr.hearingImpaired ?: false
-                //Log.i(TAG, "Result id/name => ${item.id} / $name")
                 item.attributes?.files?.forEach { file ->
                     // Skip files with no id instead of emitting
                     // an entity whose download always fails.
                     val resultData = file.fileId?.toString() ?: return@forEach
-                    //Log.i(TAG, "Result file => ${file.fileId} / ${file.fileName}")
                     results.add(
                         AbstractSubtitleEntities.SubtitleEntity(
                             idPrefix = this.idPrefix,
@@ -223,7 +221,6 @@ class OpenSubtitlesApi : SubtitleAPI() {
                 Pair("file_id", subtitle.data)
             )
         )
-        //Log.i(TAG, "Request headers => ${req.headers}")
         if (req.isSuccessful) {
             AppUtils.tryParseJson<ResultDownloadLink>(req.text)?.let {
                 return it.link?.takeIf { link -> link.isNotBlank() }

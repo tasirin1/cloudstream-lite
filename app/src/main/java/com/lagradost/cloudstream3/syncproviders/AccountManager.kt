@@ -353,31 +353,10 @@ abstract class AccountManager {
         }
 
         init {
-            val data = mutableMapOf<String, Array<AuthData>>()
-            val ids = mutableMapOf<String, Int>()
-            val names = mutableMapOf<String, String?>()
             for (api in allApis) {
-                data.put(api.idPrefix, accounts(api.idPrefix))
-                ids.put(
-                    api.idPrefix,
-                    getKey<Int>(
-                        ACCOUNT_IDS,
-                        "${api.idPrefix}/${DataStoreHelper.currentAccount}",
-                        NONE_ID
-                    ) ?: NONE_ID
-                )
-                names.put(
-                    api.idPrefix,
-                    getKey<String>(
-                        ACCOUNT_ID_NAMES,
-                        "${api.idPrefix}/${DataStoreHelper.currentAccount}",
-                        null
-                    )
-                )
+                cachedAccounts[api.idPrefix] = accounts(api.idPrefix)
             }
-            cachedAccounts.putAll(data)
-            cachedAccountIds.putAll(ids)
-            cachedAccountNames.putAll(names)
+            updateAccountIds()
         }
 
         // I do not want to place this in the init block as JVM initialization order is weird, and it may cause exceptions
@@ -431,7 +410,6 @@ abstract class AccountManager {
             if (minutes < 0) {
                 return completedValue
             }
-            //println("$days $hours $minutes")
             return "${if (days != 0L) "$days" + "d " else ""}${if (hours != 0L) "$hours" + "h " else ""}${minutes}m"
         }
     }

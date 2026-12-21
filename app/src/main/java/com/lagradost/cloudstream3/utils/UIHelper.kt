@@ -607,34 +607,13 @@ object UIHelper {
         }
 
     /**id, stringRes */
-    @SuppressLint("RestrictedApi")
     fun View.popupMenuNoIcons(
         items: List<Pair<Int, Int>>,
         onMenuItemClick: MenuItem.() -> Unit,
-    ): PopupMenu {
-        val ctw = ContextThemeWrapper(context, R.style.PopupMenu)
-        val popup = PopupMenu(
-            ctw,
-            this,
-            Gravity.NO_GRAVITY,
-            androidx.appcompat.R.attr.actionOverflowMenuStyle,
-            0
-        )
-
-        items.forEach { (id, stringRes) ->
-            popup.menu.add(0, id, 0, stringRes)
-        }
-
-        (popup.menu as? MenuBuilder)?.setOptionalIconsVisible(true)
-
-        popup.setOnMenuItemClickListener {
-            it.onMenuItemClick()
-            true
-        }
-
-        popup.show()
-        return popup
-    }
+    ): PopupMenu = popupMenuNoIconsAndNoStringRes(
+        items.map { (id, stringRes) -> id to context.getString(stringRes) },
+        onMenuItemClick
+    )
 
     /**id, string */
     @SuppressLint("RestrictedApi")

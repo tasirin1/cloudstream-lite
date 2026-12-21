@@ -16,6 +16,7 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.NoStateAdapter
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.download.button.DownloadStatusTell
+import com.lagradost.cloudstream3.ui.download.button.PieFetchButton
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
@@ -158,6 +159,38 @@ class DownloadAdapter(
         }
     }
 
+    private fun PieFetchButton.bindDownloadStatus(
+        id: Int,
+        card: VisualDownloadCached,
+        onDone: () -> Unit
+    ) {
+        resetView()
+        val status = getStatus(id, card.currentBytes, card.totalBytes, card.isComplete)
+        if (status == DownloadStatusTell.IsDone) {
+            // We do this here instead if we are finished downloading
+            // so that we can use the value from the view model
+            // rather than extra unneeded disk operations and to prevent a
+            // delay in updating download icon state.
+            setProgress(card.currentBytes, card.totalBytes)
+            applyMetaData(id, card.currentBytes, card.totalBytes, card.isComplete)
+            // We will let the view model handle this
+            doSetProgress = false
+            progressBar.progressDrawable =
+                getDrawableFromStatus(status)
+                    ?.let { ContextCompat.getDrawable(context, it) }
+            onDone()
+        } else {
+            // We need to make sure we restore the correct progress
+            // when we refresh data in the adapter.
+            val drawable = getDrawableFromStatus(status)?.let {
+                ContextCompat.getDrawable(context, it)
+            }
+            statusView.setImageDrawable(drawable)
+            progressBar.progressDrawable =
+                ContextCompat.getDrawable(context, progressDrawable)
+        }
+    }
+
     private fun DownloadHeaderEpisodeBinding.handleChildDownload(
         card: VisualDownloadCached.Header,
         formattedSize: String
@@ -185,33 +218,8 @@ class DownloadAdapter(
             }
         }
 
-        downloadButton.resetView()
-        val status = downloadButton.getStatus(card.child.id, card.currentBytes, card.totalBytes, card.isComplete)
-        if (status == DownloadStatusTell.IsDone) {
-            // We do this here instead if we are finished downloading
-            // so that we can use the value from the view model
-            // rather than extra unneeded disk operations and to prevent a
-            // delay in updating download icon state.
-            downloadButton.setProgress(card.currentBytes, card.totalBytes)
-            downloadButton.applyMetaData(card.child.id, card.currentBytes, card.totalBytes, card.isComplete)
-            // We will let the view model handle this
-            downloadButton.doSetProgress = false
-            downloadButton.progressBar.progressDrawable =
-                downloadButton.getDrawableFromStatus(status)
-                    ?.let { ContextCompat.getDrawable(downloadButton.context, it) }
+        downloadButton.bindDownloadStatus(card.child.id, card) {
             downloadHeaderInfo.text = formattedSize
-        } else {
-            // We need to make sure we restore the correct progress
-            // when we refresh data in the adapter.
-            val drawable = downloadButton.getDrawableFromStatus(status)?.let {
-                ContextCompat.getDrawable(downloadButton.context, it)
-            }
-            downloadButton.statusView.setImageDrawable(drawable)
-            downloadButton.progressBar.progressDrawable =
-                ContextCompat.getDrawable(
-                    downloadButton.context,
-                    downloadButton.progressDrawable
-                )
         }
 
         downloadHeaderInfo.isVisible = true
@@ -292,36 +300,11 @@ class DownloadAdapter(
                 }
             }
 
-            downloadButton.resetView()
-            val status = downloadButton.getStatus(data.id, card.currentBytes, card.totalBytes, card.isComplete)
-            if (status == DownloadStatusTell.IsDone) {
-                // We do this here instead if we are finished downloading
-                // so that we can use the value from the view model
-                // rather than extra unneeded disk operations and to prevent a
-                // delay in updating download icon state.
-                downloadButton.setProgress(card.currentBytes, card.totalBytes)
-                downloadButton.applyMetaData(data.id, card.currentBytes, card.totalBytes, card.isComplete)
-                // We will let the view model handle this
-                downloadButton.doSetProgress = false
-                downloadButton.progressBar.progressDrawable =
-                    downloadButton.getDrawableFromStatus(status)
-                        ?.let { ContextCompat.getDrawable(downloadButton.context, it) }
+            downloadButton.bindDownloadStatus(data.id, card) {
                 downloadChildEpisodeTextExtra.text =
                     formatShortFileSize(
                         downloadChildEpisodeTextExtra.context,
                         maxOf(card.totalBytes, card.currentBytes)
-                    )
-            } else {
-                // We need to make sure we restore the correct progress
-                // when we refresh data in the adapter.
-                val drawable = downloadButton.getDrawableFromStatus(status)?.let {
-                    ContextCompat.getDrawable(downloadButton.context, it)
-                }
-                downloadButton.statusView.setImageDrawable(drawable)
-                downloadButton.progressBar.progressDrawable =
-                    ContextCompat.getDrawable(
-                        downloadButton.context,
-                        downloadButton.progressDrawable
                     )
             }
 
