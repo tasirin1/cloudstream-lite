@@ -1559,7 +1559,7 @@ object PluginManager {
             // do not persist or keep a ghost registration.
             if (unloadRequestedPaths.remove(filePath)) {
                 Log.i(TAG, "Unload requested during load, unloading: $fileName")
-                unloadPlugin(filePath)
+                unloadPluginInternal(filePath, fromLoad = true)
                 currentlyLoadingSet.remove(fileName)
                 return true
             }
@@ -1639,22 +1639,34 @@ object PluginManager {
             if (unloadRequestedPaths.remove(filePath) &&
                 synchronized(plugins) { plugins.containsKey(filePath) }
             ) {
-                unloadPlugin(filePath)
+                unloadPluginInternal(filePath, fromLoad = true)
             }
         }
     }
 
-    fun unloadPlugin(absolutePath: String) {
+    fun unloadPlugin(absolutePath: String) =
+        unloadPluginInternal(absolutePath, fromLoad = false)
+
+    private fun unloadPluginInternal(absolutePath: String, fromLoad: Boolean) {
         Log.i(TAG, "Unloading plugin: $absolutePath")
-        val plugin = synchronized(plugins) { plugins[absolutePath] }
-        if (plugin == null) {
-            // Audit-27: if a load of this path is in flight,
-            // leave a tombstone it consumes after load()
-            // instead of registering a ghost.
-            val loading = synchronized(plugins) {
+        // Audit-29 D#9: the tombstone only landed when the
+        // plugin was NOT yet registered. Once D#3's atomic
+        // claim inserted it (before load() runs), an unload
+        // swept the half-registered providers and returned;
+        // load() then registered the rest and persisted the
+        // record — a ghost. While a load is in flight, an
+        // external unload only leaves the tombstone; the
+        // load itself unloads (fromLoad) after load().
+        if (!fromLoad && synchronized(plugins) {
                 loadingPluginPaths.contains(absolutePath)
             }
-            if (loading) unloadRequestedPaths.add(absolutePath)
+        ) {
+            unloadRequestedPaths.add(absolutePath)
+            Log.i(TAG, "Unload deferred until load finishes: $absolutePath")
+            return
+        }
+        val plugin = synchronized(plugins) { plugins[absolutePath] }
+        if (plugin == null) {
             Log.w(TAG, "Couldn't find plugin $absolutePath")
             return
         }
