@@ -1852,16 +1852,33 @@ object VideoDownloadManager {
             // marked done. The HLS side got its playlist
             // fingerprint in Audit-5 #9; this is the plain-file
             // counterpart.
-            val storedValidator = if (tryResume && stream.startAt > 0) {
+            // Audit-29 #B4: extraInfo carries two formats —
+            // "v1:<validator>" here, "<count>:<bytes>[:<fp>]"
+            // for HLS. removePrefix("v1:") on an HLS
+            // checkpoint yielded the checkpoint itself as a
+            // "validator": with a server validator it merely
+            // mismatched (restart), but with NO server
+            // validator validatorChanged stayed false and the
+            // plain tail was appended onto HLS segments — a
+            // corrupt hybrid marked done. Only a v1: value is
+            // a validator; a foreign format with a partial
+            // present is incompatible content and restarts.
+            val storedExtraInfo = if (tryResume && stream.startAt > 0) {
                 parentId?.let { id ->
                     context.getKey<DownloadedFileInfo>(
                         KEY_DOWNLOAD_INFO, id.toString(), null
-                    )?.extraInfo?.removePrefix("v1:")?.takeIf { it.isNotEmpty() }
+                    )?.extraInfo
                 }
             } else null
-            val validatorChanged = storedValidator != null &&
-                items.contentValidator != null &&
-                storedValidator != items.contentValidator
+            val storedValidator = storedExtraInfo
+                ?.takeIf { it.startsWith("v1:") }
+                ?.removePrefix("v1:")?.takeIf { it.isNotEmpty() }
+            val foreignExtraInfo = storedExtraInfo != null &&
+                !storedExtraInfo.startsWith("v1:")
+            val validatorChanged = foreignExtraInfo ||
+                (storedValidator != null &&
+                    items.contentValidator != null &&
+                    storedValidator != items.contentValidator)
 
             // if we have an output stream that cant be resumed then we delete the entire file
             // and set up the stream again; the same applies when the
@@ -2850,7 +2867,19 @@ object VideoDownloadManager {
                     } else null
                     // Audit-5 #9: split-based parse — extraInfo is
                     // "<count>:<bytes>[:<playlist fingerprint>]".
-                    val infoParts = savedInfo?.split(':')
+                    // Audit-29 #B4: a plain-file "v1:<validator>"
+                    // extraInfo must not parse as a checkpoint
+                    // (a numeric validator could otherwise pose
+                    // as count/bytes and append HLS segments
+                    // onto a plain partial). Foreign format =
+                    // no checkpoint = restart from zero.
+                    val infoParts = savedInfo
+                        ?.takeIf {
+                            it.matches(
+                                Regex("\\d+(:\\d+(:[0-9a-fA-F]+)?)?")
+                            )
+                        }
+                        ?.split(':')
                     val startIndex = infoParts?.getOrNull(0)?.toIntOrNull()
                     val startBytes = infoParts?.getOrNull(1)?.toLongOrNull()
                     val startFingerprint = infoParts?.getOrNull(2)
