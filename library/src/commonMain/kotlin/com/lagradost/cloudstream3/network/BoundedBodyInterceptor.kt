@@ -39,11 +39,18 @@ import kotlin.time.TimeSource
 // its Content-Type. Document types are now capped at
 // any status, and error statuses (>= 400) are capped
 // whatever the type (an error body is never a media
-// download; the download path rejects it anyway). 206
-// range responses stay exempt, as do 2xx media/archive/
-// octet-stream/missing-type bodies, which the player
-// and downloader legitimately stream through this
-// client.
+// download; the download path rejects it anyway). 2xx
+// media/archive/octet-stream/missing-type bodies stay
+// exempt, which the player and downloader legitimately
+// stream through this client.
+//
+// Audit-29 #C1: 206 was exempt wholesale, so a hostile
+// host answering an extractor fetch with 206 + a
+// document type (gzip bomb included) bypassed the cap
+// entirely — nothing forces a 206 to be a media slice.
+// A 206 now follows the same type rule as any 2xx:
+// document types (playlists included) are capped,
+// media range slices still pass untouched.
 @InternalAPI
 class BoundedBodyInterceptor(
     private val maxBytes: Long = MAX_DOCUMENT_BYTES,
@@ -52,11 +59,8 @@ class BoundedBodyInterceptor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val response = chain.proceed(chain.request())
         val body = response.body ?: return response
-        // 206 = player seek / download resume slice;
         // 204/304 carry no body worth bounding.
-        if (response.code == 206 || response.code == 204 ||
-            response.code == 304
-        ) {
+        if (response.code == 204 || response.code == 304) {
             return response
         }
         val contentType = body.contentType()
@@ -96,7 +100,10 @@ class BoundedBodyInterceptor(
             subtype == "xml" || subtype.endsWith("+xml") ||
             subtype == "javascript" || subtype == "ecmascript" ||
             subtype == "x-javascript" || subtype == "x-ecmascript" ||
-            subtype == "x-www-form-urlencoded"
+            subtype == "x-www-form-urlencoded" ||
+            // HLS playlists are parsed whole like documents
+            // (application/vnd.apple.mpegurl, x-mpegurl).
+            subtype.contains("mpegurl")
     }
 
     private class LimitedResponseBody(
