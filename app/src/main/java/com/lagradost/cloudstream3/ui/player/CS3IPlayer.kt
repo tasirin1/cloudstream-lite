@@ -772,8 +772,11 @@ class CS3IPlayer : IPlayer {
     }
 
     override fun setPlaybackSpeed(speed: Float) {
-        exoPlayer?.setPlaybackSpeed(speed)
-        playBackSpeed = speed
+        // Audit-29 A#11: NaN/0/negative speed (corrupt pref or
+        // plugin) makes ExoPlayer throw. Clamp to a sane range.
+        val safeSpeed = if (speed.isFinite()) speed.coerceIn(0.1f, 8f) else 1f
+        exoPlayer?.setPlaybackSpeed(safeSpeed)
+        playBackSpeed = safeSpeed
     }
 
     companion object {
@@ -1131,8 +1134,14 @@ class CS3IPlayer : IPlayer {
 
     override fun seekTo(time: Long, source: PlayerEventSource) {
         if (isMediaSeekable) {
-            updatedTime(time, source)
-            exoPlayer?.seekTo(time)
+            // Audit-29 A#11: clamp before updatedTime so position
+            // consumers never see negative/over-duration values
+            // (seek pref / gesture math can overshoot).
+            val duration = exoPlayer?.contentDuration ?: 0L
+            val target = if (duration > 0L) time.coerceIn(0L, duration)
+            else time.coerceAtLeast(0L)
+            updatedTime(target, source)
+            exoPlayer?.seekTo(target)
         } else {
             Log.i(TAG, "Media is not seekable, we can not seek to $time")
         }
@@ -1140,8 +1149,12 @@ class CS3IPlayer : IPlayer {
 
     private fun ExoPlayer.seekTime(time: Long, source: PlayerEventSource) {
         if (isMediaSeekable) {
-            updatedTime(currentPosition + time, source)
-            seekTo(currentPosition + time)
+            val duration = contentDuration
+            val raw = currentPosition + time
+            val target = if (duration > 0L) raw.coerceIn(0L, duration)
+            else raw.coerceAtLeast(0L)
+            updatedTime(target, source)
+            seekTo(target)
         } else {
             Log.i(TAG, "Media is not seekable, we can not seek to $time")
         }
