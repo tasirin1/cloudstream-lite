@@ -515,7 +515,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         // exit path (Apply/Reset/Cancel/back), leaving the
         // video paused until a manual play press. Mirror
         // showSpeedDialog: capture first, resume on dismiss.
-        val isPlaying = player.getIsPlaying()
+        val isPlaying = currentPlayerStatus != CSPlayerLoading.IsPaused &&
+            currentPlayerStatus != CSPlayerLoading.IsEnded
         // Pause player because the subtitles cannot be continuously updated to follow playback.
         player.handleEvent(
             CSPlayerEvent.Pause,
@@ -657,7 +658,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     private fun showSpeedDialog() {
         if (selectSpeedDialog?.isShowing == true) return
         val act = activity ?: return
-        val isPlaying = player.getIsPlaying()
+        val isPlaying = currentPlayerStatus != CSPlayerLoading.IsPaused &&
+            currentPlayerStatus != CSPlayerLoading.IsEnded
         player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
 
         val binding: SpeedDialogBinding = SpeedDialogBinding.inflate(
@@ -1386,7 +1388,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     private fun toggleEpisodesOverlay(show: Boolean) {
         if (show && !isShowingEpisodeOverlay) {
-            previousPlayStatus = player.getIsPlaying()
+            previousPlayStatus = currentPlayerStatus != CSPlayerLoading.IsPaused &&
+                currentPlayerStatus != CSPlayerLoading.IsEnded
             player.handleEvent(CSPlayerEvent.Pause)
             showEpisodesOverlay()
             isShowingEpisodeOverlay = true

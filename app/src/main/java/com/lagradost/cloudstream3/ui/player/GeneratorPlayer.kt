@@ -1089,7 +1089,8 @@ class GeneratorPlayer : FullScreenPlayer() {
         try {
             currentSelectedSubtitles = player.getCurrentPreferredSubtitle()
             context?.let { ctx ->
-                val isPlaying = player.getIsPlaying()
+                val isPlaying = currentPlayerStatus != CSPlayerLoading.IsPaused &&
+                    currentPlayerStatus != CSPlayerLoading.IsEnded
                 wasPlaying = isPlaying
                 player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
                 val currentSubtitles = sortSubs(viewModel.state.subtitles)
@@ -1461,7 +1462,8 @@ class GeneratorPlayer : FullScreenPlayer() {
             context?.let { ctx ->
                 val tracks = player.getVideoTracks()
 
-                val isPlaying = player.getIsPlaying()
+                val isPlaying = currentPlayerStatus != CSPlayerLoading.IsPaused &&
+                    currentPlayerStatus != CSPlayerLoading.IsEnded
                 wasPlaying = isPlaying
                 player.handleEvent(CSPlayerEvent.Pause)
 
