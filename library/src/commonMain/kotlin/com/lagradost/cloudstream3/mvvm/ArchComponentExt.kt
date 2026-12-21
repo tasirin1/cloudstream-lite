@@ -56,11 +56,15 @@ sealed class Resource<out T> {
 
     companion object {
         fun <T> fromResult(result: Result<T>) : Resource<T> {
-            val value = result.getOrNull()
-            return if (value != null) {
-                Success(value)
+            // Audit-29 C#5: a successful null (nullable T) is
+            // still a success — keying off getOrNull() turned
+            // it into a fabricated Failure.
+            val error = result.exceptionOrNull()
+            return if (error == null) {
+                @Suppress("UNCHECKED_CAST")
+                Success(result.getOrNull() as T)
             } else {
-                throwAbleToResource(result.exceptionOrNull() ?: Exception("this should not be possible"))
+                throwAbleToResource(error)
             }
         }
     }
@@ -130,7 +134,20 @@ suspend fun <T> suspendSafeApiCall(apiCall: suspend () -> T): T? {
 }
 
 fun Throwable.getAllMessages(): String {
-    return (this.message ?: "") + (this.cause?.getAllMessages()?.let { "\n$it" } ?: "")
+    // Audit-29 C#5 (bundel Rendah): iterative with a depth
+    // cap and cycle guard — a hand-built cause cycle used
+    // to recurse until StackOverflow in error reporting.
+    val out = StringBuilder()
+    val seen = mutableSetOf<Throwable>()
+    var current: Throwable? = this
+    var depth = 0
+    while (current != null && depth < 32 && seen.add(current)) {
+        if (depth > 0) out.append('\n')
+        out.append(current.message ?: "")
+        current = current.cause
+        depth++
+    }
+    return out.toString()
 }
 
 // Audit-14 #41: compiled once — this regex used to be
@@ -178,6 +195,11 @@ expect fun <T> platformThrowAbleToResource(throwable: Throwable): Resource<T>
 
 fun <T> throwAbleToResource(
     throwable: Throwable
+): Resource<T> = throwAbleToResource(throwable, 0)
+
+private fun <T> throwAbleToResource(
+    throwable: Throwable,
+    depth: Int
 ): Resource<T> {
     return when (throwable) {
         is NullPointerException -> {
@@ -206,9 +228,15 @@ fun <T> throwAbleToResource(
         }
 
         is CancellationException -> {
-            throwable.cause?.let {
-                throwAbleToResource(it)
-            } ?: safeFail(throwable)
+            // Audit-29 C#5: bound the cause walk like
+            // getAllMessages — a cause cycle recursed forever.
+            if (depth >= 32) {
+                safeFail(throwable)
+            } else {
+                throwable.cause?.let {
+                    throwAbleToResource(it, depth + 1)
+                } ?: safeFail(throwable)
+            }
         }
 
         else -> platformThrowAbleToResource(throwable)
