@@ -146,12 +146,14 @@ object SettingsPlayerScreen : SearchableSettings {
                         icon = painterResource(R.drawable.keyboard_double_arrow_right_24px),
                     ),
                     Preference.PreferenceItem.SwitchPreference(
+                        enabled = isLayout(PHONE or EMULATOR),
                         preference = settings.player.autoRotateEnabled,
                         title = stringResource(R.string.auto_rotate_video),
                         subtitle = stringResource(R.string.auto_rotate_video_desc),
                         icon = painterResource(R.drawable.screen_rotation_alt_24px),
                     ),
                     Preference.PreferenceItem.SwitchPreference(
+                        enabled = isLayout(PHONE or EMULATOR),
                         preference = settings.player.rotateButtonEnabled,
                         title = stringResource(R.string.rotate_video),
                         subtitle = stringResource(R.string.rotate_video_desc),
@@ -174,6 +176,7 @@ object SettingsPlayerScreen : SearchableSettings {
                         ).toMap()
                     ),
                     Preference.PreferenceItem.SwitchPreference(
+                        enabled = isLayout(PHONE or EMULATOR),
                         preference = settings.player.extraBrightnessEnabled,
                         title = stringResource(R.string.extra_brightness_settings),
                         subtitle = stringResource(R.string.extra_brightness_settings_des),
@@ -189,6 +192,7 @@ object SettingsPlayerScreen : SearchableSettings {
             ),
             Preference.PreferenceGroup(
                 title = stringResource(R.string.pref_category_gestures),
+                enabled = isLayout(PHONE or EMULATOR),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.player.swipeHorizontalEnabled,
