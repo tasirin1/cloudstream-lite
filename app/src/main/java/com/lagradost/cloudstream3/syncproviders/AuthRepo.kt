@@ -6,9 +6,6 @@ import kotlinx.coroutines.sync.withLock
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
-/** General-purpose repo */
-class PlainAuthRepo(api: AuthAPI) : AuthRepo(api)
-
 /** Safe abstraction for AuthAPI that provides both a catching interface, and automatic token management. */
 abstract class AuthRepo(open val api: AuthAPI) {
     val idPrefix get() = api.idPrefix
@@ -97,7 +94,7 @@ abstract class AuthRepo(open val api: AuthAPI) {
             val currentAccounts = AccountManager.accountsForProfile(idPrefix, profile)
             // Audit-13 #26: match on (id, name) — several
             // providers derive user.id from String.hashCode()
-            // (OpenSubtitles, Subdl, AnimeSkip), whose 32-bit
+            // (OpenSubtitles, Subdl), whose 32-bit
             // collisions made logout remove the OTHER account
             // too. Same account = same id AND same name.
             val (newAccounts, removed) = currentAccounts.partition {

@@ -5,10 +5,8 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
-import androidx.preference.PreferenceManager
 import coil3.dispose
 import com.lagradost.cloudstream3.DubStatus
-import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.Score
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.SeasonData
@@ -52,7 +50,6 @@ data class ResultEpisode(
     @SerialName("duration") val duration: Long, // duration in MS
     @SerialName("score") val score: Score?,
     @SerialName("description") val description: String?,
-    @SerialName("isFiller") val isFiller: Boolean?,
     @SerialName("tvType") val tvType: TvType,
     @SerialName("parentId") val parentId: Int,
     /** Conveys if the episode itself is marked as watched. */
@@ -93,7 +90,6 @@ fun buildResultEpisode(
     index: Int,
     rating: Score? = null,
     description: String? = null,
-    isFiller: Boolean? = null,
     tvType: TvType,
     parentId: Int,
     totalEpisodeIndex: Int? = null,
@@ -118,7 +114,6 @@ fun buildResultEpisode(
         duration = posDur?.duration ?: 0,
         score = rating,
         description = description,
-        isFiller = isFiller,
         tvType = tvType,
         parentId = parentId,
         videoWatchState = videoWatchState,
@@ -205,7 +200,6 @@ object ResultFragment {
         val url: String,
         val apiName: String,
         val name: String,
-        val showFillers: Boolean,
         val dubStatus: DubStatus,
         val start: AutoResume?,
         val playerAction: Int,
@@ -252,12 +246,9 @@ object ResultFragment {
 
     fun Fragment.getStoredData(): StoredData? {
         val context = this.context ?: this.activity ?: return null
-        val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
         val url = arguments?.getString(URL_BUNDLE) ?: return null
         val apiName = arguments?.getString(API_NAME_BUNDLE) ?: return null
         val name = arguments?.getString(NAME_BUNDLE) ?: return null
-        val showFillers =
-            settingsManager.getBoolean(context.getString(R.string.show_fillers_key), false)
         val dubStatus = if (context.getApiDubstatusSettings()
                 .contains(DubStatus.Dubbed)
         ) DubStatus.Dubbed else DubStatus.Subbed
@@ -293,7 +284,7 @@ object ResultFragment {
                 season = resumeSeason
             )
         }
-        return StoredData(url, apiName, name, showFillers, dubStatus, start, playerAction, restart)
+        return StoredData(url, apiName, name, dubStatus, start, playerAction, restart)
     }
 
     

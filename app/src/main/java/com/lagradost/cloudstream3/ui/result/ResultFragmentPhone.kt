@@ -251,7 +251,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 activity,
                 storedData.url,
                 storedData.apiName,
-                storedData.showFillers,
                 storedData.dubStatus,
                 storedData.start
             )
@@ -302,7 +301,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 activity,
                 storedData.url,
                 storedData.apiName,
-                storedData.showFillers,
                 storedData.dubStatus,
                 storedData.start
             )
@@ -337,7 +335,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     activity,
                     storedData.url,
                     storedData.apiName,
-                    storedData.showFillers,
                     storedData.dubStatus,
                     storedData.start
                 )

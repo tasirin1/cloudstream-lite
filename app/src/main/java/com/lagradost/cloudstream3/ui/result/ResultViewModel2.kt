@@ -28,7 +28,6 @@ import com.lagradost.cloudstream3.IDownloadableMinimum
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.LoadResponse.Companion.getAniListId
-import com.lagradost.cloudstream3.LoadResponse.Companion.getKitsuId
 import com.lagradost.cloudstream3.LoadResponse.Companion.getMalId
 import com.lagradost.cloudstream3.LoadResponse.Companion.isMovie
 import com.lagradost.cloudstream3.LoadResponse.Companion.readIdFromString
@@ -63,7 +62,6 @@ import com.lagradost.cloudstream3.runAllAsync
 import com.lagradost.cloudstream3.sortUrls
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.secondsToReadable
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
-import com.lagradost.cloudstream3.syncproviders.providers.Kitsu
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer
@@ -80,7 +78,6 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.sortSubs
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.ioWork
-import com.lagradost.cloudstream3.utils.Coroutines.ioWorkSafe
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
 import com.lagradost.cloudstream3.utils.DataStore.editor
 import com.lagradost.cloudstream3.utils.DataStore.getFolderName
@@ -109,7 +106,6 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.setVideoWatchState
 import com.lagradost.cloudstream3.utils.Editor
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
-import com.lagradost.cloudstream3.utils.FillerEpisodeCheck
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UiText
@@ -454,10 +450,8 @@ class ResultViewModel2 : ViewModel() {
     private var currentIndex: EpisodeIndexer? = null
     private var currentSorting: EpisodeSortType? = null
     private var currentRange: EpisodeRange? = null
-    private var currentShowFillers: Boolean = false
     var currentRepo: APIRepository? = null
     private var currentId: Int? = null
-    private var fillers: HashSet<Int> = hashSetOf()
     private var generator: RepoLinkGenerator? = null
     private var preferDubStatus: DubStatus? = null
     private var preferStartEpisode: Int? = null
@@ -1531,7 +1525,7 @@ class ResultViewModel2 : ViewModel() {
         meta: SyncAPI.SyncResult?,
         syncs: Map<String, String>? = null
     ): Pair<LoadResponse, Boolean> {
-        var updateEpisodes = false
+        val updateEpisodes = false
         val out = resp.apply {
             Log.i(TAG, "applyMeta")
 
@@ -1573,7 +1567,7 @@ class ResultViewModel2 : ViewModel() {
                 {
                     if (this !is AnimeLoadResponse) return@runAllAsync
                     // already exist, no need to run getTracker
-                    if (this.getAniListId() != null && this.getKitsuId() != null && this.getMalId() != null) return@runAllAsync
+                    if (this.getAniListId() != null && this.getMalId() != null) return@runAllAsync
 
                     val res = APIHolder.getTracker(
                         listOfNotNull(
@@ -1616,43 +1610,6 @@ class ResultViewModel2 : ViewModel() {
                     posterUrl = posterUrl ?: res?.image
                     backgroundPosterUrl = backgroundPosterUrl ?: res?.cover
                     logoUrl = logoUrl
-                }, {
-                    if (this !is AnimeLoadResponse) return@runAllAsync
-                    val map =
-                        Kitsu.getEpisodesDetails(
-                            getMalId(),
-                            getAniListId(),
-                            isResponseRequired = false
-                        )
-                    if (map.isNullOrEmpty()) return@runAllAsync
-                    updateEpisodes = DubStatus.entries.map { dubStatus ->
-                        val current =
-                            this.episodes[dubStatus]?.mapIndexed { index, episode ->
-                                episode.apply {
-                                    this.episode = this.episode ?: (index + 1)
-                                }
-                            }?.sortedBy { it.episode ?: 0 }?.toMutableList()
-                        if (current.isNullOrEmpty()) return@map false
-                        val episodeNumbers = current.map { ep -> ep.episode!! }
-                        var updateCount = 0
-                        map.forEach { (episode, node) ->
-                            episodeNumbers.binarySearch(episode).let { index ->
-                                current.getOrNull(index)?.let { currentEp ->
-                                    current[index] = currentEp.apply {
-                                        updateCount++
-                                        this.description = this.description ?: node.description?.en
-                                        this.name = this.name ?: node.titles?.canonical
-                                        this.episode =
-                                            this.episode ?: node.num ?: episodeNumbers[index]
-                                        this.posterUrl =
-                                            this.posterUrl ?: node.thumbnail?.original?.url
-                                    }
-                                }
-                            }
-                        }
-                        this.episodes[dubStatus] = current
-                        updateCount > 0
-                    }.any { it }
                 })
         }
         return out to updateEpisodes
@@ -1679,18 +1636,11 @@ class ResultViewModel2 : ViewModel() {
                 value ?: return@launchSafe,
                 currentId ?: return@launchSafe,
                 currentRepo ?: return@launchSafe,
-                updateEpisodes ?: return@launchSafe,
-                false
+                updateEpisodes ?: return@launchSafe
             )
         }
     }
 
-
-    private suspend fun updateFillers(data: LoadResponse) {
-        fillers = ioWorkSafe {
-            FillerEpisodeCheck.getFillerEpisodes(data)
-        } ?: hashSetOf()
-    }
 
     fun changeDubStatus(status: DubStatus) {
         postEpisodeRange(
@@ -2041,7 +1991,6 @@ class ResultViewModel2 : ViewModel() {
         mainId: Int,
         apiRepository: APIRepository,
         updateEpisodes: Boolean,
-        updateFillers: Boolean,
     ) {
         currentId = mainId
         currentResponse = loadResponse
@@ -2050,7 +1999,7 @@ class ResultViewModel2 : ViewModel() {
         _watchStatus.postValue(getResultWatchState(mainId))
 
         if (updateEpisodes)
-            postEpisodes(loadResponse, mainId, updateFillers)
+            postEpisodes(loadResponse, mainId)
     }
 
     // Audit-26 #36: building every ResultEpisode reads the
@@ -2060,19 +2009,13 @@ class ResultViewModel2 : ViewModel() {
     private suspend fun postEpisodes(
         loadResponse: LoadResponse,
         mainId: Int,
-        updateFillers: Boolean
-    ) = ioWork { postEpisodesIo(loadResponse, mainId, updateFillers) }
+    ) = ioWork { postEpisodesIo(loadResponse, mainId) }
 
     private suspend fun postEpisodesIo(
         loadResponse: LoadResponse,
         mainId: Int,
-        updateFillers: Boolean
     ) {
         _episodes.postValue(Resource.Loading())
-
-        if (updateFillers) {
-            updateFillers(loadResponse)
-        }
 
         val allEpisodes = when (loadResponse) {
             is AnimeLoadResponse -> {
@@ -2121,7 +2064,6 @@ class ResultViewModel2 : ViewModel() {
                                     index,
                                     i.score,
                                     i.description,
-                                    fillers.contains(episode),
                                     loadResponse.type,
                                     mainId,
                                     totalIndex,
@@ -2180,7 +2122,6 @@ class ResultViewModel2 : ViewModel() {
                                 index,
                                 episode.score,
                                 episode.description,
-                                null,
                                 loadResponse.type,
                                 mainId,
                                 totalIndex,
@@ -2215,7 +2156,6 @@ class ResultViewModel2 : ViewModel() {
                         0,
                         null,
                         null,
-                        null,
                         loadResponse.type,
                         mainId,
                         null,
@@ -2238,7 +2178,6 @@ class ResultViewModel2 : ViewModel() {
                         0,
                         null,
                         null,
-                        null,
                         loadResponse.type,
                         mainId,
                         null
@@ -2259,7 +2198,6 @@ class ResultViewModel2 : ViewModel() {
                         loadResponse.apiName,
                         (mainId), // HAS SAME ID
                         0,
-                        null,
                         null,
                         null,
                         loadResponse.type,
@@ -2504,8 +2442,7 @@ class ResultViewModel2 : ViewModel() {
                 loadResponse = response,
                 mainId = mainId,
                 apiRepository = repo,
-                updateEpisodes = false,
-                updateFillers = false
+                updateEpisodes = false
             )
         }
         }
@@ -2525,7 +2462,6 @@ class ResultViewModel2 : ViewModel() {
         activity: Activity?,
         url: String,
         apiName: String,
-        showFillers: Boolean,
         dubStatus: DubStatus,
         autostart: AutoResume?,
     ): Job {
@@ -2536,7 +2472,6 @@ class ResultViewModel2 : ViewModel() {
             _episodes.postValue(Resource.Loading())
 
             preferDubStatus = dubStatus
-            currentShowFillers = showFillers
 
             // set api
             val api = APIHolder.getApiFromNameNull(apiName) ?: APIHolder.getApiFromUrlNull(url)
@@ -2608,7 +2543,6 @@ class ResultViewModel2 : ViewModel() {
                         data.value,
                         mainId,
                         updateEpisodes = true,
-                        updateFillers = showFillers,
                         apiRepository = repo
                     )
                     if (!isActive) return@ioSafe

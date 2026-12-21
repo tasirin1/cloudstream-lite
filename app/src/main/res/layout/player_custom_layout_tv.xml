@@ -423,19 +423,6 @@
                         android:visibility="gone"
                         tools:text="HEVC • English • 5.1 • E-AC3" />
 
-
-                    <FrameLayout
-                        android:id="@+id/player_episode_filler_holder"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_gravity="end"
-                        android:layout_marginTop="2dp">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/player_episode_filler"
-                            style="@style/SmallBlackButton"
-                            android:text="@string/filler" />
-                    </FrameLayout>
                 </LinearLayout>
 
 

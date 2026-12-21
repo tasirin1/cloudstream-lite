@@ -282,7 +282,6 @@ class SyncViewModel : ViewModel() {
         // fix because of bad old data :pensive:
         val realName = when (syncName) {
             "MAL" -> "mal"
-            "Kitsu" -> "kitsu"
             "Simkl" -> "simkl"
             "AniList" -> "anilist"
             else -> syncName

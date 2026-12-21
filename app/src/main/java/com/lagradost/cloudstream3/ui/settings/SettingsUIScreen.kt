@@ -103,19 +103,9 @@ object SettingsUIScreen : SearchableSettings {
                         icon = painterResource(R.drawable.search_icon)
                     ),
                     Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.kitsuPostersEnabled,
-                        title = stringResource(R.string.kitsu_settings),
-                        icon = painterResource(R.drawable.kitsu_icon)
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.castEnabled,
                         title = stringResource(R.string.show_cast_in_details),
                         icon = painterResource(R.drawable.face_24px)
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.fillersEnabled,
-                        title = stringResource(R.string.show_fillers_settings),
-                        icon = painterResource(R.drawable.skip_next_24px)
                     ),
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.showMetadataOverlay,

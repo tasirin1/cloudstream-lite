@@ -74,12 +74,6 @@
                 style="@style/ContinueWatchingCircularProgress" />
         </FrameLayout>
         <!--marquee_forever-->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/episode_filler"
-            style="@style/SmallWhiteButton"
-            android:layout_gravity="center"
-            android:text="@string/filler" />
-
         <TextView
             android:id="@+id/episode_text"
             android:layout_width="match_parent"

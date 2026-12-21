@@ -154,19 +154,6 @@
                 tools:text="+100" />
         </RelativeLayout>
 
-        <FrameLayout
-            android:id="@+id/player_episode_filler_holder"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end"
-            android:layout_margin="20dp">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/player_episode_filler"
-                style="@style/SmallBlackButton"
-                android:text="@string/filler" />
-        </FrameLayout>
-
 
         <!-- atm this is useless, however it might be used for PIP one day? -->
         <ImageView

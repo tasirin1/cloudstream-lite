@@ -1968,8 +1968,11 @@ interface LoadResponse {
             return this.syncData[malIdPrefix]
         }
 
+        // Slim #14: Kitsu removed; kept inert (always null) so the
+        // extension ABI is unchanged. kitsuIdPrefix / SyncIdName.Kitsu /
+        // Tracker.kitsuId are likewise retained.
         fun LoadResponse.getKitsuId(): String? {
-            return this.syncData[kitsuIdPrefix]
+            return null
         }
         fun LoadResponse.getAniListId(): String? {
             return this.syncData[aniListIdPrefix]
@@ -1992,8 +1995,9 @@ interface LoadResponse {
             this.addSimklId(SimklSyncServices.Mal, id.toString())
         }
 
+        @Suppress("UNUSED_PARAMETER")
         fun LoadResponse.addKitsuId(id: Int?) {
-            this.syncData[kitsuIdPrefix] = (id ?: return).toString()
+            // Slim #14: Kitsu removed; no-op for ABI compatibility.
         }
 
         fun LoadResponse.addAniListId(id: Int?) {
@@ -2049,7 +2053,7 @@ interface LoadResponse {
 
         @Suppress("UNUSED_PARAMETER")
         fun LoadResponse.addKitsuId(id: String?) {
-            // TODO add Kitsu sync
+            // Slim #14: Kitsu removed; no-op for ABI compatibility.
         }
 
         fun LoadResponse.addTMDbId(id: String?) {

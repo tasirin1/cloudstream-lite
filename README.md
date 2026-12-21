@@ -18,7 +18,7 @@ Ambil APK terbaru dari halaman [Releases](https://github.com/tasirin1/cloudstrea
 
 - **Build LITE saja** — satu APK kecil, tanpa varian berat.
 - **Fitur berat dicabut**: cast (FCast/WebVideoCast), mesin torrent, dan sinkronisasi akun luar tidak disertakan.
-- **Tetap lengkap untuk nonton**: ekstensi/provider, unduhan dengan antrean, subtitle online, daftar lokal (LocalList), dan pelacakan (Kitsu) tetap ada.
+- **Tetap lengkap untuk nonton**: ekstensi/provider, unduhan dengan antrean, subtitle online, dan daftar lokal (LocalList) tetap ada.
 - **Antarmuka Indonesia** untuk bagian-bagian yang sering dipakai.
 - **Dirawat berkala** lewat siklus audit kode: ratusan perbaikan stabilitas dan keamanan sudah diterapkan di atas versi dasar 4.9.1 — termasuk perbaikan yang menghentikan putar, kebocoran data antar-profil, dan unduhan ganda.
 

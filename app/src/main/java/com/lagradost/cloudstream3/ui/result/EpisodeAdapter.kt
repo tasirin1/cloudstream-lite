@@ -207,9 +207,8 @@ class EpisodeAdapter(
 
                     val name =
                         if (item.name == null) "${episodeText.context.getString(R.string.episode)} ${item.episode}" else "${item.episode}. ${item.name}"
-                    episodeFiller.isVisible = item.isFiller == true
                     episodeText.text =
-                        name//if(card.isFiller == true) episodeText.context.getString(R.string.filler).format(name) else name
+                        name
                     episodeText.isSelected = true // is needed for text repeating
 
                     if (item.videoWatchState == VideoWatchState.Watched) {
@@ -407,9 +406,8 @@ class EpisodeAdapter(
 
                     val name =
                         if (item.name == null) "${episodeText.context.getString(R.string.episode)} ${item.episode}" else "${item.episode}. ${item.name}"
-                    episodeFiller.isVisible = item.isFiller == true
                     episodeText.text =
-                        name//if(card.isFiller == true) episodeText.context.getString(R.string.filler).format(name) else name
+                        name
                     episodeText.isSelected = true // is needed for text repeating
 
                     if (item.videoWatchState == VideoWatchState.Watched) {

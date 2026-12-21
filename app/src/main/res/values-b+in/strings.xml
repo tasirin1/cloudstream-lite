@@ -13,7 +13,6 @@
     <!-- TRANSLATE, BUT DON'T FORGET FORMAT -->
     <string name="player_speed_text_format" formatted="true">Kecepatan (%.2fx)</string>
     <string name="rated_format" formatted="true">Nilai: %.1f</string>
-    <string name="filler" formatted="true">Filler</string>
     <string name="duration_format" formatted="true">%d mnt</string>
     <string name="app_name">CloudStream</string>
     <string name="title_home">Beranda</string>
@@ -116,7 +115,6 @@
     <string name="category_updates">Update dan Cadangan</string>
     <string name="advanced_search">Pencarian Lanjutan</string>
     <string name="advanced_search_des">Memberikan hasil pencarian yang dipisahkan berdasarkan penyedia</string>
-    <string name="show_fillers_settings">Tampilkan episode filler untuk anime</string>
     <string name="app_language">Bahasa Aplikasi</string>
     <string name="no_links_found_toast">Tidak Ada Tautan Yang Ditemukan</string>
     <string name="play_episode_toast">Putar Episode</string>
@@ -277,7 +275,6 @@
     <string name="next_episode_format" formatted="true">Episode %d akan dirilis tanggal</string>
     <string name="next_episode_time_day_format" formatted="true">%1$dh %2$dj %3$dm</string>
     <string name="automatic_plugin_updates">Pembaruan plugin otomatis</string>
-    <string name="kitsu_settings">Tampilkan poster dari Kitsu</string>
     <string name="live_singular">Siaran langsung</string>
     <string name="nsfw_singular">NSFW</string>
     <string name="example_password">password123</string>

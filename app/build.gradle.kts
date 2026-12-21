@@ -293,9 +293,6 @@ dependencies {
     // src/main. Re-add nextlib only if a playback error is proven
     // codec-caused (owner decision 2026-11-19).
 
-    // Anime-db for filler
-    implementation(libs.anime.db)
-
     // PlayBack
     implementation(libs.colorpicker) // Subtitle Color Picker
     implementation(libs.juniversalchardet) // Subtitle Decoding

@@ -183,7 +183,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 activity,
                 storedData.url,
                 storedData.apiName,
-                storedData.showFillers,
                 storedData.dubStatus,
                 storedData.start
             )
@@ -273,7 +272,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 activity,
                 storedData.url,
                 storedData.apiName,
-                storedData.showFillers,
                 storedData.dubStatus,
                 storedData.start
             )
@@ -391,7 +389,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                     activity,
                     storedData.url,
                     storedData.apiName,
-                    storedData.showFillers,
                     storedData.dubStatus,
                     storedData.start
                 )

@@ -11,10 +11,8 @@ import androidx.fragment.app.FragmentActivity
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.onDialogDismissedEvent
 import com.lagradost.cloudstream3.R
-import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.animeSkipApi
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.openSubtitlesApi
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.subDlApi
-import com.lagradost.cloudstream3.syncproviders.PlainAuthRepo
 import com.lagradost.cloudstream3.syncproviders.SubtitleRepo
 import com.lagradost.cloudstream3.ui.settings.SettingsAccount.Companion.addAccount
 import com.lagradost.cloudstream3.ui.settings.SettingsAccount.Companion.showLoginInfo
@@ -36,7 +34,6 @@ object SettingsAccountScreen : SearchableSettings, BiometricAuthenticator.Biomet
     val syncApis = persistentListOf(
         SubtitleRepo(openSubtitlesApi),
         SubtitleRepo(subDlApi),
-        PlainAuthRepo(animeSkipApi),
     )
     private fun updateAuthPreference(context: Context, enabled: Boolean) {
         val settings = AppSettings(context)

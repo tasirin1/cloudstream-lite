@@ -51,7 +51,6 @@ import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.plugins.RepositoryManager
-import com.lagradost.cloudstream3.syncproviders.providers.Kitsu
 import com.lagradost.cloudstream3.ui.WebviewFragment
 import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.ui.result.ResultFragment
@@ -60,7 +59,6 @@ import com.lagradost.cloudstream3.ui.settings.extensions.PluginsFragment
 import com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
-import com.lagradost.cloudstream3.utils.FillerEpisodeCheck.toClassDir
 import com.lagradost.cloudstream3.utils.JsUnpacker.Companion.load
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream4.AppSettings
@@ -493,14 +491,6 @@ object AppContextUtils {
         startAction: Int = 0,
         startValue: Int = 0
     ) {
-        try {
-            val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
-            Kitsu.isEnabled =
-                settingsManager.getBoolean(this.getString(R.string.show_kitsu_posters_key), true)
-        } catch (t: Throwable) {
-            logError(t)
-        }
-
         this.runOnUiThread {
             // viewModelStore.clear()
             this.navigate(
@@ -588,7 +578,7 @@ object AppContextUtils {
         clazz?.let { c ->
             this?.cacheDir?.let {
                 Cache(
-                    directory = File(it, c.toClassDir()),
+                    directory = File(it, c + "cache" + 10),
                     maxSize = 20L * 1024L * 1024L // 20 MiB
                 )
             }

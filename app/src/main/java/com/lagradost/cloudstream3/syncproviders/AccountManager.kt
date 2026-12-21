@@ -14,7 +14,6 @@ import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.AppUtils.toJsonLiteral
 import com.lagradost.cloudstream3.utils.DataStore.getSharedPrefs
-import com.lagradost.cloudstream3.utils.videoskip.AnimeSkipAuth
 import java.util.concurrent.TimeUnit
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 
@@ -27,7 +26,6 @@ abstract class AccountManager {
         val addic7ed = Addic7ed()
         val subDlApi = SubDlApi()
         val subSourceApi = SubSourceApi()
-        val animeSkipApi = AnimeSkipAuth()
 
         // Fork fix (audit #37): these maps double as lock objects for
         // synchronized() blocks here and in AuthRepo. They must never
@@ -328,7 +326,6 @@ abstract class AccountManager {
             SubtitleRepo(openSubtitlesApi),
             SubtitleRepo(addic7ed),
             SubtitleRepo(subDlApi),
-            PlainAuthRepo(animeSkipApi),
             SubtitleRepo(subSourceApi)
         )
 
@@ -392,14 +389,14 @@ abstract class AccountManager {
         // I do not want to place this in the init block as JVM initialization order is weird, and it may cause exceptions
         // accessing other classes
         fun initMainAPI() {
-            // Fork change: the external sync providers (MAL, Kitsu,
+            // Fork change: the external sync providers (MAL,
             // AniList, Simkl) were removed on 2026-11-20 (owner slimming
             // pick 3). The id prefixes stay as literals because
             // extensions still send these ids in LoadResponse.syncData
-            // and local features (duplicate detection, filler check,
-            // Kitsu episode lookup) key off them.
+            // and local features (duplicate detection) key off them.
+            // Slim #14: the Kitsu prefix is no longer installed;
+            // getKitsuId() is inert (always null) in the library.
             LoadResponse.malIdPrefix = "mal"
-            LoadResponse.kitsuIdPrefix = "kitsu"
             LoadResponse.aniListIdPrefix = "anilist"
             LoadResponse.simklIdPrefix = "simkl"
         }

@@ -76,14 +76,8 @@ class UIPreferences(preferences: PreferenceStore) {
     val advancedSearch = preferences.getBoolean(
         "advanced_search", true
     )
-    val kitsuPostersEnabled = preferences.getBoolean(
-        "show_kitsu_posters_key", true
-    )
     val castEnabled = preferences.getBoolean(
         "show_cast_in_details_key", true
-    )
-    val fillersEnabled = preferences.getBoolean(
-        "show_fillers_key", false
     )
     val showMetadataOverlay = preferences.getBoolean(
         "show_player_metadata_key", true

@@ -2078,9 +2078,6 @@ class GeneratorPlayer : FullScreenPlayer() {
                 playerVideoTitle = playerVideoTitle.substring(0, limitTitle - 1) + "..."
             }
         }
-        val isFiller: Boolean? = (currentMeta as? ResultEpisode)?.isFiller
-
-        playerBinding?.playerEpisodeFillerHolder?.isVisible = isFiller ?: false
         playerBinding?.playerVideoTitle?.text = playerVideoTitle
         playerBinding?.offlinePin?.isVisible = viewModel.generator is DownloadFileGenerator
     }
