@@ -7,6 +7,7 @@ import com.lagradost.cloudstream3.subtitles.AbstractSubtitleEntities
 import com.lagradost.cloudstream3.subtitles.SubtitleResource
 import com.lagradost.cloudstream3.syncproviders.AuthData
 import com.lagradost.cloudstream3.syncproviders.SubtitleAPI
+import com.lagradost.cloudstream3.utils.StringUtils.encodeUrl
 import com.lagradost.cloudstream3.utils.SubtitleHelper
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -57,13 +58,21 @@ class SubSourceApi : SubtitleAPI() {
             cacheUnit = TimeUnit.MINUTES,
         ).parsedSafe<ItemRoot>() ?: return null
 
+        // Audit-29 D#16: an unknown/null query language
+        // filtered out every subtitle instead of none.
         val filteredSubtitles = apiResponse.subtitles.filter { sub ->
             sub.releaseType != "trailer" &&
-                    sub.language.equals(queryLang, true)
+                    (queryLang == null ||
+                        sub.language.equals(queryLang, true))
         }
 
         // api doesn't has episode number or lang filtering
-        val subtitles = if (type == TvType.Movie) {
+        // Audit-29 D#16: a series query without an episode
+        // number formatted "E%02d" of null and matched
+        // nothing; skip the episode filter then.
+        val subtitles = if (type == TvType.Movie ||
+            query.epNumber == null
+        ) {
             filteredSubtitles
         } else {
             val shouldContain = String.format(
@@ -97,15 +106,24 @@ class SubSourceApi : SubtitleAPI() {
         auth: AuthData?,
         subtitle: AbstractSubtitleEntities.SubtitleEntity
     ) {
+        // Audit-29 D#16: backslash and %-encoded traversal
+        // spellings passed the ".." check.
         val safeData = subtitle.data
-            .takeIf { it.isNotBlank() && !it.contains("..") && !it.contains("://") }
+            .takeIf {
+                it.isNotBlank() && !it.contains("..") &&
+                    !it.contains("://") && !it.contains('\\') &&
+                    !it.contains('%') && !it.startsWith("/")
+            }
             ?: return
         val data = app.get("$APIURL/subtitle/$safeData")
             .parsedSafe<DownloadRoot>()
             ?: return
 
+        // Audit-29 D#16: the remote token went into the URL
+        // raw — "../" in it walked to another API endpoint.
         this.addZipUrl(
-            "$APIURL/subtitle/download/${data.subtitle.downloadToken}"
+            "$APIURL/subtitle/download/" +
+                data.subtitle.downloadToken.encodeUrl()
         ) { name, _ ->
             name
         }
