@@ -417,8 +417,13 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         }
 
                         libraryViewModel.currentPage.value?.let { page ->
-                            if (binding.viewpager.currentItem != page) {
-                                binding.viewpager.setCurrentItem(page, false)
+                            // Audit-29 E#4: switching to a sync
+                            // API with fewer pages left currentPage
+                            // past the end of the new pager.
+                            val clamped = if (pages.isEmpty()) 0
+                            else page.coerceIn(0, pages.lastIndex)
+                            if (binding.viewpager.currentItem != clamped) {
+                                binding.viewpager.setCurrentItem(clamped, false)
                             }
                             binding.searchBar.setExpanded(true)
                         }
@@ -490,7 +495,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         tabSelectedListener = object :
                             TabLayout.OnTabSelectedListener {
                             override fun onTabSelected(tab: TabLayout.Tab?) {
-                                binding.libraryTabLayout.selectedTabPosition.let { page ->
+                                // Audit-29 E#4: the tab's own
+                                // position, not selectedTabPosition
+                                // (which can read -1 mid-rebuild).
+                                tab?.position?.let { page ->
                                     libraryViewModel.switchPage(page)
                                 }
                             }

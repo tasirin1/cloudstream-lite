@@ -33,6 +33,11 @@ const val LAST_SYNC_API_KEY = "last_sync_api"
 
 class LibraryViewModel : ViewModel() {
     fun switchPage(page: Int) {
+        // Audit-29 E#4: TabLayout.selectedTabPosition is -1
+        // while tabs are being rebuilt; storing it hid every
+        // page (the fragment shows only the page whose tag
+        // equals currentPage) and fed setCurrentItem(-1).
+        if (page < 0) return
         _currentPage.postValue(page)
     }
 
