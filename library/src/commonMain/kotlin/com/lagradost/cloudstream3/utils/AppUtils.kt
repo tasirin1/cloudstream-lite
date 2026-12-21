@@ -35,9 +35,19 @@ object AppUtils {
             } catch (e: SerializationException) {
                 logError(e)
                 mapper.writeValueAsString(this)
+            } catch (e: StackOverflowError) {
+                // Audit-29 C#6: a cyclic/deep object graph
+                // overflowed the encoder and crashed the
+                // caller; surface it as a serialization
+                // failure like the parse side does.
+                throw SerializationException("Object graph too deep to encode", e)
             }
         } else {
-            mapper.writeValueAsString(this)
+            try {
+                mapper.writeValueAsString(this)
+            } catch (e: StackOverflowError) {
+                throw SerializationException("Object graph too deep to encode", e)
+            }
         }
     }
 
@@ -67,7 +77,10 @@ object AppUtils {
                         )
                     }
                 }
-                ']', '}' -> depth--
+                // Audit-29 C#6: clamp at zero — leading
+                // closers in malformed JSON drove depth
+                // negative and bought extra nesting budget.
+                ']', '}' -> if (depth > 0) depth--
             }
         }
     }
@@ -96,6 +109,35 @@ object AppUtils {
     // This is inlined code and can easily cause breakage in extensions!
     // Watch out when editing this to make sure stable also supports all inlined code!
     inline fun <reified T : Any> parseJson(value: String): T {
+        // Audit-29 C#6: the reified overload skipped the
+        // depth bound the KClass overload has, so deeply
+        // nested JSON reached the recursive decoder. The
+        // scan is duplicated inline on purpose: inlined
+        // code must not call new library functions.
+        run {
+            var depth = 0
+            var inString = false
+            var escaped = false
+            for (c in value) {
+                if (inString) {
+                    when {
+                        escaped -> escaped = false
+                        c == '\\' -> escaped = true
+                        c == '"' -> inString = false
+                    }
+                } else when (c) {
+                    '"' -> inString = true
+                    '[', '{' -> {
+                        if (++depth > 512) {
+                            throw SerializationException(
+                                "JSON nesting exceeds 512"
+                            )
+                        }
+                    }
+                    ']', '}' -> if (depth > 0) depth--
+                }
+            }
+        }
         // @Serializable generates a serializer at compile time; contextual serializers are
         // registered manually in serializersModule, we need both to support all cases
         val serializer = runCatching { serializer<T>() }
