@@ -21,20 +21,16 @@ import androidx.fragment.app.FragmentActivity
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.APIHolder.removePluginMapping
-import com.lagradost.cloudstream3.AllLanguagesName
-import com.lagradost.cloudstream3.AutoDownloadMode
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKeyRaw
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.InternalAPI
-import com.lagradost.cloudstream3.MainAPI.Companion.settingsForProvider
 import com.lagradost.cloudstream3.MainActivity.Companion.afterPluginsLoadedEvent
 import com.lagradost.cloudstream3.MainActivity.Companion.lastError
 import com.lagradost.cloudstream3.PROVIDER_STATUS_DOWN
 import com.lagradost.cloudstream3.PROVIDER_STATUS_OK
 import com.lagradost.cloudstream3.R
-import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.actions.VideoClickActionHolder
 import com.lagradost.cloudstream3.amap
 import com.lagradost.cloudstream3.amapLimited
@@ -47,7 +43,6 @@ import com.lagradost.cloudstream3.plugins.RepositoryManager.getRepoPlugins
 import com.lagradost.cloudstream3.plugins.RepositoryManager.sha256
 import com.lagradost.cloudstream3.ui.settings.extensions.REPOSITORIES_KEY
 import com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData
-import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettings
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
@@ -794,7 +789,6 @@ object PluginManager {
             ?: getPluginsLocal().firstOrNull {
                 it.internalName.replace("provider", "", ignoreCase = true) == apiName
             })?.let { savedData ->
-            // OnlinePluginData(savedData, onlineData)
             loadPlugin(
                 context,
                 File(savedData.filePath),
@@ -878,7 +872,6 @@ object PluginManager {
         bulkPluginLoadMutex.withLock {
         outdatedPlugins.amapLimited(4) { pluginData -> // Audit-26 #61: download+dex load bound
             if (pluginData.isDisabled) {
-                //updatedPlugins.add(activity.getString(R.string.single_plugin_disabled, pluginData.onlineData.second.name))
                 unloadPlugin(pluginData.savedData.filePath)
             } else if (pluginData.isOutdated) {
                 downloadPlugin(
@@ -899,12 +892,8 @@ object PluginManager {
         main {
             val uitext = txt(R.string.plugins_updated, updatedPlugins.size)
             createNotification(activity, uitext, updatedPlugins)
-            /*val navBadge = (activity as MainActivity).binding?.navRailView?.getOrCreateBadge(R.id.navigation_settings)
-            navBadge?.isVisible = true
-            navBadge?.number = 5*/
         }
 
-        // ioSafe {
         // Perf2 #1: with the bulk load deferred, online plugins
         // are not all loaded yet; ensureDeferredPluginsLoaded
         // owns this flag in that mode.
@@ -912,149 +901,8 @@ object PluginManager {
             loadedOnlinePlugins = true
         }
         afterPluginsLoadedEvent.invoke(false)
-        // }
 
         Log.i(TAG, "Plugin update done!")
-    }
-
-    /**
-     * Automatically download plugins not yet existing on local
-     * 1. Gets all online data from online plugins repo
-     * 2. Fetch all not downloaded plugins
-     * 3. Download them and reload plugins
-     *
-     * DO NOT USE THIS IN A PLUGIN! It may case an infinite recursive loop lagging or crashing everyone's devices.
-     * If you use it from a plugin, do not expect a stable jvmName, SO DO NOT USE IT!
-     */
-    @Suppress("FunctionName")
-    @InternalAPI
-    @Throws
-    suspend fun ___DO_NOT_CALL_FROM_A_PLUGIN_downloadNotExistingPluginsAndLoad(
-        activity: Activity,
-        mode: AutoDownloadMode
-    ) {
-        assertNonRecursiveCallstack()
-        if (isSafeMode()) {
-            Log.w(TAG, "Skipping plugin download: safe mode")
-            loadedOnlinePlugins = true
-            return
-        }
-
-        // Audit-14 #33: see above.
-        val newDownloadPlugins =
-            java.util.Collections.synchronizedList(mutableListOf<String>())
-        val urls = (getKey<Array<RepositoryData>>(REPOSITORIES_KEY)
-            ?: emptyArray()) + PREBUILT_REPOSITORIES
-        val onlinePlugins = urls.toList().amap {
-            getRepoPlugins(it)?.toList() ?: emptyList()
-        }.flatten().distinctBy { it.repositoryData.url to it.plugin.url }
-
-        val providerLang = activity.getApiProviderLangSettings()
-        //Log.i(TAG, "providerLang => ${providerLang.toJson()}")
-
-        // Iterate online repos and returns not downloaded plugins
-        val notDownloadedPlugins = onlinePlugins.mapNotNull { onlineData ->
-            val sitePlugin = onlineData.plugin
-            val tvtypes = sitePlugin.tvTypes ?: listOf()
-
-            //Don't include empty urls
-            if (sitePlugin.url.isBlank()) {
-                return@mapNotNull null
-            }
-            if (sitePlugin.repositoryUrl.isNullOrBlank()) {
-                return@mapNotNull null
-            }
-
-            //Omit already existing plugins
-            if (getPluginPath(activity, sitePlugin.internalName, onlineData.repositoryData.url).exists()) {
-                Log.i(TAG, "Skip > ${sitePlugin.internalName}")
-                return@mapNotNull null
-            }
-
-            //Omit non-NSFW if mode is set to NSFW only
-            if (mode == AutoDownloadMode.NsfwOnly) {
-                if (!tvtypes.contains(TvType.NSFW.name)) {
-                    return@mapNotNull null
-                }
-            }
-            //Omit NSFW, if disabled
-            if (!settingsForProvider.enableAdult) {
-                if (tvtypes.contains(TvType.NSFW.name)) {
-                    return@mapNotNull null
-                }
-            }
-
-            //Omit lang not selected on language setting
-            if (mode == AutoDownloadMode.FilterByLang) {
-                val lang = sitePlugin.language ?: return@mapNotNull null
-                //If set to 'universal', don't skip any language
-                if (!providerLang.contains(AllLanguagesName) && !providerLang.contains(lang)) {
-                    return@mapNotNull null
-                }
-                //Log.i(TAG, "sitePlugin lang => $lang")
-            }
-
-            val savedData = PluginData(
-                url = sitePlugin.url,
-                internalName = sitePlugin.internalName,
-                isOnline = true,
-                filePath = "",
-                version = sitePlugin.version
-            )
-            OnlinePluginData(savedData, onlineData)
-        }
-        //Log.i(TAG, "notDownloadedPlugins => ${notDownloadedPlugins.toJson()}")
-
-        // Audit-27: total ceiling for one auto-download run.
-        // Per-file caps alone let a repository list queue
-        // hundreds of plugins (gigabytes, hours of dex loads)
-        // from one settings toggle. Unknown sizes count as a
-        // typical plugin so they cannot bypass the budget.
-        val maxAutoPlugins = 100
-        val maxAutoBytes = 300_000_000L
-        var autoBytes = 0L
-        val cappedPlugins = notDownloadedPlugins.filter { pluginData ->
-            val size = pluginData.onlineData.plugin.fileSize
-                ?.takeIf { it > 0 } ?: 5_000_000L
-            if (autoBytes + size > maxAutoBytes) {
-                false
-            } else {
-                autoBytes += size
-                true
-            }
-        }.take(maxAutoPlugins)
-        if (cappedPlugins.size < notDownloadedPlugins.size) {
-            Log.w(
-                TAG,
-                "Auto-download capped: ${cappedPlugins.size}/" +
-                    "${notDownloadedPlugins.size} plugins, $autoBytes bytes"
-            )
-        }
-
-        cappedPlugins.amapLimited(4) { pluginData -> // Audit-26 #61
-            downloadPlugin(
-                activity,
-                pluginData.onlineData.plugin.url,
-                pluginData.onlineData.plugin.fileHash,
-                pluginData.savedData.internalName,
-                pluginData.onlineData.repositoryData.url,
-                !pluginData.isDisabled
-            ).let { success ->
-                if (success)
-                    newDownloadPlugins.add(pluginData.onlineData.plugin.name)
-            }
-        }
-
-        main {
-            val uitext = txt(R.string.plugins_downloaded, newDownloadPlugins.size)
-            createNotification(activity, uitext, newDownloadPlugins)
-        }
-
-        // ioSafe {
-        afterPluginsLoadedEvent.invoke(false)
-        // }
-
-        Log.i(TAG, "Plugin download done!")
     }
 
     @Throws
