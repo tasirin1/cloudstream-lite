@@ -104,7 +104,19 @@ abstract class AuthRepo(open val api: AuthAPI) {
                     return@withLock null
                 }
                 val newAuth = AuthData(user = data.user, token = newToken)
+                // Audit-29 D#7: persist first (refresh may
+                // have rotated/invalidated the old token, so
+                // discarding the result would brick the
+                // origin profile), then re-check: a switch
+                // during the refresh network call used to
+                // hand the old profile's fresh token to the
+                // operation anyway, undoing D#4.
                 refreshUser(newAuth, profile, generation)
+                if (DataStoreHelper.currentAccount != profile ||
+                    AccountManager.profileGeneration(profile) != generation
+                ) {
+                    return@withLock null
+                }
                 return@withLock newAuth
             }
             return@withLock data
