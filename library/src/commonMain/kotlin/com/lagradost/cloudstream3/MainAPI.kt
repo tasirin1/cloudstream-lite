@@ -967,8 +967,14 @@ class Score private constructor(
     /** Decimal between [0, 10^9] representing the min score and max score respectively */
     @JsonProperty("data") @SerialName("data") private val data: Int,
 ) {
-    override fun hashCode(): Int = this.data.hashCode()
-    override fun equals(other: Any?): Boolean = other is Score && this.data == other.data
+    // Audit-29 C#9: deserialized data outside [0, MAX]
+    // (corrupt/legacy storage) crashed toString's digit
+    // math; every read goes through the clamped value.
+    private val safeData: Int get() = data.coerceIn(MIN, MAX)
+
+    override fun hashCode(): Int = this.safeData.hashCode()
+    override fun equals(other: Any?): Boolean =
+        other is Score && this.safeData == other.safeData
 
     @Deprecated(
         "toOld() is deprecated. Use other Score methods instead.",
@@ -980,13 +986,14 @@ class Score private constructor(
 
     fun toInt(maxScore: Int = 10): Int = toLong(maxScore).toInt()
 
-    fun toLong(maxScore: Int = 10): Long = (data.toLong() * maxScore.toLong()) / MAX.toLong()
+    fun toLong(maxScore: Int = 10): Long =
+        (safeData.toLong() * maxScore.toLong()) / MAX.toLong()
 
     fun toFloat(maxScore: Int = 10): Float =
-        (data.toFloat() / MAX.toFloat()) * maxScore.toFloat()
+        (safeData.toFloat() / MAX.toFloat()) * maxScore.toFloat()
 
     fun toDouble(maxScore: Int = 10): Double =
-        (data.toDouble() / MAX.toDouble()) * maxScore.toDouble()
+        (safeData.toDouble() / MAX.toDouble()) * maxScore.toDouble()
 
     override fun toString(): String = this.toString(10)
 
@@ -1021,7 +1028,7 @@ class Score private constructor(
         require(decimals in 0..MAX_ZEROS) {
             "decimals ∈ [0,$MAX_ZEROS]"
         }
-        var number = data.toLong() * maxScore.toLong()
+        var number = safeData.toLong() * maxScore.toLong()
         val chars = CharArray(MAX_ZEROS + 6)
 
         for (i in chars.indices) {
@@ -1090,7 +1097,8 @@ class Score private constructor(
             if (value == null) {
                 return null
             }
-            if (value < 0 || value > maxScore) {
+            // Audit-29 C#9: maxScore 0 divided by zero.
+            if (maxScore <= 0 || value < 0 || value > maxScore) {
                 com.lagradost.api.Log.w(TAG, "fromInt: $value ∉ [0, $maxScore]")
                 return null
             }
@@ -1102,7 +1110,11 @@ class Score private constructor(
             if (value == null) {
                 return null
             }
-            if (value < 0.0 || value > maxScore) {
+            // Audit-29 C#9: NaN passed both range checks and
+            // roundToInt() threw; Infinity likewise.
+            if (maxScore <= 0 || !value.isFinite() ||
+                value < 0.0 || value > maxScore
+            ) {
                 com.lagradost.api.Log.w(TAG, "fromDouble: $value ∉ [0.0, $maxScore]")
                 return null
             }
@@ -1114,7 +1126,9 @@ class Score private constructor(
             if (value == null) {
                 return null
             }
-            if (value < 0.0 || value > maxScore) {
+            if (maxScore <= 0 || !value.isFinite() ||
+                value < 0.0 || value > maxScore
+            ) {
                 com.lagradost.api.Log.w(TAG, "fromFloat: $value ∉ [0.0f, $maxScore]")
                 return null
             }
@@ -1123,7 +1137,9 @@ class Score private constructor(
 
         /** `value ∈ ["0.0", maxScore]` */
         fun from(value: String?, maxScore: Int): Score? =
-            from(value?.trim()?.toDoubleOrNull()?.absoluteValue, maxScore)
+            // Audit-29 C#9: absoluteValue turned "-5" and
+            // "NaN" (via the Double path) into valid scores.
+            from(value?.trim()?.toDoubleOrNull(), maxScore)
 
         /** `value ∈ [0, 5]` */
         fun from5(value: Int?): Score? = from(value, 5)
