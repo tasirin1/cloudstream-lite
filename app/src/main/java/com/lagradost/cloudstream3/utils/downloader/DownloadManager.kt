@@ -3525,13 +3525,19 @@ object VideoDownloadManager {
         @Volatile
         var isCompleted = false
             set(value) {
-                synchronized(terminalStateLock) {
+                val claimed = synchronized(terminalStateLock) {
                     // Audit-27: first terminal transition wins,
                     // atomically — the old check-then-set let
                     // completed+cancelled (or failed+cancelled)
                     // both land, running two cleanups.
-                    if (!value || field || isFailed || isCancelled) return
-                    field = value
+                    if (!value || field || isFailed || isCancelled) {
+                        false
+                    } else {
+                        field = value
+                        true
+                    }
+                }
+                if (claimed) {
                     if (value) {
                         removePauseListener()
                         removeKey(KEY_RESUME_IN_QUEUE, downloadQueueWrapper.id.toString())
@@ -3636,12 +3642,16 @@ object VideoDownloadManager {
         @Volatile
         var isCancelled = false
             set(value) {
-                synchronized(terminalStateLock) {
+                val claimed = synchronized(terminalStateLock) {
                     // Audit-27: first terminal transition wins.
-                    if (!value || field || isCompleted || isFailed) return
-                    field = value
-                    cleanup(DownloadType.IsStopped)
+                    if (!value || field || isCompleted || isFailed) {
+                        false
+                    } else {
+                        field = value
+                        true
+                    }
                 }
+                if (claimed) cleanup(DownloadType.IsStopped)
             }
 
 
@@ -3650,16 +3660,20 @@ object VideoDownloadManager {
         @Volatile
         var isFailed = false
             set(value) {
-                synchronized(terminalStateLock) {
+                val claimed = synchronized(terminalStateLock) {
                     // Audit-27: first terminal transition wins.
                     // This also makes the finally-block
                     // check-then-act (isFailed = !completed &&
                     // !cancelled) harmless when a cancel lands
                     // between the check and the set.
-                    if (!value || field || isCompleted || isCancelled) return
-                    field = value
-                    cleanup(DownloadType.IsFailed)
+                    if (!value || field || isCompleted || isCancelled) {
+                        false
+                    } else {
+                        field = value
+                        true
+                    }
                 }
+                if (claimed) cleanup(DownloadType.IsFailed)
             }
 
         companion object {
