@@ -406,12 +406,19 @@ class DownloadQueueService : Service() {
         // Audit-4 #2: actually stop this instance's collector
         // instead of relying on the shared isRunning flag.
         queueJob?.cancel()
-        if (activeQueueJob === queueJob) {
+        val wasActive = activeQueueJob === queueJob
+        if (wasActive) {
             activeQueueJob = null
         }
         queueJob = null
         downloadEvent -= downloadEventListener
-        isRunning = false
+        // Audit-29 B#24: a predecessor's onDestroy landing after
+        // its successor started flipped the shared flag and the
+        // successor's takeWhile { isRunning } killed its
+        // collector. Only the active instance clears it.
+        if (wasActive || activeQueueJob == null) {
+            isRunning = false
+        }
         super.onDestroy()
     }
 
