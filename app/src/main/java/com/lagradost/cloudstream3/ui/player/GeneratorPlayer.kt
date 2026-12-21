@@ -1792,7 +1792,11 @@ class GeneratorPlayer : FullScreenPlayer() {
         super.onDestroy()
     }
 
+    // Audit-29 A#9: keyed by parentId — a bare max index from a
+    // previous show (say episode 40) suppressed sync setMax for
+    // every lower episode of the next show in this fragment.
     var maxEpisodeSet: Int? = null
+    var maxEpisodeParentId: Int? = null
     var hasRequestedStamps: Boolean = false
     override fun playerPositionChanged(position: Long, duration: Long) {
         // Don't save livestream data
@@ -1835,8 +1839,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                 // the guard and sync progress stalled for a
                 // whole season.
                 val syncEpisodeIndex = meta.totalEpisodeIndex ?: meta.episode
-                if (percentage >= UPDATE_SYNC_PROGRESS_PERCENTAGE && (maxEpisodeSet
-                        ?: -1) < syncEpisodeIndex
+                if (percentage >= UPDATE_SYNC_PROGRESS_PERCENTAGE &&
+                    (meta.parentId != maxEpisodeParentId ||
+                        (maxEpisodeSet ?: -1) < syncEpisodeIndex)
                 ) {
                     context?.let { ctx ->
                         val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)
@@ -1844,6 +1849,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                                 ctx.getString(R.string.episode_sync_enabled_key), true
                             )
                         ) {
+                            maxEpisodeParentId = meta.parentId
                             maxEpisodeSet = syncEpisodeIndex
                             sync.modifyMaxEpisode(syncEpisodeIndex)
                         }
