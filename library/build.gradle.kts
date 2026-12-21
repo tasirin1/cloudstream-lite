@@ -1,7 +1,5 @@
 import com.android.build.gradle.internal.cxx.configure.gradleLocalProperties
 import com.codingfeline.buildkonfig.compiler.FieldSpec
-import org.jetbrains.dokka.gradle.engine.parameters.KotlinPlatform
-import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
@@ -11,7 +9,6 @@ plugins {
     alias(libs.plugins.android.lint)
     alias(libs.plugins.android.multiplatform.library)
     alias(libs.plugins.buildkonfig)
-    alias(libs.plugins.dokka)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -130,21 +127,3 @@ publishing {
     }
 }
 
-dokka {
-    moduleName = "Library"
-    dokkaSourceSets {
-        configureEach {
-            analysisPlatform = KotlinPlatform.AndroidJVM
-            documentedVisibilities(
-                VisibilityModifier.Public,
-                VisibilityModifier.Protected
-            )
-
-            sourceLink {
-                localDirectory = file("..")
-                remoteUrl("https://github.com/recloudstream/cloudstream/tree/master")
-                remoteLineSuffix = "#L"
-            }
-        }
-    }
-}
