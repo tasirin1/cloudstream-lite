@@ -716,7 +716,7 @@ constructor(
     @get:JsonIgnore val isDash: Boolean get() = type == ExtractorLinkType.DASH
 
     // Cached video size
-    @Transient private var videoSize: Long? = null
+    @Transient @Volatile private var videoSize: Long? = null
 
     /**
      * Get video size in bytes with one head request. Only available for ExtractorLinkType.Video
@@ -733,8 +733,19 @@ constructor(
                 this.url, headers = headers, referer = referer,
                 timeout = timeoutSeconds.coerceIn(1L, 60L)
             )
-            response.headers["Content-Length"]?.trim()?.toLongOrNull()
-                ?.takeIf { it > 0 }
+            try {
+                // Audit-29 C#8: an error page's Content-Length
+                // (403/404/500) was cached as the video size,
+                // and the HEAD body was never closed.
+                if (response.code in 200..299) {
+                    response.headers["Content-Length"]?.trim()
+                        ?.toLongOrNull()?.takeIf { it > 0 }
+                } else {
+                    null
+                }
+            } finally {
+                runCatching { response.body.close() }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
