@@ -102,12 +102,6 @@ object SettingsUIScreen : SearchableSettings {
                         icon = painterResource(R.drawable.search_icon)
                     ),
                     Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.searchSuggestions,
-                        title = stringResource(R.string.search_suggestions),
-                        subtitle = stringResource(R.string.search_suggestions_des),
-                        icon = painterResource(R.drawable.tooltip_24px)
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.trailersEnabled,
                         title = stringResource(R.string.show_trailers_settings),
                         icon = painterResource(R.drawable.baseline_theaters_24)

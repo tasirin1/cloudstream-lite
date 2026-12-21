@@ -10,16 +10,12 @@
     android:clickable="true"
     android:focusable="true">
 
-    <com.facebook.shimmer.ShimmerFrameLayout
+    <FrameLayout
         android:id="@+id/result_loading"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_gravity="center"
         android:orientation="vertical"
-        app:shimmer_auto_start="true"
-        app:shimmer_base_alpha="0.2"
-        app:shimmer_duration="@integer/loading_time"
-        app:shimmer_highlight_alpha="0.3"
         tools:visibility="gone">
 
         <LinearLayout
@@ -66,7 +62,7 @@
 
             <include layout="@layout/loading_episode" />
         </LinearLayout>
-    </com.facebook.shimmer.ShimmerFrameLayout>
+    </FrameLayout>
     <!--<ProgressBar
             android:visibility="visible"
             tools:visibility="gone"
@@ -140,17 +136,13 @@
                 android:orientation="vertical">
 
                 <!--
-                <com.facebook.shimmer.ShimmerFrameLayout
+                <FrameLayout
                     android:id="@+id/result_trailer_loading"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
                     android:orientation="vertical"
                     android:visibility="gone"
-                    app:shimmer_auto_start="true"
-                    app:shimmer_base_alpha="0.2"
-                    app:shimmer_duration="@integer/loading_time"
-                    app:shimmer_highlight_alpha="0.3"
                     tools:visibility="gone">
 
                     <LinearLayout
@@ -166,7 +158,7 @@
                             android:foreground="@drawable/outline_drawable"
                             app:cardCornerRadius="@dimen/loading_radius" />
                     </LinearLayout>
-                </com.facebook.shimmer.ShimmerFrameLayout>
+                </FrameLayout>
 -->
 
 
@@ -900,17 +892,13 @@
                                     tools:text="5d 3h 30m" />
                             </LinearLayout>
 
-                            <com.facebook.shimmer.ShimmerFrameLayout
+                            <FrameLayout
                                 android:id="@+id/result_episode_loading"
                                 android:layout_width="match_parent"
                                 android:layout_height="match_parent"
                                 android:layout_gravity="center"
                                 android:layout_marginTop="15dp"
                                 android:orientation="vertical"
-                                app:shimmer_auto_start="true"
-                                app:shimmer_base_alpha="0.2"
-                                app:shimmer_duration="@integer/loading_time"
-                                app:shimmer_highlight_alpha="0.3"
                                 tools:visibility="visible">
 
                                 <LinearLayout
@@ -926,7 +914,7 @@
 
                                     <include layout="@layout/loading_episode" />
                                 </LinearLayout>
-                            </com.facebook.shimmer.ShimmerFrameLayout>
+                            </FrameLayout>
                             <!--<androidx.core.widget.ContentLoadingProgressBar
                                     android:id="@+id/result_episode_loading"
 

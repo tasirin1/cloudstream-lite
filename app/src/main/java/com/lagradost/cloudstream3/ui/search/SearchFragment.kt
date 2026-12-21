@@ -21,7 +21,6 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.doOnLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -74,8 +73,6 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
-import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
@@ -154,7 +151,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         filterDialogCancel = null
         filterDialog = null
         bottomSheetDialog?.ownHide()
-        activity?.detachBackPressedCallback("SearchFragment")
         super.onDestroyView()
     }
 
@@ -174,7 +170,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     override fun onResume() {
         super.onResume()
-        searchViewModel.clearSuggestions()
         afterPluginsLoadedEvent += ::reloadRepos
     }
 
@@ -205,7 +200,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             pendingQueryAfterPluginLoad = query
         }
         PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded()
-        searchViewModel.clearSuggestions()
         // don't resume state from prev search
         (binding?.searchMasterRecycler?.adapter as? BaseAdapter<*, *>)?.clearState()
         context?.let { ctx ->
@@ -548,11 +542,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         val settingsManager = context?.let { PreferenceManager.getDefaultSharedPreferences(it) }
         val isAdvancedSearch = settingsManager?.getBoolean("advanced_search", true) ?: true
-        // Audit-27: opt-in. Suggestions send every typed query
-        // to TMDB, so the default is OFF until the user enables
-        // it in settings (existing explicit choices are kept).
-        val isSearchSuggestionsEnabled = settingsManager?.getBoolean("search_suggestions_enabled", false) ?: false
-
         selectedSearchTypes = DataStoreHelper.searchPreferenceTags.toMutableList()
 
         if (!isLayout(PHONE)) {
@@ -560,20 +549,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             binding.searchFilter.isFocusableInTouchMode = true
         }
 
-        // Hide suggestions when search view loses focus (phone only)
-        if (isLayout(PHONE)) {
-            binding.mainSearch.setOnQueryTextFocusChangeListener { _, hasFocus ->
-                if (!hasFocus) {
-                    searchViewModel.clearSuggestions()
-                }
-            }
-        }
-
-
         binding.mainSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String): Boolean {
                 search(query)
-                searchViewModel.clearSuggestions()
 
                 binding.mainSearch.let {
                     hideKeyboard(it)
@@ -588,19 +566,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 if (showHistory) {
                     searchViewModel.clearSearch()
                     searchViewModel.updateHistory()
-                    searchViewModel.clearSuggestions()
-                } else {
-                    // Fetch suggestions when user is typing (if enabled)
-                    if (isSearchSuggestionsEnabled) {
-                        searchViewModel.fetchSuggestions(newText)
-                    }
                 }
                 binding.apply {
                     searchHistoryRecycler.isVisible = showHistory
                     searchMasterRecycler.isVisible = !showHistory && isAdvancedSearch
                     searchAutofitResults.isVisible = !showHistory && !isAdvancedSearch
-                    // Hide suggestions when showing history or showing search results
-                    searchSuggestionsRecycler.isVisible = !showHistory && isSearchSuggestionsEnabled
                 }
 
                 return true
@@ -766,32 +736,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
         }
 
-        val suggestionAdapter = SearchSuggestionAdapter { callback ->
-            when (callback.clickAction) {
-                SEARCH_SUGGESTION_CLICK -> {
-                    // Search directly
-                    binding.mainSearch.setQuery(callback.suggestion, true)
-                    searchViewModel.clearSuggestions()
-                }
-                SEARCH_SUGGESTION_FILL -> {
-                    // Fill the search box without searching
-                    binding.mainSearch.setQuery(callback.suggestion, false)
-                }
-                SEARCH_SUGGESTION_CLEAR -> {
-                    // Clear suggestions (from footer button)
-                    searchViewModel.clearSuggestions()
-                }
-            }
-        }
-
         binding.apply {
             searchHistoryRecycler.adapter = historyAdapter
             searchHistoryRecycler.setLinearListLayout(isHorizontal = false, nextRight = FOCUS_SELF)
             //searchHistoryRecycler.layoutManager = GridLayoutManager(context, 1)
-
-            // Setup suggestions RecyclerView
-            searchSuggestionsRecycler.adapter = suggestionAdapter
-            searchSuggestionsRecycler.layoutManager = LinearLayoutManager(context)
 
             searchMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             searchMasterRecycler.adapter = masterAdapter
@@ -825,29 +773,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
              // Scroll to top to show newest items (list is sorted by newest first)
             if (list.isNotEmpty()) {
                 binding.searchHistoryRecycler.scrollToPosition(0)
-            }
-        }
-
-        // Observe search suggestions
-        observe(searchViewModel.searchSuggestions) { suggestions ->
-            val hasSuggestions = suggestions.isNotEmpty()
-            binding.searchSuggestionsRecycler.isVisible = hasSuggestions
-            (binding.searchSuggestionsRecycler.adapter as? SearchSuggestionAdapter?)?.submitList(suggestions)
-
-            // On non-phone layouts, redirect focus and handle back button
-            if (!isLayout(PHONE)) {
-                if (hasSuggestions) {
-                    binding.tvtypesChipsScroll.tvtypesChips.root.nextFocusDownId = R.id.search_suggestions_recycler
-                    // Attach back button callback to clear suggestions
-                    activity?.attachBackPressedCallback("SearchFragment") {
-                        searchViewModel.clearSuggestions()
-                    }
-                } else {
-                    // Reset to default focus target (history)
-                    binding.tvtypesChipsScroll.tvtypesChips.root.nextFocusDownId = R.id.search_history_recycler
-                    // Detach back button callback when no suggestions
-                    activity?.detachBackPressedCallback("SearchFragment")
-                }
             }
         }
 

@@ -21,7 +21,6 @@ import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 
@@ -46,11 +45,6 @@ class SearchViewModel : ViewModel() {
 
     private val _currentHistory: MutableLiveData<List<SearchHistoryItem>> = MutableLiveData()
     val currentHistory: LiveData<List<SearchHistoryItem>> get() = _currentHistory
-
-    private val _searchSuggestions: MutableLiveData<List<String>> = MutableLiveData()
-    val searchSuggestions: LiveData<List<String>> get() = _searchSuggestions
-
-    private var suggestionJob: Job? = null
 
     // Audit-28: providers are keyed by name everywhere in
     // search (expandableSearches, providersActive, expand
@@ -145,46 +139,6 @@ class SearchViewModel : ViewModel() {
         items.drop(MAX_HISTORY_ENTRIES).forEach { item ->
             removeKey("$currentAccount/$SEARCH_HISTORY_KEY", item.key)
         }
-    }
-
-    /**
-     * Fetches search suggestions with debouncing.
-     * Waits 300ms before making the API call to avoid too many requests.
-     * 
-     * @param query The search query to get suggestions for
-     */
-    // Audit-7 #51: generation guard for the suggestions path,
-    // mirroring currentSearchIndex for search() below. A slow
-    // response for an old query used to post after a newer
-    // query (or after clearSuggestions) and overwrite the panel.
-    private var currentSuggestionIndex = 0
-
-    fun fetchSuggestions(query: String) {
-        suggestionJob?.cancel()
-        val index = ++currentSuggestionIndex
-
-        // Audit-28: a 1-character query is a valid search.
-        if (query.isBlank()) {
-            _searchSuggestions.postValue(emptyList())
-            return
-        }
-
-        suggestionJob = ioSafe {
-            delay(300) // Debounce
-            val suggestions = SearchSuggestionApi.getSuggestions(query)
-            if (index == currentSuggestionIndex) {
-                _searchSuggestions.postValue(suggestions)
-            }
-        }
-    }
-
-    /**
-     * Clears the current search suggestions.
-     */
-    fun clearSuggestions() {
-        suggestionJob?.cancel()
-        currentSuggestionIndex++
-        _searchSuggestions.postValue(emptyList())
     }
 
     // Audit-6 #12: synchronized so the claim in expandAndReturn

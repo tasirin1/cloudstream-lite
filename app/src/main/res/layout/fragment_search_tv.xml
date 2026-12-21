@@ -163,19 +163,5 @@
         tools:listitem="@layout/search_history_item" />
     </LinearLayout>
 
-    <!-- Suggestions overlay - appears on top of content -->
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/search_suggestions_recycler"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="100dp"
-        android:layout_marginStart="@dimen/navbar_width"
-        android:background="?attr/primaryGrayBackground"
-        android:elevation="8dp"
-        android:descendantFocusability="afterDescendants"
-        android:nextFocusLeft="@id/navigation_search"
-        android:nextFocusUp="@id/tvtypes_chips"
-        android:visibility="gone"
-        tools:listitem="@layout/search_suggestion_item" />
 
 </FrameLayout>

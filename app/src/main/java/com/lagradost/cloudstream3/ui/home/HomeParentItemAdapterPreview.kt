@@ -268,7 +268,7 @@ class HomeParentItemAdapterPreview(
         private val previewViewpager: ViewPager2 =
             itemView.findViewById(R.id.home_preview_viewpager)
 
-        private val homePreviewShimmer: com.facebook.shimmer.ShimmerFrameLayout? =
+        private val homePreviewShimmer: View? =
             itemView.findViewById(R.id.home_preview_shimmer)
 
         private val previewViewpagerText: ViewGroup =
@@ -623,7 +623,6 @@ class HomeParentItemAdapterPreview(
 
             when (preview) {
                 is Resource.Success -> {
-                    homePreviewShimmer?.stopShimmer()
                     homePreviewShimmer?.isGone = true
                     previewAdapter.submitList(preview.value.second)
                     previewAdapter.hasMoreItems = preview.value.first
@@ -647,11 +646,9 @@ class HomeParentItemAdapterPreview(
                     previewViewpager.isGone = true
                     previewViewpagerText.isGone = true
                     homePreviewShimmer?.isVisible = true
-                    if (animationsEnabled()) homePreviewShimmer?.startShimmer() else homePreviewShimmer?.stopShimmer()
                 }
 
                 else -> {
-                    homePreviewShimmer?.stopShimmer()
                     homePreviewShimmer?.isGone = true
                     previewAdapter.submitList(listOf())
                     previewViewpager.setCurrentItem(0, false)

@@ -76,9 +76,6 @@ class UIPreferences(preferences: PreferenceStore) {
     val advancedSearch = preferences.getBoolean(
         "advanced_search", true
     )
-    val searchSuggestions = preferences.getBoolean(
-        "search_suggestions_enabled", false
-    )
     val kitsuPostersEnabled = preferences.getBoolean(
         "show_kitsu_posters_key", true
     )
@@ -191,7 +188,6 @@ class PlayerPreferences(preferences: PreferenceStore) {
 
 class GeneralPreferences(preferences: PreferenceStore) {
     val locale = preferences.getString("app_locale", "")
-    val bananas = preferences.getInt("benene_count", 0)
     val parallelDownloads = preferences.getInt("download_parallel_key", 3)
     val concurrentConnections = preferences.getInt("download_concurrent_key", 3)
     // Audit-12 #7: the key must be "battery_optimisation" —

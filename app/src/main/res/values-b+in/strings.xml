@@ -76,8 +76,6 @@
     <string name="subs_subtitle_elevation">Ketinggian Subtitel</string>
     <string name="subs_font">Fonta</string>
     <string name="subs_font_size">Ukuran Fonta</string>
-    <string name="benene_count_text">%d piseng diberikan kepada pengembang</string>
-    <string name="benene_count_text_none">Tidak ada piseng yang diberikan</string>
     <string name="subs_auto_select_language">Pilih Bahasa Otomatis</string>
     <string name="subs_download_languages">Unduh Bahasa</string>
     <string name="subs_hold_to_reset_to_default">Tahan untuk mengatur ulang ke bawaan</string>
@@ -122,10 +120,6 @@
     <string name="advanced_search">Pencarian Lanjutan</string>
     <string name="advanced_search_des">Memberikan hasil pencarian yang dipisahkan berdasarkan penyedia</string>
     <string name="show_fillers_settings">Tampilkan episode filler untuk anime</string>
-    <string name="github">Github</string>
-    <string name="lightnovel">Aplikasi novel ringan dari developer yang sama</string>
-    <string name="discord">Bergabung dengan Discord</string>
-    <string name="benene">Berikan sebuah piseng kepada developer</string>
     <string name="app_language">Bahasa Aplikasi</string>
     <string name="no_links_found_toast">Tidak Ada Tautan Yang Ditemukan</string>
     <string name="play_episode_toast">Putar Episode</string>
@@ -313,7 +307,6 @@
     <string name="other_singular">Video</string>
     <string name="add_site_pref">Duplikasi Website</string>
     <string name="add_site_summary">Duplikasi website yang telah ada, dengan alamat berbeda</string>
-    <string name="pref_category_links">Tautan</string>
     <string name="pref_category_app_updates">Perbarui aplikasi</string>
     <string name="pref_category_backup">Cadangkan</string>
     <string name="pref_category_extensions">Ekstensi</string>
@@ -458,7 +451,6 @@
     <string name="unable_to_inflate">UI tidak dapat dibuat dengan benar, ini adalah BUG UTAMA dan harus segera dilaporkan %s</string>
     <string name="no_plugins_found_error">Tidak ada plugin yang ditemukan di repositori</string>
     <string name="no_repository_found_error">Repositori tidak ditemukan, periksa URL dan coba VPN</string>
-    <string name="already_voted">Kamu sudah voting</string>
     <string name="favorite_removed">%s dihapus dari favorit</string>
     <string name="favorites_list_name">Favorit</string>
     <string name="favorite_added">%s ditambahkan ke favorit</string>
@@ -515,7 +507,6 @@
     <string name="reset_btn">Mengatur ulang</string>
     <string name="next_season_episode_format" formatted="true">Musim %1$d Episode %2$d akan dirilis pada</string>
     <string name="episode_upcoming_format" formatted="true">Akan datang di %s</string>
-    <string name="cs3wiki">CloudStream Wiki</string>
     <string name="pref_category_security">Keamanan</string>
     <string name="pref_category_accounts">Akun</string>
     <string name="dismiss">Tutup</string>
@@ -617,12 +608,9 @@
     <string name="extra_brightness_settings">Kecerahan ekstra</string>
     <string name="extra_brightness_settings_des">Aktifkan filter kecerahan saat kecerahan layar melebihi 100%</string>
     <string name="extra_brightness_key">extra_brightness_enabled</string>
-    <string name="clear_suggestions">Hapus saran</string>
     <string name="show_cast_in_details">Tampilkan panel cast</string>
     <string name="video_info">Info media</string>
     <string name="source_name">Nama sumber</string>
-    <string name="search_suggestions">Saran pencarian</string>
-    <string name="search_suggestions_des">Tampilkan saran pencarian saat mengetik</string>
     <plurals name="downloads_active">
         <item quantity="other">%d unduhan aktif</item>
     </plurals>

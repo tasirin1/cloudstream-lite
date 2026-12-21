@@ -8,7 +8,6 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream4.compose.DeviceLayout.Companion.isAutoTv
 
 object Globals {
-    var beneneCount = 0
 
     const val PHONE: Int = 0b00001
     const val TV: Int = 0b00010
@@ -49,8 +48,8 @@ object Globals {
     /**
      * Perf2 #2: UI animations/transitions are disabled on the TV
      * layout (weak STBs pay full-screen frames for poster
-     * crossfades, nav scale/fade, RecyclerView item animations,
-     * shimmer and Compose focus animations). Phone/emulator
+     * crossfades, nav scale/fade, RecyclerView item animations
+     * and Compose focus animations). Phone/emulator
      * layouts keep the exact previous behaviour. Before
      * [updateTv] has run the layout is unknown, so animations
      * stay enabled (previous behaviour) in that case.

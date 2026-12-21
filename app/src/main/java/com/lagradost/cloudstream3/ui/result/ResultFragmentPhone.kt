@@ -1098,20 +1098,17 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             syncBinding?.apply {
                 when (status) {
                     is Resource.Failure -> {
-                        resultSyncLoadingShimmer.stopShimmer()
                         resultSyncLoadingShimmer.isVisible = false
                         resultSyncHolder.isVisible = false
                         closed = true
                     }
 
                     is Resource.Loading -> {
-                        resultSyncLoadingShimmer.startShimmer()
                         resultSyncLoadingShimmer.isVisible = true
                         resultSyncHolder.isVisible = false
                     }
 
                     is Resource.Success -> {
-                        resultSyncLoadingShimmer.stopShimmer()
                         resultSyncLoadingShimmer.isVisible = false
                         resultSyncHolder.isVisible = true
 

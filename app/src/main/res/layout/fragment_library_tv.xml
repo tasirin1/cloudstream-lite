@@ -176,18 +176,14 @@
             android:visibility="gone"
             tools:visibility="visible">
 
-            <com.facebook.shimmer.ShimmerFrameLayout
+            <FrameLayout
                 android:id="@+id/library_loading_shimmer"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:layout_gravity="center"
                 android:layout_margin="2dp"
                 android:focusable="false"
-                android:tag="@string/tv_no_focus_tag"
-                app:shimmer_auto_start="true"
-                app:shimmer_base_alpha="0.2"
-                app:shimmer_duration="@integer/loading_time"
-                app:shimmer_highlight_alpha="0.3">
+                android:tag="@string/tv_no_focus_tag">
 
                 <GridView
                     android:id="@+id/gridview"
@@ -202,7 +198,7 @@
                     android:tag="@string/tv_no_focus_tag"
                     android:verticalSpacing="10dp"
                     tools:listitem="@layout/loading_poster_dynamic" />
-            </com.facebook.shimmer.ShimmerFrameLayout>
+            </FrameLayout>
         </LinearLayout>
     </FrameLayout>
 

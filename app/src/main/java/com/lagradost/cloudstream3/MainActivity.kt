@@ -1310,7 +1310,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     showPreviewPopupDialog().apply {
                         resultviewPreviewLoading.isVisible = true
                         resultviewPreviewResult.isVisible = false
-                        if (animationsEnabled()) resultviewPreviewLoadingShimmer.startShimmer() else resultviewPreviewLoadingShimmer.stopShimmer()
                     }
                 }
 
@@ -1319,7 +1318,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     showPreviewPopupDialog().apply {
                         resultviewPreviewLoading.isVisible = false
                         resultviewPreviewResult.isVisible = true
-                        resultviewPreviewLoadingShimmer.stopShimmer()
 
                         resultviewPreviewTitle.text = d.title
 

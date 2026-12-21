@@ -111,8 +111,6 @@
     <string name="subs_subtitle_elevation">Subtitle Elevation</string>
     <string name="subs_font">Font</string>
     <string name="subs_font_size">Font Size</string>
-    <string name="benene_count_text">%d Benenes given to devs</string>
-    <string name="benene_count_text_none">No Benenes given</string>
     <string name="subs_auto_select_language">Auto-Select Language</string>
     <string name="subs_download_languages">Download Languages</string>
     <string name="subs_subtitle_languages">Subtitle Language</string>
@@ -167,9 +165,6 @@
     <string name="category_updates">Updates and Backup</string>
     <string name="advanced_search">Advanced Search</string>
     <string name="advanced_search_des">Gives you the search results separated by provider</string>
-    <string name="search_suggestions">Search Suggestions</string>
-    <string name="search_suggestions_des">Show search suggestions while typing</string>
-    <string name="clear_suggestions">Clear Suggestions</string>
     <string name="show_fillers_settings">Show filler episode for anime</string>
     <string name="show_player_metadata_overlay">Show Player Metadata Overlay</string>
     <string name="show_trailers_settings">Show trailers</string>
@@ -178,10 +173,6 @@
     <string name="pref_filter_search_quality">Hide selected video quality in search results</string>
     <string name="automatic_plugin_updates">Automatic plugin updates</string>
     <string name="redo_setup_process">Redo setup process</string>
-    <string name="github">Github</string>
-    <string name="lightnovel">Light novel app by the same devs</string>
-    <string name="discord">Join Discord</string>
-    <string name="benene">Give a benene to the devs</string>
     <string name="app_language">App Language</string>
     <string name="no_links_found_toast">No Links Found</string>
     <string name="play_episode_toast">Play Episode</string>
@@ -300,7 +291,6 @@
     <string name="resize_fill">Stretch</string>
     <string name="resize_zoom">Zoom</string>
     <string name="pref_category_bypass">ISP Bypasses</string>
-    <string name="pref_category_links">Links</string>
     <string name="pref_category_app_updates">App updates</string>
     <string name="pref_category_backup">Backup</string>
     <string name="pref_category_extensions">Extensions</string>
@@ -576,7 +566,6 @@
     <string name="qualities">Qualities</string>
     <string name="profile_background_des">Profile background</string>
     <string name="unable_to_inflate">UI was unable to be created correctly, this is a MAJOR BUG and should be reported immediately %s</string>
-    <string name="already_voted">You have already voted</string>
     <string name="favorites_list_name">Favorites</string>
     <string name="favorite_added">%s added to favorites</string>
     <string name="favorite_removed">%s removed from favorites</string>
@@ -626,7 +615,6 @@
     <string name="biometric_prompt_description">After a few failed attempts, the prompt will close. Simply restart the app to try again.</string>
     <string name="biometric_warning">Your CloudStream data has been backed up now. Although the possibility of this is very low, all devices can behave differently. In the rare case, that you get locked out from accessing the app, clear the app data completely and restore from a backup. We are very sorry for any inconvenience arising from this.</string>
     <string name="reset_btn">Reset</string>
-    <string name="cs3wiki">CloudStream Wiki</string>
     <string name="sort_release_date_new">Release Date (New to Old)</string>
     <string name="sort_release_date_old">Release Date (Old to New)</string>
     <string name="hide_player_control_names">Hide names of the player\'s controls</string>

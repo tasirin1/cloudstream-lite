@@ -171,11 +171,6 @@ class PluginAdapter(
 
         //val oldRecycleCount = (holder as? RepositoryViewHolderState)?.recycleCount
 
-        binding.extVotes.isVisible = false
-
-        // Disable this for now as the vote api is down, this will also significantly improve the lag
-        // from doing all these network requests
-        
 
         if (metadata.fileSize != null) {
             binding.extFilesize.isVisible = true
