@@ -960,10 +960,12 @@ object VideoDownloadManager {
         }
 
         override fun close() {
-            // as we may need to resume hls downloads, we save the current written index
-            if (isHLS || totalBytes == null) {
-                updateFileInfo()
-            }
+            // Audit-29 B#13: plain downloads with a known total
+            // never persisted on close, so isComplete=true (and
+            // the final validator/total) only survived via the
+            // byte-count inference. Persist unconditionally;
+            // updateFileInfo already refuses IsStopped.
+            updateFileInfo()
             if (id != null) {
                 downloadEvent -= downloadEventListener
                 // Audit-28 #4: a paused download is not terminal;
@@ -1019,6 +1021,12 @@ object VideoDownloadManager {
 
         fun onDelete() {
             bytesDownloaded = 0
+            // Audit-29 B#13: bytesWritten/checkpoint survived
+            // delete, so a later close() persisted the deleted
+            // file's checkpoint as if it still existed.
+            bytesWritten = 0
+            hlsCheckpoint = Pair(0, 0L)
+            downloadCompleted = false
             hlsWrittenProgress = 0
             hlsProgress = 0
             if (id != null)
