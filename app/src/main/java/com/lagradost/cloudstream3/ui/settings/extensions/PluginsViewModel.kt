@@ -84,10 +84,12 @@ class PluginsViewModel : ViewModel() {
             return getPluginPath(context, pluginName, repositoryUrl).exists()
         }
 
+        // Audit-29 D#21: null = fetch failed, distinct from
+        // an empty repository.
         private suspend fun getPlugins(
             repository: RepositoryData,
             canUseCache: Boolean = true
-        ): List<PluginWrapper> {
+        ): List<PluginWrapper>? {
             if (canUseCache) {
                 synchronized(repositoryCache) {
                     repositoryCache[repository.url]?.let { (storedAt, cached) ->
@@ -106,7 +108,7 @@ class PluginsViewModel : ViewModel() {
                         repositoryCache[repository.url] =
                             System.currentTimeMillis() to it
                     }
-                } ?: emptyList()
+                }
         }
 
         /**
@@ -115,7 +117,17 @@ class PluginsViewModel : ViewModel() {
         fun downloadAll(activity: Activity?, repository: RepositoryData, viewModel: PluginsViewModel?) =
             ioSafe {
                 if (activity == null) return@ioSafe
-                val plugins = getPlugins(repository)
+                // Audit-29 D#21: a failed fetch toasted
+                // "no plugins found" like an empty repo.
+                val plugins = getPlugins(repository) ?: run {
+                    main {
+                        showToast(
+                            R.string.download_failed,
+                            Toast.LENGTH_SHORT
+                        )
+                    }
+                    return@ioSafe
+                }
 
                 plugins.filter { pluginWrapper ->
                     !isDownloaded(
@@ -226,9 +238,20 @@ class PluginsViewModel : ViewModel() {
             .getStringSet(context.getString(R.string.prefer_media_type_key), emptySet())
             ?.contains(TvType.NSFW.ordinal.toString()) == true
 
-        val plugins = repositories.flatMap { repositoryUrl ->
+        val fetched = repositories.map { repositoryUrl ->
             getPlugins(repositoryUrl)
         }
+        // Audit-29 D#21: one repository failing to fetch
+        // emptied its plugins from the list; keep the
+        // current list instead of showing a partial one.
+        if (fetched.any { it == null } && this.plugins.isNotEmpty()) {
+            _filteredPlugins.postValue(
+                false to this.plugins.filterTvTypes()
+                    .filterLang().sortByQuery(currentQuery)
+            )
+            return
+        }
+        val plugins = fetched.filterNotNull().flatten()
 
         val list = plugins.filter {
             // Show all non-nsfw plugins or all if nsfw is enabled
