@@ -288,13 +288,23 @@ class GeneratorPlayer : FullScreenPlayer() {
         viewModel.addSubtitles(subtitles.toSet())
     }
 
+    // Audit-29 A#4: apply the preferred audio language once per
+    // load. onTracksInfoChanged fires on every track change —
+    // including the user's manual audio pick in the tracks
+    // dialog — and re-applying the preference there silently
+    // undid the manual choice.
+    private var audioPreferenceApplied = false
+
     override fun onTracksInfoChanged() {
         val tracks = player.getVideoTracks()
         playerBinding?.playerTracksBtt?.isVisible =
             tracks.allVideoTracks.size > 1 || tracks.allAudioTracks.size > 1
         // Only set the preferred language if it is available.
         // Otherwise, it may give some users audio track init failed!
-        if (tracks.allAudioTracks.any { it.language == preferredAudioTrackLanguage }) {
+        if (!audioPreferenceApplied &&
+            tracks.allAudioTracks.any { it.language == preferredAudioTrackLanguage }
+        ) {
+            audioPreferenceApplied = true
             player.setPreferredAudioTrack(preferredAudioTrackLanguage)
         }
         updatePlayerInfo()
@@ -545,6 +555,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         // uiReset() // Removed due to UX
 
         currentSelectedLink = link
+        audioPreferenceApplied = false
         setPlayerDimen(null)
         setTitle()
         if (!sameEpisode)
@@ -1583,6 +1594,9 @@ class GeneratorPlayer : FullScreenPlayer() {
 
                 binding.applyBtt.setOnClickListener {
                     val currentTrack = currentAudioTracks.getOrNull(audioIndexStart)
+                    // Audit-29 A#4: a manual pick counts as the
+                    // preference having been applied.
+                    audioPreferenceApplied = true
                     player.setPreferredAudioTrack(
                         currentTrack?.language,
                         currentTrack?.id,
