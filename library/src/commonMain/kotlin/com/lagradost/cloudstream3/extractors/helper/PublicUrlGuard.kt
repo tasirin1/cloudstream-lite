@@ -86,8 +86,23 @@ internal fun isPublicHttpUrl(url: String?): Boolean {
         // is still a LAN address. Reject both prefixes.
         if (first == 0x2001 && groups[1] == 0x0000) return false
         if (first == 0x2002) return false
-        // :: (unspecified) and ::1 (loopback), any spelling
-        if (groups.take(7).all { it == 0 } && groups[7] <= 1) return false
+        // ::/96: unspecified, ::1 loopback and the deprecated
+        // IPv4-compatible form ::a.b.c.d (Audit-29 #C3 —
+        // [::127.0.0.1] passed as public because only ::1
+        // itself was rejected; stacks that still honour the
+        // compatible form route it to the embedded IPv4).
+        // No public address lives in ::/96.
+        if (groups.take(6).all { it == 0 }) return false
+        // IPv4-translated ::ffff:0:a.b.c.d embeds an IPv4
+        // the same way the mapped form below does.
+        if (groups.take(4).all { it == 0 } &&
+            groups[4] == 0xffff && groups[5] == 0
+        ) {
+            return isPublicIpv4(
+                "${groups[6] shr 8}.${groups[6] and 0xff}." +
+                    "${groups[7] shr 8}.${groups[7] and 0xff}"
+            )
+        }
         // IPv4-mapped ::ffff:a.b.c.d, any spelling
         if (groups.take(5).all { it == 0 } && groups[5] == 0xffff) {
             return isPublicIpv4(
