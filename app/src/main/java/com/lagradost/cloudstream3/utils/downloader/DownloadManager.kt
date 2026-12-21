@@ -2133,17 +2133,27 @@ object VideoDownloadManager {
                                 // Audit-24 #24: a redelivered range
                                 // must not double-count or overwrite
                                 // pending bytes.
-                                if (response.startByte < metadata.bytesWritten ||
-                                    pendingData.containsKey(response.startByte)
+                                if (pendingData.containsKey(response.startByte)
                                 ) return@callback
-                                val responseSize = response.size
-                                metadata.addBytes(response.size)
+                                // Audit-29 B#17: a partially
+                                // overlapping redelivery (start <
+                                // written < end, e.g. a retry that
+                                // resumed mid-buffer) was dropped
+                                // whole, leaving a gap the final
+                                // completeness check failed on.
+                                // Trim the already-written prefix
+                                // and write the tail.
+                                val overlap = metadata.bytesWritten - response.startByte
+                                if (overlap >= response.size) return@callback
+                                val trim = if (overlap > 0) overlap.toInt() else 0
+                                val responseSize = response.size - trim
+                                metadata.addBytes(responseSize)
 
-                                if (response.startByte == metadata.bytesWritten) {
+                                if (response.startByte + trim == metadata.bytesWritten) {
                                     // if we are first in the queue then write it directly
                                     fileStream.write(
                                         response.bytes,
-                                        0,
+                                        trim,
                                         responseSize.toInt()
                                     )
                                     metadata.addBytesWritten(responseSize)
@@ -2157,11 +2167,13 @@ object VideoDownloadManager {
                                     // tail read of each chunk — up to
                                     // 16 MB of pending data carried
                                     // the padding with it.
-                                    pendingData[response.startByte] =
+                                    pendingData[response.startByte + trim] =
                                         response.copy(
-                                            bytes = response.bytes.copyOf(
-                                                responseSize.toInt()
-                                            )
+                                            bytes = response.bytes.copyOfRange(
+                                                trim,
+                                                trim + responseSize.toInt()
+                                            ),
+                                            startByte = response.startByte + trim
                                         )
                                 }
 
