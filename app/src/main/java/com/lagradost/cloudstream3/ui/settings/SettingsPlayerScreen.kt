@@ -19,6 +19,7 @@ import com.lagradost.cloudstream3.actions.VideoClickActionHolder
 import com.lagradost.cloudstream3.ui.settings.SettingsFragment.Companion.getFolderSize
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.ImageLoader.imageCacheDir
 import com.lagradost.cloudstream4.compose.EMULATOR
 import com.lagradost.cloudstream4.compose.PHONE
 import com.lagradost.cloudstream4.compose.TV
@@ -51,10 +52,19 @@ object SettingsPlayerScreen : SearchableSettings {
 
         var cacheSize by remember { mutableLongStateOf(0L) }
         var cacheCleared by remember { mutableIntStateOf(0) }
-        val cacheDir = LocalContext.current.cacheDir
+        val cacheDir = context.cacheDir
+        // Image disk cache lives in Android/data (survives a
+        // system cache clean), so count/clear it here too.
+        // The cacheDir fallback is already covered above.
+        val imageCache = remember(context) {
+            imageCacheDir(context).takeUnless {
+                it.absolutePath.startsWith(cacheDir.absolutePath)
+            }
+        }
         LaunchedEffect(cacheCleared) {
             withContext(Dispatchers.IO) {
-                cacheSize = getFolderSize(cacheDir)
+                cacheSize = getFolderSize(cacheDir) +
+                    (imageCache?.let { getFolderSize(it) } ?: 0L)
             }
         }
 
@@ -294,6 +304,7 @@ object SettingsPlayerScreen : SearchableSettings {
                         onClick = {
                             ioSafe {
                                 cacheDir.deleteRecursively()
+                                imageCache?.deleteRecursively()
                                 cacheCleared += 1
                             }
                         })
