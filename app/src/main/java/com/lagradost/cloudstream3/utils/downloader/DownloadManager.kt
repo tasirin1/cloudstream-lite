@@ -3175,7 +3175,12 @@ object VideoDownloadManager {
                 isComplete = isComplete
             )
             // Audit-4 #39: see fileInfoCache.
-            if (cacheable) {
+            // Audit-29 B#28: cacheable was decided before the
+            // fetch; a download that started AND finished during
+            // it evicted in close(), then this stale pre-download
+            // result was inserted after the evict and served for
+            // the TTL. Re-check at insert time.
+            if (cacheable && !downloadStatus.containsKey(id)) {
                 // Audit-26 #88: bound the cache. Expired entries
                 // were only evicted when their own id was read
                 // again, so one entry per episode ever displayed
