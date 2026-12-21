@@ -3499,6 +3499,11 @@ object VideoDownloadManager {
                     downloads + id
                 }
             }
+            // Audit-29 #B2: set when the scope itself is
+            // cancelled (service teardown, system kill of the
+            // coroutine) so the finally below does not record
+            // it as a user-visible failure.
+            var systemCancelled = false
             if (alreadyDownloading) { // IF IT IS ALREADY DOWNLOADING, RESUME IT
                 // Audit-25 #20: this duplicate instance never
                 // reaches a terminal flag; drop its pause
@@ -3627,6 +3632,15 @@ object VideoDownloadManager {
                 }
             } catch (e: CancellationException) {
                 // Audit-14 #10: not a failure.
+                // Audit-29 #B2: but the finally below still
+                // ran isFailed = true, whose cleanup painted
+                // Failed, removed the resume-in-queue
+                // registration (so a restart never resumed
+                // it) and dropped the pause listener — a
+                // system cancellation became a permanent
+                // failure. The resume package and queue
+                // registration stay for the next start.
+                systemCancelled = true
                 throw e
             } catch (e: Exception) {
                 isFailed = true
@@ -3635,7 +3649,9 @@ object VideoDownloadManager {
                 // Audit-7 #2: a user stop already ran its own
                 // cleanup via the isCancelled setter; do not
                 // re-report it as a failure here.
-                isFailed = !isCompleted && !isCancelled
+                if (!systemCancelled) {
+                    isFailed = !isCompleted && !isCancelled
+                }
                 // Audit-3 #32: a completed download no longer needs
                 // its resume package; leaving it behind accumulated
                 // one stale entry per finished download forever.
