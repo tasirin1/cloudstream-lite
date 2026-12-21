@@ -2937,7 +2937,17 @@ object VideoDownloadManager {
             // only a pause.
             if (isPaused()) throw PausedDownloadException()
             try {
-                return items.resolveLink(index)
+                val bytes = items.resolveLink(index)
+                // Audit-29 B#31: an empty 200 segment advanced
+                // progress and the checkpoint, so resume skipped
+                // it forever and the finished file silently
+                // missed a segment. Retry it as transient.
+                if (bytes.isEmpty()) {
+                    if (++transientTries >= 3) return null
+                    delay(3000)
+                    continue
+                }
+                return bytes
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Error) {
