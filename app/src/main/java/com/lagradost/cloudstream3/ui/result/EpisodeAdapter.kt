@@ -214,8 +214,6 @@ class EpisodeAdapter(
                     if (item.videoWatchState == VideoWatchState.Watched) {
                         // This cannot be done in getDisplayPosition() as when you have not watched something
                         // the duration and position is 0
-                        //episodeProgress.max = 1
-                        //episodeProgress.progress = 1
                         episodePlayIcon.setImageResource(R.drawable.ic_baseline_check_24)
                         episodeProgress.isVisible = false
                     } else {
@@ -354,7 +352,6 @@ class EpisodeAdapter(
                 if (isLayout(TV)) {
                     itemView.isFocusable = true
                     itemView.isFocusableInTouchMode = true
-                    //itemView.touchscreenBlocksFocus = false
                 }
 
                 itemView.setOnLongClickListener {
@@ -438,7 +435,6 @@ class EpisodeAdapter(
                     if (isLayout(TV)) {
                         itemView.isFocusable = true
                         itemView.isFocusableInTouchMode = true
-                        //itemView.touchscreenBlocksFocus = false
                     }
 
                     itemView.setOnLongClickListener {

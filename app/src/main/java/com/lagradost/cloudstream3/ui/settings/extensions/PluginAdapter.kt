@@ -29,10 +29,6 @@ import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.getImageFromDrawable
 import com.lagradost.cloudstream3.utils.setText
 import com.lagradost.cloudstream3.utils.txt
-import java.text.DecimalFormat
-import kotlin.math.floor
-import kotlin.math.log10
-import kotlin.math.pow
 
 data class PluginViewData(
     val pluginWrapper: PluginWrapper,
@@ -191,27 +187,10 @@ class PluginAdapter(
             return findClosestBase2(target, current * 2, max)
         }
 
-        // DO NOT MOVE, as running this test will result in ExceptionInInitializerError on prerelease due to static variables using Resources.getSystem()
-        // this test function is only to show how the function works
-        
-
         private val iconSizeExact = 32.toPx
         private val iconSize by lazy {
             findClosestBase2(iconSizeExact, 16, 512)
         }
 
-        fun prettyCount(number: Number): String? {
-            val suffix = charArrayOf(' ', 'k', 'M', 'B', 'T', 'P', 'E')
-            val numValue = number.toLong()
-            val value = floor(log10(numValue.toDouble())).toInt()
-            val base = value / 3
-            return if (value >= 3 && base < suffix.size) {
-                DecimalFormat("#0.00").format(
-                    numValue / 10.0.pow((base * 3).toDouble())
-                ) + suffix[base]
-            } else {
-                DecimalFormat().format(numValue)
-            }
-        }
     }
 }

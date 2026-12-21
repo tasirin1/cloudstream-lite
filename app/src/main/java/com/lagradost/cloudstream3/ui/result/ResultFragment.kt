@@ -61,13 +61,6 @@ data class ResultEpisode(
     @SerialName("seasonData") val seasonData: SeasonData? = null,
 )
 
-fun ResultEpisode.getRealPosition(): Long {
-    if (duration <= 0) return 0
-    val percentage = position * 100 / duration
-    if (percentage <= 5 || percentage >= 95) return 0
-    return position
-}
-
 fun ResultEpisode.getDisplayPosition(): Long {
     if (duration <= 0) return 0
     val percentage = position * 100 / duration
@@ -189,10 +182,8 @@ object ResultFragment {
 
     val updateUIEvent = Event<Int?>()
 
-    //private var updateUIListener: (() -> Unit)? = null
 
 
-    //protected open val resultLayout = R.layout.fragment_result_swipe
 
     
 

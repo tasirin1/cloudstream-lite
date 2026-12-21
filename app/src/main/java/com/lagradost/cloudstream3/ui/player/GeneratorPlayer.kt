@@ -281,7 +281,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
         currentSelectedSubtitles = subtitle
-        //Log.i(TAG, "setSubtitles = $subtitle")
         return player.setPreferredSubtitles(subtitle)
     }
 
@@ -546,7 +545,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         // uiReset() // Removed due to UX
 
         currentSelectedLink = link
-        //  setEpisodes(viewModel.getAllMeta() ?: emptyList())
         setPlayerDimen(null)
         setTitle()
         if (!sameEpisode)
@@ -583,7 +581,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         var episode: Int? = null,
         var season: Int? = null,
         var name: String? = null,
-        var imdbId: String? = null,
     )
 
     private fun getMetaData(): TempMetaData {
@@ -1080,7 +1077,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         var wasPlaying = false
         try {
             currentSelectedSubtitles = player.getCurrentPreferredSubtitle()
-            //println("CURRENT SELECTED :$currentSelectedSubtitles of $currentSubs")
             context?.let { ctx ->
                 val isPlaying = player.getIsPlaying()
                 wasPlaying = isPlaying
@@ -1451,7 +1447,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         if (selectTrackDialog?.isShowing == true) return
         var wasPlaying = false
         try {
-            //println("CURRENT SELECTED :$currentSelectedSubtitles of $currentSubs")
             context?.let { ctx ->
                 val tracks = player.getVideoTracks()
 
@@ -1472,7 +1467,6 @@ class GeneratorPlayer : FullScreenPlayer() {
 
                 fixSystemBarsPadding(binding.root)
 
-                // selectTracksDialog = tracksDialog
 
                 val videosList = binding.videoTracksList
                 val audioList = binding.autoTracksList
@@ -1929,7 +1923,6 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     private fun autoSelectSubtitles() {
-        //Log.i(TAG, "autoSelectSubtitles")
         safe {
             if (!autoSelectFromSettings()) {
                 autoSelectFromDownloads()
@@ -2128,9 +2121,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         playerBinding?.skipChapterButton?.apply {
             val showWidth = 170.toPx
             val noShowWidth = 10.toPx
-            //if((show && width == showWidth) || (!show && width == noShowWidth)) {
-            //    return
-            //}
             val to = if (show) showWidth else noShowWidth
             val from = if (!show) showWidth else noShowWidth
 
@@ -2443,10 +2433,6 @@ class GeneratorPlayer : FullScreenPlayer() {
                 }
 
                 is Resource.Success -> {
-                    // provider returned false
-                    //if (it.value != true) {
-                    //    showToast(activity, R.string.unexpected_error, Toast.LENGTH_SHORT)
-                    //}
                     startPlayer()
                 }
 

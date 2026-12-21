@@ -3,7 +3,6 @@ package com.lagradost.cloudstream3.ui
 import android.content.Context
 import android.util.AttributeSet
 import android.view.View
-import androidx.core.content.withStyledAttributes
 import androidx.core.view.children
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -122,8 +121,6 @@ class AutofitRecyclerView @JvmOverloads constructor(context: Context, attrs: Att
 
     private val manager = GrdLayoutManager(context, 2) // THIS CONTROLS SPANS
 
-    private var columnWidth = -1
-
     var spanCount = 0
         set(value) {
             field = value
@@ -136,12 +133,6 @@ class AutofitRecyclerView @JvmOverloads constructor(context: Context, attrs: Att
         get() = measuredWidth / manager.spanCount
 
     init {
-        if (attrs != null) {
-            context.withStyledAttributes(attrs, intArrayOf(android.R.attr.columnWidth)) {
-                columnWidth = getDimensionPixelSize(0, -1)
-            }
-        }
-
         layoutManager = manager
         // Slim #11: this view is only used for poster
         // grids (search, quick search, library,

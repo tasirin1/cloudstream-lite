@@ -143,7 +143,6 @@ class HomeParentItemAdapterPreview(
                     "bookmarkRecyclerView",
                     bookmarkRecyclerView.layoutManager?.onSaveInstanceState()
                 )
-                //putInt("previewViewpager", previewViewpager.currentItem)
             }
 
         override fun restore(state: Bundle) {
@@ -274,7 +273,6 @@ class HomeParentItemAdapterPreview(
         private val previewViewpagerText: ViewGroup =
             itemView.findViewById(R.id.home_preview_viewpager_text)
 
-        // private val previewHeader: FrameLayout = itemView.findViewById(R.id.home_preview)
         private val resumeHolder: View = itemView.findViewById(R.id.home_watch_holder)
         private val resumeRecyclerView: RecyclerView =
             itemView.findViewById(R.id.home_watch_child_recyclerview)
@@ -360,7 +358,6 @@ class HomeParentItemAdapterPreview(
                 }
             }
             (binding as? FragmentHomeHeadBinding)?.apply {
-                //homePreviewImage.setImage(item.posterUrl, item.posterHeaders)
 
                 homePreviewPlay.setOnClickListener { view ->
                     viewModel.click(
@@ -648,7 +645,6 @@ class HomeParentItemAdapterPreview(
                     (binding as? FragmentHomeHeadTvBinding)?.apply {
                         homePreviewInfoBtt.isVisible = false
                     }
-                    //previewHeader.isVisible = false
                 }
             }
         }

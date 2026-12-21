@@ -80,8 +80,6 @@ import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 import com.lagradost.cloudstream3.utils.SubtitleHelper.getFlagFromIso
 
-private const val TAG = "HomeFragment"
-
 // Perf2 #3: on the TV layout the home rows are revealed in
 // waves instead of submitting every row at once, so a weak
 // STB does not bind (and Coil-load posters for) rows far
@@ -100,21 +98,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         // Used for configuration changed events to fix any popups that are not attached to a fragment
         val configEvent = EmptyEvent()
         var currentSpan = 1
-
-        private val errorProfilePics = listOf(
-            R.drawable.monke_benene,
-            R.drawable.monke_burrito,
-            R.drawable.monke_coco,
-            R.drawable.monke_cookie,
-            R.drawable.monke_flusdered,
-            R.drawable.monke_funny,
-            R.drawable.monke_like,
-            R.drawable.monke_party,
-            R.drawable.monke_sob,
-            R.drawable.monke_drink,
-        )
-
-        val errorProfilePic = errorProfilePics.random()
 
         fun Context.getDisplayName(apiName: String?): String? {
             return when (apiName) {
@@ -186,7 +169,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     handleSearchClickCallback(callback)
                     if (callback.action == SEARCH_ACTION_LOAD || callback.action == SEARCH_ACTION_PLAY_FILE) {
                         bottomSheetDialogBuilder.ownHide() // we hide here because we want to resume it later
-                        //bottomSheetDialogBuilder.dismissSafe(this)
                     }
                 }.apply {
                     submitList(item.list)
@@ -206,7 +188,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
                     val count = adapter.itemCount
                     val currentHasNext = adapter.hasNext
-                    //!recyclerView.canScrollVertically(1)
                     if (!recyclerView.isRecyclerScrollable() && currentHasNext && expandCount != count) {
                         expandCount = count
                         ioSafe {
@@ -245,7 +226,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 configEvent -= spanListener
             }
 
-            //(recycle.adapter as SearchAdapter).notifyDataSetChanged()
 
             bottomSheetDialogBuilder.show()
             return bottomSheetDialogBuilder
@@ -290,15 +270,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             header.homeSelectNsfw,
             header.homeSelectOthers
         )
-
-        fun validateChips(header: TvtypesChipsBinding?, validTypes: List<TvType>) {
-            if (header == null) return
-            val pairList = getPairList(header)
-            for ((button, types) in pairList) {
-                val isValid = validTypes.any { types.contains(it) }
-                button?.isVisible = isValid
-            }
-        }
 
         fun updateChips(header: TvtypesChipsBinding?, selectedTypes: List<TvType>) {
             if (header == null) return
@@ -363,7 +334,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 .distinctBy { it.name }.toMutableList()
 
             validAPIs.add(0, noneApi)
-            //builder.setView(R.layout.home_select_mainpage)
             val builder =
                 BottomSheetDialog(this)
 
@@ -380,7 +350,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 val isMultiLang = getApiProviderLangSettings().let { set ->
                     set.size > 1 || set.contains(AllLanguagesName)
                 }
-                //dialog.window?.setGravity(Gravity.BOTTOM)
 
                 var currentApiName = selectedApiName
 
@@ -718,8 +687,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             handleTvBackPress(this)
         }
         binding.apply {
-            //homeChangeApiLoading.setOnClickListener(apiChangeClickListener)
-            //homeChangeApiLoading.setOnClickListener(apiChangeClickListener)
             homeApiFab.setOnClickListener(apiChangeClickListener)
             homeApiFab.setOnLongClickListener {
                 if (currentApiName == noneApi.name) return@setOnLongClickListener false
@@ -1002,7 +969,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
         homeViewModel.reloadStored()
         homeViewModel.loadAndCancel(DataStoreHelper.currentHomePage, false)
-        //loadHomePage(false)
 
         // nice profile pic on homepage
         // just in case

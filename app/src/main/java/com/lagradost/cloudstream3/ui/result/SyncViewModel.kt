@@ -52,9 +52,6 @@ class SyncViewModel : ViewModel() {
 
     private fun snapshotSyncs(): List<Pair<String, String>> =
         synchronized(syncs) { syncs.toList() }
-    //private val _syncIds: MutableLiveData<MutableMap<String, String>> =
-    //    MutableLiveData(mutableMapOf())
-
     fun getSyncs(): Map<String, String> {
         // Audit-11 #4: this used to return the LIVE map.
         // ResultViewModel2 stores it and iterates it off-thread
@@ -94,7 +91,6 @@ class SyncViewModel : ViewModel() {
         }
         // Audit-27: do not log ids/urls (may carry tokens).
         Log.i(TAG, "addSync $idPrefix")
-        //_syncIds.postValue(syncs)
         return true
     }
 
@@ -265,10 +261,6 @@ class SyncViewModel : ViewModel() {
                     return@ioSafe
                 } else if (resultError != null) {
 
-                    /*Log.e(
-                        TAG,
-                        "updateMetadata error $id at ${repo.idPrefix} ${result.errorString}"
-                    )*/
                     lastError = throwAbleToResource(resultError)
                 }
             }

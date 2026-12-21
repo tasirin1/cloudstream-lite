@@ -48,7 +48,6 @@ import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.VPNStatus
 import com.lagradost.cloudstream3.actions.AlwaysAskAction
 import com.lagradost.cloudstream3.actions.VideoClickActionHolder
-import com.lagradost.cloudstream3.isEpisodeBased
 import com.lagradost.cloudstream3.isLiveStream
 import com.lagradost.cloudstream3.metaproviders.SyncRedirector
 import com.lagradost.cloudstream3.mvvm.Resource
@@ -448,8 +447,6 @@ class ResultViewModel2 : ViewModel() {
     private var preferDubStatus: DubStatus? = null
     private var preferStartEpisode: Int? = null
     private var preferStartSeason: Int? = null
-    //private val currentIsMovie get() = currentResponse?.isEpisodeBased() == false
-    //private val currentHeaderName get() = currentResponse?.name
 
 
     private val _page: MutableLiveData<Resource<ResultData>?> =
@@ -1058,11 +1055,7 @@ class ResultViewModel2 : ViewModel() {
             postPopup(
                 text,
                 links.links.map { txt("${it.name} ${Qualities.getStringByInt(it.quality)}") }
-                /*.amap {
-                val size =
-                    it.getVideoSize()?.let { size -> " " + formatFileSize(context, size) } ?: ""
-                txt("${it.name} ${Qualities.getStringByInt(it.quality)}$size")
-                }*/) {
+            ) {
                 callback.invoke(links to (it ?: return@postPopup))
             }
         }
@@ -1250,12 +1243,6 @@ class ResultViewModel2 : ViewModel() {
                 _episodeSynopsis.postValue(click.data.description)
             }
 
-            /* not implemented, not used
-            ACTION_DOWNLOAD_EPISODE_SUBTITLE -> {
-                loadLinks(click.data, isVisible =  false) { links ->
-                    downloadSubtitle(activity,links.subs,)
-                }
-            }*/
             ACTION_DOWNLOAD_EPISODE_SUBTITLE_MIRROR -> {
                 val response = currentResponse ?: return
 

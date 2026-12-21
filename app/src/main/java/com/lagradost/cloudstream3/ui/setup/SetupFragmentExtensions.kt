@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.View
 import androidx.core.view.isVisible
 import androidx.navigation.fragment.findNavController
-import com.lagradost.cloudstream3.APIHolder.apis
 import com.lagradost.cloudstream3.MainActivity.Companion.afterRepositoryLoadedEvent
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.FragmentSetupExtensionsBinding
@@ -59,12 +58,6 @@ class SetupFragmentExtensions : BaseFragment<FragmentSetupExtensionsBinding>(
                     PluginsViewModel.downloadAll(activity, it, null)
                 }).apply { submitList(repositories.toList()) }
             }
-//            else {
-//                list_repositories?.setOnClickListener {
-//                    // Open webview on tv if browser fails
-//                    openBrowser(PUBLIC_REPOSITORIES_LIST, isTvSettings(), this)
-//                }
-//            }
         }
     }
 

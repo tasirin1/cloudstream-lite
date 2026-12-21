@@ -715,7 +715,6 @@ class CS3IPlayer : IPlayer {
             stop()
             release()
         }
-        //simpleCache?.release()
 
         exoPlayer = null
         // Audit-7 #9: hand the native DRM sessions back.
@@ -726,7 +725,6 @@ class CS3IPlayer : IPlayer {
         // Audit-17 #3: nor do the percentage messages.
         cancelListeningPercentageMessages()
         event(PlayerAttachedEvent(null))
-        //simpleCache = null
     }
 
     override fun onStop() {
@@ -736,7 +734,6 @@ class CS3IPlayer : IPlayer {
         if (!isAudioOnlyBackground) {
             handleEvent(CSPlayerEvent.Pause, PlayerEventSource.Player)
         }
-        //releasePlayer()
     }
 
     override fun onPause() {
@@ -745,7 +742,6 @@ class CS3IPlayer : IPlayer {
         if (!isAudioOnlyBackground) {
             handleEvent(CSPlayerEvent.Pause, PlayerEventSource.Player)
         }
-        //releasePlayer()
     }
 
     override fun onResume(context: Context) {
@@ -1238,11 +1234,6 @@ class CS3IPlayer : IPlayer {
                             }
                             event(TimestampSkippedEvent(timestamp = lastTimeStamp, source = source))
                         }
-                    }
-
-                    CSPlayerEvent.PlayAsAudio -> {
-                        isAudioOnlyBackground = true
-                        activity?.moveTaskToBack(false)
                     }
                 }
             }
@@ -1928,10 +1919,6 @@ class CS3IPlayer : IPlayer {
                     super.onPlayerError(error)
                 }
 
-                //override fun onCues(cues: MutableList<Cue>) {
-                //    super.onCues(cues.map { cue -> cue.buildUpon().setText("Hello world").setSize(Cue.DIMEN_UNSET).build() })
-                //}
-
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     super.onIsPlayingChanged(isPlaying)
                     if (isPlaying) {
@@ -2042,12 +2029,9 @@ class CS3IPlayer : IPlayer {
         timeStamps.forEach { timestamp ->
             exoPlayer?.createMessage { _, _ ->
                 updatedTime(source = PlayerEventSource.Player)
-                //if (payload is EpisodeSkip.SkipStamp) // this should always be true
-                //    onTimestampInvoked?.invoke(payload)
             }
                 ?.setLooper(Looper.getMainLooper())
                 ?.setPosition(timestamp.timestamp.startMs)
-                //?.setPayload(timestamp)
                 ?.setDeleteAfterDelivery(false)
                 ?.send()
                 ?.let { message ->
@@ -2080,7 +2064,6 @@ class CS3IPlayer : IPlayer {
                     }
                         .setLooper(Looper.getMainLooper())
                         .setPosition(contentDuration * percentage / 100)
-                        //   .setPayload(customPayloadData)
                         .setDeleteAfterDelivery(false)
                         .send()
                         ?.let { message ->
