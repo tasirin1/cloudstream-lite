@@ -500,7 +500,13 @@ object PluginManager {
     ): Array<PluginData> {
         val raw = getKeyRaw(key)
         cache?.let {
-            if (it.first === raw || it.first == raw) return it.second
+            // Audit-29 D#18 (bundel Rendah): the cached array
+            // itself was handed out; any caller (plugins can
+            // call this) mutating it corrupted every later
+            // read until the raw string changed.
+            if (it.first === raw || it.first == raw) {
+                return it.second.copyOf()
+            }
         }
         val parsed = if (raw == null) {
             emptyArray()
@@ -515,7 +521,7 @@ object PluginManager {
             }
         }
         store(raw to parsed)
-        return parsed
+        return parsed.copyOf()
     }
 
     fun getPluginsOnline(): Array<PluginData> =
@@ -1144,6 +1150,17 @@ object PluginManager {
         val loadedLocalPaths = sortedPlugins?.sortedBy { it.name }
             ?.amapLimited(4) { file -> // Perf #1: staged local load
             try {
+                // Audit-29 D#18: the extension check lived in
+                // maybeLoadPlugin AFTER the copy, so any file
+                // (or directory) dropped in the shared folder
+                // was copied into plugins_local first and left
+                // there. Skip non-plugins before copying.
+                if (!file.isFile ||
+                    !(file.extension.equals("zip", ignoreCase = true) ||
+                        file.extension.equals("cs3", ignoreCase = true))
+                ) {
+                    return@amapLimited null
+                }
                 // Audit-27: same size ceiling as online
                 // plugins. The shared folder is writable by
                 // other apps; an unbounded copy (and byte
