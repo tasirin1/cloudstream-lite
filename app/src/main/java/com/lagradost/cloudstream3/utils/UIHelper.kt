@@ -77,6 +77,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRtl
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import kotlinx.coroutines.delay
@@ -247,7 +248,16 @@ object UIHelper {
                     val navHostFragment =
                         supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
                     Log.i(tag, "Navigating to fragment: $navigationId")
-                    navHostFragment?.navController?.navigate(navigationId, args, navOptions)
+                    // Slim #11: on TV, default to explicit
+                    // no-animation options so the graph
+                    // action's scale/fade does not run.
+                    // Caller-supplied options already
+                    // override the action's and pass through.
+                    navHostFragment?.navController?.navigate(
+                        navigationId,
+                        args,
+                        navOptions ?: noAnimNavOptions()
+                    )
                 }
             } catch (t: Throwable) {
                 logError(t)

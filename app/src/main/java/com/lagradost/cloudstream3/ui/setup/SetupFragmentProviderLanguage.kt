@@ -68,7 +68,7 @@ class SetupFragmentProviderLanguage : BaseFragment<FragmentSetupProviderLanguage
                 }
 
                 nextBtt.setOnClickListener {
-                    findNavController().navigate(R.id.navigation_setup_provider_languages_to_navigation_setup_media)
+                    findNavController().navigate(R.id.navigation_setup_provider_languages_to_navigation_setup_media, null, com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions())
                 }
 
                 prevBtt.setOnClickListener {

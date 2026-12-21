@@ -53,7 +53,7 @@ class SetupFragmentLayout : BaseFragment<FragmentSetupLayoutBinding>(
 
                 nextBtt.setOnClickListener {
                     setKey(HAS_DONE_SETUP_KEY, true)
-                    findNavController().navigate(R.id.navigation_home)
+                    findNavController().navigate(R.id.navigation_home, null, com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions())
                 }
 
                 prevBtt.setOnClickListener {

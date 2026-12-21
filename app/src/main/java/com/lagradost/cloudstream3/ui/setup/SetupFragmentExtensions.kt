@@ -86,16 +86,16 @@ class SetupFragmentExtensions : BaseFragment<FragmentSetupExtensionsBinding>(
                         // If any available languages
                             apis.distinctBy { it.lang }.size > 1
                         ) {
-                            findNavController().navigate(R.id.action_navigation_setup_extensions_to_navigation_setup_provider_languages)
+                            findNavController().navigate(R.id.action_navigation_setup_extensions_to_navigation_setup_provider_languages, null, com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions())
                         } else {
-                            findNavController().navigate(R.id.action_navigation_setup_extensions_to_navigation_setup_media)
+                            findNavController().navigate(R.id.action_navigation_setup_extensions_to_navigation_setup_media, null, com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions())
                         }
                     else
-                        findNavController().navigate(R.id.navigation_home)
+                        findNavController().navigate(R.id.navigation_home, null, com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions())
                 }
 
                 prevBtt.setOnClickListener {
-                    findNavController().navigate(R.id.navigation_setup_language)
+                    findNavController().navigate(R.id.navigation_setup_language, null, com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions())
                 }
             }
         }

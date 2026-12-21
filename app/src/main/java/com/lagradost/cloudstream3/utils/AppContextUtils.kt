@@ -370,7 +370,12 @@ object AppContextUtils {
             safe {
                 fragment
                     .findNavController()
-                    .navigate(R.id.navigation_webview, WebviewFragment.newInstance(url))
+                    .navigate(
+                        R.id.navigation_webview,
+                        WebviewFragment.newInstance(url),
+                        com.lagradost.cloudstream3.ui.settings
+                            .Globals.noAnimNavOptions()
+                    )
             }
     }
 

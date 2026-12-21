@@ -105,6 +105,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
+import com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
@@ -1727,7 +1728,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         try {
             if (getKey<Boolean>(HAS_DONE_SETUP_KEY, false) != true) {
-                navController.navigate(R.id.navigation_setup_language)
+                navController.navigate(
+                    R.id.navigation_setup_language,
+                    null,
+                    noAnimNavOptions()
+                )
                 // If no plugins bring up extensions screen
             } else if (PluginManager.getPluginsOnline().isEmpty()
                 && PluginManager.getPluginsLocal().isEmpty()
@@ -1735,7 +1740,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             ) {
                 navController.navigate(
                     R.id.navigation_setup_extensions,
-                    SetupFragmentExtensions.newInstance(false)
+                    SetupFragmentExtensions.newInstance(false),
+                    noAnimNavOptions()
                 )
             }
         } catch (t: Throwable) {

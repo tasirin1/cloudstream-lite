@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3.ui.settings
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
+import androidx.navigation.NavOptions
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream4.compose.DeviceLayout.Companion.isAutoTv
@@ -55,4 +56,32 @@ object Globals {
      * stay enabled (previous behaviour) in that case.
      */
     fun animationsEnabled(): Boolean = layoutId == INVALID || !isLayout(TV)
+
+    /**
+     * Slim #11: explicit no-animation options for TV, or
+     * null when animations are enabled (the nav graph's
+     * own action animations then apply, as before).
+     *
+     * Perf2 #2 only gated the tab bar; every action in
+     * mobile_navigation.xml carries enter/exit scale+fade
+     * animations, so result/player/settings/setup
+     * navigation still animated full-screen on TV/STB.
+     * Passing explicit options overrides the action's
+     * options entirely — safe here because graph actions
+     * carry animations only (no popUpTo/launchSingleTop).
+     * Pop animations are zeroed too, so Back does not
+     * animate either. Every navigate() call site must
+     * pass this (or its own options) — see UIHelper.
+     */
+    fun noAnimNavOptions(): NavOptions? =
+        if (animationsEnabled()) {
+            null
+        } else {
+            NavOptions.Builder()
+                .setEnterAnim(0)
+                .setExitAnim(0)
+                .setPopEnterAnim(0)
+                .setPopExitAnim(0)
+                .build()
+        }
 }

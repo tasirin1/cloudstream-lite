@@ -79,13 +79,14 @@ class SetupFragmentLanguage : BaseFragment<FragmentSetupLanguageBinding>(
 
                     findNavController().navigate(
                         nextDestination,
-                        SetupFragmentExtensions.newInstance(true)
+                        SetupFragmentExtensions.newInstance(true),
+                        com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions()
                     )
                 }
 
                 skipBtt.setOnClickListener {
                     setKey(HAS_DONE_SETUP_KEY, true)
-                    findNavController().navigate(R.id.navigation_home)
+                    findNavController().navigate(R.id.navigation_home, null, com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions())
                 }
             }
         }

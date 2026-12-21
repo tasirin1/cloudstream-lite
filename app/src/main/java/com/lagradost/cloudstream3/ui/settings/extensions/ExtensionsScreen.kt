@@ -108,6 +108,7 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
+import com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions
 import com.lagradost.cloudstream3.ui.settings.SettingsFragmentScreen
 import com.lagradost.cloudstream3.ui.settings.SettingsProvidersScreen.toStringRes
 import com.lagradost.cloudstream3.ui.settings.extensions.RepoAdapter.Companion.SHAREABLE_REPO_SEPARATOR
@@ -517,7 +518,8 @@ object ExtensionsScreen : Screen {
             R.id.navigation_settings_extensions_to_navigation_settings_plugins,
             PluginsFragment.newLocalInstance(
                 activity.getString(R.string.extensions),
-            )
+            ),
+            noAnimNavOptions()
         )
     }
 
