@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.mihon.material.BaseSliderItem
-import com.mihon.presentation.settings.widget.EditTextPreferenceWidget
 import com.mihon.presentation.settings.widget.InfoWidget
 import com.mihon.presentation.settings.widget.ListPreferenceWidget
 import com.mihon.presentation.settings.widget.MultiSelectListPreferenceWidget
@@ -180,28 +179,6 @@ internal fun PreferenceItem(
                 )
             }
 
-            is Preference.PreferenceItem.EditTextPreference -> {
-                val values by item.preference.collectAsState()
-                EditTextPreferenceWidget(
-                    title = item.title,
-                    subtitle = item.subtitle,
-                    icon = item.icon,
-                    value = values,
-                    onConfirm = {
-                        changeMutex.withLock {
-                            try {
-                                val accepted = item.onValueChanged(it)
-                                if (accepted) item.preference.set(it)
-                                accepted
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Throwable) {
-                                false
-                            }
-                        }
-                    },
-                )
-            }
             is Preference.PreferenceItem.InfoPreference -> {
                 InfoWidget(text = item.title)
             }

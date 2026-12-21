@@ -132,19 +132,6 @@ sealed class Preference {
                 subtitleProvider(value as Set<T>, entries as Map<T, String>)
         }
 
-        /**
-         * A [PreferenceItem] that shows a EditText in the dialog.
-         */
-        data class EditTextPreference(
-            val preference: PreferenceData<String>,
-            override val title: String,
-            override val subtitle: String? = "%s",
-            override val enabled: Boolean = true,
-            override val onValueChanged: suspend (value: String) -> Boolean = { true },
-        ) : PreferenceItem<String, Boolean>() {
-            override val icon: Painter? = null
-        }
-
         data class InfoPreference(
             override val title: String,
         ) : PreferenceItem<String, Unit>() {
