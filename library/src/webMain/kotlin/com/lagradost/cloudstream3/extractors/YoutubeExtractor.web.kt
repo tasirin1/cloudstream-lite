@@ -5,15 +5,9 @@ import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 
 /**
- * Web/JS target shim.
- *
- * NewPipeExtractor is JVM-only, so the full extraction logic used on
- * Android/desktop can't run here. This stub keeps the multiplatform
- * source set compiling; it performs no extraction and simply reports
- * that no links were found on this target.
- *
- * If/when a JS-compatible YouTube extraction path exists, replace the
- * body of getUrl() with that implementation.
+ * Web/JS target shim. Slim #12 removed YouTube extraction (and its
+ * NewPipe backend) on every target; this stub only keeps the
+ * multiplatform source set and the extension ABI compiling.
  */
 actual open class YoutubeExtractor actual constructor() : ExtractorApi() {
 
@@ -27,6 +21,6 @@ actual open class YoutubeExtractor actual constructor() : ExtractorApi() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ) {
-        // No-op on web target: NewPipeExtractor is unavailable here.
+        // No-op: YouTube extraction removed with trailers (Slim #12).
     }
 }

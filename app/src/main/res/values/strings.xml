@@ -54,7 +54,6 @@
     <string name="type_plan_to_watch">Plan to Watch</string>
     <string name="type_re_watching">Rewatching</string>
     <string name="play_movie_button">Play Movie</string>
-    <string name="play_trailer_button">Play Trailer</string>
     <string name="play_livestream_button">Play Livestream</string>
     <string name="play_torrent_button">Stream Torrent</string>
     <string name="play_full_series_button">Play Full Series</string>
@@ -164,7 +163,6 @@
     <string name="advanced_search_des">Gives you the search results separated by provider</string>
     <string name="show_fillers_settings">Show filler episode for anime</string>
     <string name="show_player_metadata_overlay">Show Player Metadata Overlay</string>
-    <string name="show_trailers_settings">Show trailers</string>
     <string name="kitsu_settings">Show posters from Kitsu</string>
     <string name="show_cast_in_details">Show cast panel</string>
     <string name="pref_filter_search_quality">Hide selected video quality in search results</string>
@@ -400,7 +398,6 @@
     <string name="subtitles_remove_captions">Remove closed captions from subtitles</string>
     <string name="subtitles_remove_bloat">Remove ads from subtitles</string>
     <string name="subtitles_filter_lang">Filter by preferred media language</string>
-    <string name="trailer">Trailer</string>
     <string name="network_adress_example">https://example.com/example.mp4</string>
     <string name="referer">Referer (optional)</string>
     <string name="next">Next</string>

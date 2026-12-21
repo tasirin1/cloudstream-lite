@@ -120,7 +120,6 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.loadRepository
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadResult
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
-import com.lagradost.cloudstream3.utils.AppContextUtils.updateHasTrailers
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackupUtils.backup
@@ -1095,7 +1094,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                         R.id.result_play_movie_button,
                         R.id.result_play_series_button,
                         R.id.result_resume_series_button,
-                        R.id.result_play_trailer_button,
                         R.id.result_bookmark_Button,
                         R.id.result_favorite_Button,
                         R.id.result_search_Button,
@@ -1667,7 +1665,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
 
         loadCache()
-        updateHasTrailers()
         
 
 

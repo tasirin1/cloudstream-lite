@@ -27,7 +27,6 @@ import com.lagradost.cloudstream3.EpisodeResponse
 import com.lagradost.cloudstream3.IDownloadableMinimum
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
 import com.lagradost.cloudstream3.LoadResponse
-import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.lagradost.cloudstream3.LoadResponse.Companion.getAniListId
 import com.lagradost.cloudstream3.LoadResponse.Companion.getKitsuId
 import com.lagradost.cloudstream3.LoadResponse.Companion.getMalId
@@ -42,7 +41,6 @@ import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.SeasonData
 import com.lagradost.cloudstream3.ShowStatus
 import com.lagradost.cloudstream3.SimklSyncServices
-import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.TorrentLoadResponse
 import com.lagradost.cloudstream3.TrackerType
 import com.lagradost.cloudstream3.TrailerData
@@ -51,7 +49,6 @@ import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.VPNStatus
 import com.lagradost.cloudstream3.actions.AlwaysAskAction
 import com.lagradost.cloudstream3.actions.VideoClickActionHolder
-import com.lagradost.cloudstream3.amap
 import com.lagradost.cloudstream3.isEpisodeBased
 import com.lagradost.cloudstream3.isLiveStream
 import com.lagradost.cloudstream3.metaproviders.SyncRedirector
@@ -113,7 +110,6 @@ import com.lagradost.cloudstream3.utils.Editor
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.FillerEpisodeCheck
-import com.lagradost.cloudstream3.utils.INFER_TYPE
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UiText
@@ -121,17 +117,13 @@ import com.lagradost.cloudstream3.utils.downloader.DownloadFileManagement.saniti
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
 import com.lagradost.cloudstream3.utils.downloader.DownloadUtils.downloadSubtitle
-import com.lagradost.cloudstream3.utils.loadExtractor
-import com.lagradost.cloudstream3.utils.newExtractorLink
 import com.lagradost.cloudstream3.utils.txt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -439,11 +431,6 @@ fun SelectPopup.getOptions(context: Context): List<String> {
     }
 }
 
-data class ExtractedTrailerData(
-    var mirros: List<Pair<ExtractorLink, String>>,//Pair of extracted trailer link and original trailer link
-    var subtitles: List<SubtitleFile> = emptyList(),
-)
-
 class ResultViewModel2 : ViewModel() {
     private var currentResponse: LoadResponse? = null
     var EPISODE_RANGE_SIZE: Int = 20
@@ -494,10 +481,6 @@ class ResultViewModel2 : ViewModel() {
     private val _episodesCountText: MutableLiveData<UiText?> =
         MutableLiveData(null)
     val episodesCountText: LiveData<UiText?> = _episodesCountText
-
-    private val _trailers: MutableLiveData<List<ExtractedTrailerData>> =
-        MutableLiveData(mutableListOf())
-    val trailers: LiveData<List<ExtractedTrailerData>> = _trailers
 
     private val _dubSubSelections: MutableLiveData<List<Pair<UiText?, DubStatus>>> =
         MutableLiveData(emptyList())
@@ -1633,10 +1616,6 @@ class ResultViewModel2 : ViewModel() {
                     posterUrl = posterUrl ?: res?.image
                     backgroundPosterUrl = backgroundPosterUrl ?: res?.cover
                     logoUrl = logoUrl
-                },
-                {
-                    if (meta == null) return@runAllAsync
-                    addTrailer(meta.trailers)
                 }, {
                     if (this !is AnimeLoadResponse) return@runAllAsync
                     val map =
@@ -2377,76 +2356,6 @@ class ResultViewModel2 : ViewModel() {
         return ResumeWatchingStatus(progress = progress, isMovie = isMovie, result = episode)
     }
 
-    // Audit-9 #15: launch in the CALLER's scope so the trailer
-    // fetch is a child of the load job — the old detached ioSafe
-    // launch escaped Audit-8 #11's cancellation, letting a
-    // previous title's trailers land on the new title's page.
-    private fun CoroutineScope.loadTrailers(loadResponse: LoadResponse) {
-        launchSafe {
-            _trailers.postValue(
-                getTrailers(
-                    loadResponse,
-                    3
-                )
-            ) // we dont want to fetch too many trailers
-        }
-    }
-
-    private suspend fun getTrailers(
-        loadResponse: LoadResponse,
-        limit: Int = 0
-    ): List<ExtractedTrailerData> =
-        coroutineScope {
-            val returnlist = ArrayList<ExtractedTrailerData>()
-            loadResponse.trailers.windowed(limit, limit, true).takeWhile { list ->
-                list.amap { trailerData ->
-                    try {
-                        val links = Collections.synchronizedList(arrayListOf<Pair<ExtractorLink, String>>())
-                        val subs = Collections.synchronizedList(arrayListOf<SubtitleFile>())
-                        if (!loadExtractor(
-                                trailerData.extractorUrl,
-                                trailerData.referer,
-                                { subs.add(it) },
-                                {
-                                    links.add(
-                                        Pair(
-                                            it,
-                                            trailerData.extractorUrl
-                                        )
-                                    )
-                                }) && trailerData.raw
-                        ) {
-                            arrayListOf(
-                                Pair(
-                                    newExtractorLink(
-                                        "",
-                                        "Trailer",
-                                        trailerData.extractorUrl,
-                                        type = INFER_TYPE
-                                    ) {
-                                        this.referer = trailerData.referer ?: ""
-                                        this.quality = Qualities.Unknown.value
-                                        this.headers = trailerData.headers
-                                    }, trailerData.extractorUrl
-                                )
-                            ) to arrayListOf()
-                        } else {
-                            links to subs
-                        }
-                    } catch (e: Throwable) {
-                        logError(e)
-                        null
-                    }
-                }.filterNotNull().map { (links, subs) -> ExtractedTrailerData(links, subs) }.let {
-                    returnlist.addAll(it)
-                }
-
-                returnlist.size < limit
-            }
-            return@coroutineScope returnlist
-        }
-
-
     // this instantly updates the metadata on the page
     private fun postPage(loadResponse: LoadResponse, apiRepository: APIRepository) {
         _recommendations.postValue(loadResponse.recommendations ?: emptyList())
@@ -2619,14 +2528,12 @@ class ResultViewModel2 : ViewModel() {
         showFillers: Boolean,
         dubStatus: DubStatus,
         autostart: AutoResume?,
-        loadTrailers: Boolean = true,
     ): Job {
         currentLoadJob?.cancel()
         val generation = pageLoadGeneration.incrementAndGet()
         val job = ioSafe {
             _page.postValue(Resource.Loading(url))
             _episodes.postValue(Resource.Loading())
-            _trailers.postValue(emptyList())
 
             preferDubStatus = dubStatus
             currentShowFillers = showFillers
@@ -2697,8 +2604,6 @@ class ResultViewModel2 : ViewModel() {
                         )
                     )
                     if (generation != pageLoadGeneration.get()) return@ioSafe
-                    if (loadTrailers)
-                        loadTrailers(loadResponse)
                     postSuccessful(
                         data.value,
                         mainId,

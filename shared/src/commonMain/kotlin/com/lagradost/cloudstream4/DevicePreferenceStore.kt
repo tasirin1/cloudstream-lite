@@ -79,9 +79,6 @@ class UIPreferences(preferences: PreferenceStore) {
     val kitsuPostersEnabled = preferences.getBoolean(
         "show_kitsu_posters_key", true
     )
-    val trailersEnabled = preferences.getBoolean(
-        "show_trailers_key", true
-    )
     val castEnabled = preferences.getBoolean(
         "show_cast_in_details_key", true
     )

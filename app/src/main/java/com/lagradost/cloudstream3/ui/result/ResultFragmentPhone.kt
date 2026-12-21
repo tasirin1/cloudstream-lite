@@ -10,10 +10,6 @@ import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.view.View
-import android.view.ViewGroup
-import android.view.animation.AlphaAnimation
-import android.view.animation.Animation
-import android.view.animation.DecelerateInterpolator
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.Toast
@@ -33,7 +29,6 @@ import com.google.android.material.button.MaterialButton
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.DubStatus
-import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainActivity.Companion.afterPluginsLoadedEvent
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.Score
@@ -43,7 +38,6 @@ import com.lagradost.cloudstream3.databinding.FragmentResultBinding
 import com.lagradost.cloudstream3.databinding.FragmentResultSwipeBinding
 import com.lagradost.cloudstream3.databinding.ResultRecommendationsBinding
 import com.lagradost.cloudstream3.databinding.ResultSyncBinding
-import com.lagradost.cloudstream3.databinding.TrailerCustomLayoutBinding
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.launchSafe
 import com.lagradost.cloudstream3.mvvm.logError
@@ -55,10 +49,6 @@ import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_ACTION_DOWNLOAD
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_ACTION_LONG_CLICK
 import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup
-import com.lagradost.cloudstream3.ui.player.CS3IPlayer
-import com.lagradost.cloudstream3.ui.player.CSPlayerEvent
-import com.lagradost.cloudstream3.ui.player.IPlayer
-import com.lagradost.cloudstream3.ui.player.PlayerView
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
 import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
@@ -72,12 +62,10 @@ import com.lagradost.cloudstream3.ui.settings.utils.getChooseFolderLauncher
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadCache
 import com.lagradost.cloudstream3.utils.AppContextUtils.openBrowser
-import com.lagradost.cloudstream3.utils.AppContextUtils.updateHasTrailers
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BatteryOptimizationChecker.openBatteryOptimizationSettings
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
-import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialogInstant
@@ -106,7 +94,7 @@ import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STR
 
 open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     BindingCreator.Inflate(FragmentResultSwipeBinding::inflate)
-), PlayerView.Callbacks {
+) {
     private val gestureRegionsListener =
         object : PanelsChildGestureRegionObserver.GestureRegionsListener {
             override fun onGestureRegionsUpdate(gestureRegions: List<Rect>) {
@@ -187,29 +175,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     protected var recommendationBinding: ResultRecommendationsBinding? = null
     protected var syncBinding: ResultSyncBinding? = null
 
-    var player: IPlayer = CS3IPlayer()
-    protected open var isFullScreenPlayer: Boolean = true
-    protected open var lockRotation: Boolean = true
-    protected var playerBinding: TrailerCustomLayoutBinding? = null
-    protected var isShowing: Boolean = false
-
-    protected var playerHostView: PlayerView? = null
-
-    open fun updateUIVisibility() {}
-
-    protected fun uiReset() {
-        isShowing = false
-        updateUIVisibility()
-    }
-
-    open fun showMirrorsDialogue() {}
-    open fun showTracksDialogue() {}
-    open fun openOnlineSubPicker(
-        context: android.content.Context,
-        loadResponse: LoadResponse?,
-        dismissCallback: () -> Unit
-    ) {}
-
     override fun fixLayout(view: View) {
         fixSystemBarsPadding(view)
     }
@@ -219,125 +184,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         PanelsChildGestureRegionObserver.Provider.get().apply {
             resultBinding?.resultCastItems?.let { register(it) }
         }
-    }
-
-    var currentTrailers: List<Pair<ExtractorLink, String>> = emptyList()
-    var currentTrailerIndex = 0
-    // Audit-27: key of the trailer set already loaded into the
-    // player; LiveData replays on view recreation re-emitted
-    // the same set and restarted the trailer from 0.
-    private var loadedTrailerKey: String? = null
-
-    override fun nextMirror() {
-        currentTrailerIndex++
-        loadTrailer()
-    }
-
-    override fun hasNextMirror(): Boolean {
-        return currentTrailerIndex + 1 < currentTrailers.size
-    }
-
-    override fun playerError(exception: Throwable) {
-        if (player.getIsPlaying()) { // because we don't want random toasts in player
-            playerHostView?.playerError(exception)
-        } else {
-            nextMirror()
-        }
-    }
-
-    private fun loadTrailer(index: Int? = null) {
-
-        val isSuccess =
-            currentTrailers.getOrNull(index ?: currentTrailerIndex)
-                ?.let { (extractedTrailerLink, _) ->
-                    context?.let { ctx ->
-                        player.onPause()
-                        player.loadPlayer(
-                            ctx,
-                            false,
-                            extractedTrailerLink,
-                            null,
-                            startPosition = 0L,
-                            subtitles = emptySet(),
-                            subtitle = null,
-                            autoPlay = false,
-                            preview = false
-                        )
-                        true
-                    } ?: run {
-                        false
-                    }
-                } ?: run {
-                false
-            }
-
-
-        val turnVis = !isSuccess && !isFullScreenPlayer
-        resultBinding?.apply {
-            // If we load a trailer, then cancel the big logo and only show the small title
-            if (isSuccess) {
-                // This is still a bit of a race condition, but it should work if we have the
-                // trailers observe after the page observe!
-                bindLogo(
-                    url = null,
-                    headers = null,
-                    logoView = backgroundPosterWatermarkBadge,
-                    titleView = resultTitle
-                )
-            }
-            resultSmallscreenHolder.isVisible = turnVis
-            resultPosterBackgroundHolder.apply {
-                val fadeIn: Animation = AlphaAnimation(alpha, if (turnVis) 1.0f else 0.0f).apply {
-                    interpolator = DecelerateInterpolator()
-                    duration = 200
-                    fillAfter = true
-                }
-                clearAnimation()
-                startAnimation(fadeIn)
-            }
-
-            // We don't want the trailer to be focusable if it's not visible
-            resultSmallscreenHolder.descendantFocusability = if (isSuccess) {
-                ViewGroup.FOCUS_AFTER_DESCENDANTS
-            } else {
-                ViewGroup.FOCUS_BLOCK_DESCENDANTS
-            }
-            binding?.resultFullscreenHolder?.isVisible = !isSuccess && isFullScreenPlayer
-        }
-        //player_view?.apply {
-        //alpha = 0.0f
-        //ObjectAnimator.ofFloat(player_view, "alpha", 1f).apply {
-        //    duration = 200
-        //    start()
-        //}
-
-        //val fadeIn: Animation = AlphaAnimation(0.0f, 1f).apply {
-        //    interpolator = DecelerateInterpolator()
-        //    duration = 2000
-        //    fillAfter = true
-        //}
-        //startAnimation(fadeIn)
-        //}
-    }
-
-    private fun setTrailers(trailers: List<Pair<ExtractorLink, String>>?) {
-        context?.updateHasTrailers()
-        if (!LoadResponse.isTrailersEnabled) return
-        val sorted = trailers?.sortedBy { -it.first.quality } ?: emptyList()
-        // Audit-27: same set re-emitted (view recreation /
-        // observer replay) must not reload the trailer or
-        // reset the mirror index advanced by an error.
-        val key = sorted.joinToString("\u0001") { it.first.url }
-        if (key == loadedTrailerKey && sorted.isNotEmpty()) {
-            currentTrailers = sorted
-            return
-        }
-        loadedTrailerKey = key
-        currentTrailers = sorted
-        // Audit-23 #30: a reload with fewer trailers must not
-        // keep an index past the end of the new list.
-        currentTrailerIndex = 0
-        loadTrailer()
     }
 
     override fun onDestroyView() {
@@ -350,8 +196,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
 
         updateUIEvent -= ::updateUI
-        playerHostView?.release()
-        playerBinding = null
         resultBinding?.resultScroll?.setOnClickListener(null)
         resultBinding = null
         syncBinding = null
@@ -417,10 +261,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     override fun onResume() {
         afterPluginsLoadedEvent += ::reloadViewModel
         activity?.setNavigationBarColorCompat(R.attr.primaryBlackBackground)
-        context?.let { ctx ->
-            playerHostView?.onResume(ctx)
-            playerHostView?.setupKeyEventListener()
-        }
         super.onResume()
         PanelsChildGestureRegionObserver.Provider.get()
             .addGestureRegionsUpdateListener(gestureRegionsListener)
@@ -432,7 +272,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         // onDestroyView — duplicates accumulated per resume.
         PanelsChildGestureRegionObserver.Provider.get()
             .removeGestureRegionsUpdateListener(gestureRegionsListener)
-        playerHostView?.onStop()
         super.onStop()
     }
 
@@ -453,22 +292,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         recommendationBinding = binding.resultRecommendations
         syncBinding = binding.resultSync
 
-        // Set up trailer player
-        val ctx = context ?: return
-        playerHostView = PlayerView(ctx)
-        playerHostView?.player = player
-        playerHostView?.callbacks = this
-        playerHostView?.bindViews(binding.root)
-        playerBinding = binding.root.findViewById<View?>(R.id.player_holder)?.let {
-            TrailerCustomLayoutBinding.bind(it)
-        }
-        playerHostView?.initialize()
-
         // ===== setup =====
         val storedData = getStoredData() ?: return
         activity?.window?.decorView?.clearFocus()
         activity?.loadCache()
-        context?.updateHasTrailers()
         hideKeyboard(binding.root)
         if (storedData.restart || !viewModel.hasLoaded())
             viewModel.load(
@@ -574,13 +401,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 } else if (dy < -5) {
                     binding.resultBookmarkFab.extend()
                 }
-                if (!isFullScreenPlayer && player.getIsPlaying()) {
-                    if (scrollY > (resultBinding?.fragmentTrailer?.playerBackground?.height
-                            ?: scrollY)
-                    ) {
-                        player.handleEvent(CSPlayerEvent.Pause)
-                    }
-                }
             })
         }
 
@@ -621,14 +441,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         com.lagradost.cloudstream3.utils.txt(message, name),
                         Toast.LENGTH_SHORT
                     )
-                }
-            }
-        }
-
-        playerBinding?.apply {
-            playerOpenSource.setOnClickListener {
-                currentTrailers.getOrNull(currentTrailerIndex)?.let { (_, ogTrailerLink) ->
-                    context?.openBrowser(ogTrailerLink)
                 }
             }
         }
@@ -1041,10 +853,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             }
         }
 
-        observe(viewModel.trailers) { trailers ->
-            setTrailers(trailers.flatMap { it.mirros }) // I don't care about subtitles yet!
-        }
-
         observe(syncModel.synced) { list ->
             syncBinding?.resultSyncNames?.text =
                 list.filter { it.isSynced && it.hasAccount }.joinToString { it.name }
@@ -1371,7 +1179,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     }
 
     override fun onPause() {
-        playerHostView?.releaseKeyEventListener()
         super.onPause()
         // Audit-3 #25: this used to ADD the gesture listener again
         // (onResume already adds it), stacking one registration per

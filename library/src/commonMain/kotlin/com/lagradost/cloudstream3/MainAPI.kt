@@ -1905,7 +1905,9 @@ interface LoadResponse {
         var kitsuIdPrefix = "" //kitsuApi.idPrefix
         var aniListIdPrefix = "" //aniListApi.idPrefix
         var simklIdPrefix = "" //simklApi.idPrefix
-        var isTrailersEnabled = true
+        // Slim #12: trailers removed; kept (default false) so the
+        // extension ABI is unchanged. addTrailer below is a no-op.
+        var isTrailersEnabled = false
 
         /**
          * The ID string is a way to keep a collection of services in one single ID using a map
@@ -2007,43 +2009,32 @@ interface LoadResponse {
             addImdbId(imdbUrlToIdNullable(url))
         }
 
-        /**better to call addTrailer with multiple trailers directly instead of calling this multiple times*/
-        @Suppress("RedundantSuspendModifier")
+        // Slim #12: trailer playback removed. These overloads stay as
+        // no-ops so extensions compiled against them keep working;
+        // TrailerData / LoadResponse.trailers are retained for the ABI.
+        @Suppress("RedundantSuspendModifier", "UNUSED_PARAMETER")
         suspend fun LoadResponse.addTrailer(
             trailerUrl: String?,
             referer: String? = null,
             addRaw: Boolean = false
         ) {
-            if (!isTrailersEnabled || trailerUrl.isNullOrBlank()) return
-            this.trailers.add(TrailerData(trailerUrl, referer, addRaw))
-            
         }
 
-        /*
-        fun LoadResponse.addTrailer(newTrailers: List<ExtractorLink>) {
-            trailers.addAll(newTrailers.map { TrailerData(listOf(it)) })
-        }*/
-
-        @Suppress("RedundantSuspendModifier")
+        @Suppress("RedundantSuspendModifier", "UNUSED_PARAMETER")
         suspend fun LoadResponse.addTrailer(
             trailerUrl: String?,
             referer: String? = null,
             addRaw: Boolean = false,
             headers: Map<String, String> = mapOf()
         ) {
-            if (!isTrailersEnabled || trailerUrl.isNullOrBlank()) return
-            this.trailers.add(TrailerData(trailerUrl, referer, addRaw, headers))
         }
 
-        @Suppress("RedundantSuspendModifier")
+        @Suppress("RedundantSuspendModifier", "UNUSED_PARAMETER")
         suspend fun LoadResponse.addTrailer(
             trailerUrls: List<String>?,
             referer: String? = null,
             addRaw: Boolean = false
         ) {
-            if (!isTrailersEnabled || trailerUrls == null) return
-            trailers.addAll(trailerUrls.map { TrailerData(it, referer, addRaw) })
-            
         }
 
         fun LoadResponse.addImdbId(id: String?) {

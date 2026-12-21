@@ -109,7 +109,6 @@ abstract class SyncAPI : AuthAPI() {
         var studio: List<String>? = null,
         var genres: List<String>? = null,
         var synonyms: List<String>? = null,
-        var trailers: List<String>? = null,
         var isAdult: Boolean? = null,
         var posterUrl: String? = null,
         var backgroundPosterUrl: String? = null,

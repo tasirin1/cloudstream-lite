@@ -8,7 +8,6 @@ import com.lagradost.cloudstream3.Episode
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.LoadResponse
-import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.ProviderType
@@ -188,13 +187,6 @@ abstract class MyDramaListAPI : MainAPI() {
         this.comingSoon = isUpcoming(media.airedStart)
         this.backgroundPosterUrl = media.images.poster
         this.contentRating = fixCertification(media.certification)
-        addTrailer(
-            media.fetchTrailer(),
-            addRaw = true,
-            headers = mapOf(
-                "User-Agent" to "Dart/3.6 (dart:io)"
-            )
-        )
         return this
     }
 
@@ -302,13 +294,6 @@ abstract class MyDramaListAPI : MainAPI() {
                 url = "$API_HOST/titles/$id/recommendations",
                 interceptor = headerInterceptor
             ).parsedSafe<ArrayList<MediaSummary>>() ?: arrayListOf()
-        }
-
-        suspend fun fetchTrailer(): String? {
-            return app.get(
-                url = "$SITE_HOST/v1/trailers/${trailer?.id}",
-                interceptor = headerInterceptor
-            ).parsedSafe<TrailerRoot>()?.trailer?.trailerDetails?.source
         }
 
         fun fixGenres(): List<String> {

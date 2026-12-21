@@ -11,7 +11,6 @@ import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.LoadResponse.Companion.addImdbId
 import com.lagradost.cloudstream3.LoadResponse.Companion.addTMDbId
-import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.NextAiring
@@ -205,7 +204,6 @@ open class TraktProvider : MainAPI() {
                 this.backgroundPosterUrl = backDropUrl
                 this.logoUrl = logoUrl
                 this.contentRating = mediaDetails.certification
-                addTrailer(mediaDetails.trailer)
                 addImdbId(mediaDetails.ids?.imdb)
                 addTMDbId(mediaDetails.ids?.tmdb.toString())
             }
@@ -297,7 +295,6 @@ open class TraktProvider : MainAPI() {
                 this.backgroundPosterUrl = backDropUrl
                 this.logoUrl = logoUrl
                 this.contentRating = mediaDetails.certification
-                addTrailer(mediaDetails.trailer)
                 addImdbId(mediaDetails.ids?.imdb)
                 addTMDbId(mediaDetails.ids?.tmdb.toString())
             }

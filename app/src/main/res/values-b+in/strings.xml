@@ -288,13 +288,11 @@
     <string name="pref_category_player_layout">Tampilan</string>
     <string name="pref_category_looks">Tampilan</string>
     <string name="pref_category_ui_features">Fitur</string>
-    <string name="play_trailer_button">Putar Cuplikan</string>
     <string name="play_livestream_button">Putar Siaran Langsung</string>
     <string name="stream">Streaming jaringan</string>
     <string name="subs_subtitle_languages">Bahasa Subtitel</string>
     <string name="autoplay_next_settings">Putar otomatis episode selanjutnya</string>
     <string name="autoplay_next_settings_des">Putar episode selanjutnya, setelah ini berakhir</string>
-    <string name="show_trailers_settings">Tampilkan cuplikan</string>
     <string name="redo_setup_process">Ulang proses pemasangan</string>
     <string name="episodes_range">%1$d-%2$d</string>
     <string name="episode_format" formatted="true">%1$d %2$s</string>
@@ -329,7 +327,6 @@
     <string name="create_account">Buat Akun</string>
     <string name="error">Error</string>
     <string name="subtitles_filter_lang">Filter berdasarkan bahasa media pilihan</string>
-    <string name="trailer">Cuplikan</string>
     <string name="plugin_loaded">Plugin terpasang</string>
     <string name="plugin_load_fail" formatted="true">Plugin %s gagal diambil</string>
     <string name="is_adult">18+</string>

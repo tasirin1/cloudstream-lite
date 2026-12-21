@@ -10,7 +10,6 @@ import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.LoadResponse.Companion.addActors
 import com.lagradost.cloudstream3.LoadResponse.Companion.addImdbId
-import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.MovieLoadResponse
@@ -289,19 +288,6 @@ open class TmdbProvider : MainAPI() {
         }
     }
 
-    private fun TmdbVideos?.toTrailers(): List<String>? {
-        val skipTypes = setOf("Opening Credits", "Featurette")
-        return this?.results
-            ?.filter { it.type !in skipTypes }
-            ?.sortedBy { it.type }
-            ?.mapNotNull {
-                when (it.site?.trim()?.lowercase()) {
-                    "youtube" -> "https://www.youtube.com/watch?v=${it.key}"
-                    else -> null
-                }
-            }
-    }
-
     open suspend fun fetchContentRating(id: Int?, country: String): String? {
         id ?: return null
         // Try TV content ratings first
@@ -368,7 +354,6 @@ open class TmdbProvider : MainAPI() {
             tags = genres?.mapNotNull { it.name }
             duration = episodeRunTime?.average()?.toInt()
             score = Score.from10(voteAverage)
-            addTrailer(videos.toTrailers())
             recommendations = (this@toLoadResponse.recommendations
                 ?: this@toLoadResponse.similar)?.results?.map { it.toSearchResponse() }
             addActors(credits?.cast?.toList().toActors())
@@ -397,7 +382,6 @@ open class TmdbProvider : MainAPI() {
             tags = genres?.mapNotNull { it.name }
             duration = runtime
             score = Score.from10(voteAverage)
-            addTrailer(videos.toTrailers())
             recommendations = (this@toLoadResponse.recommendations
                 ?: this@toLoadResponse.similar)?.results?.map { it.toSearchResponse() }
             addActors(credits?.cast?.toList().toActors())
@@ -468,7 +452,7 @@ open class TmdbProvider : MainAPI() {
                         "/tv/$id",
                         mapOf(
                             "language" to "en-US",
-                            "append_to_response" to "external_ids,videos,credits,recommendations,similar,content_ratings",
+                            "append_to_response" to "external_ids,credits,recommendations,similar,content_ratings",
                         )
                     )
                 ) ?: throw ErrorLoadingException("Failed to load TV details")
@@ -479,7 +463,7 @@ open class TmdbProvider : MainAPI() {
                         "/movie/$id",
                         mapOf(
                             "language" to "en-US",
-                            "append_to_response" to "external_ids,videos,credits,recommendations,similar,release_dates",
+                            "append_to_response" to "external_ids,credits,recommendations,similar,release_dates",
                         )
                     )
                 ) ?: throw ErrorLoadingException("Failed to load movie details")

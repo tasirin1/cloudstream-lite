@@ -298,7 +298,6 @@ dependencies {
 
     // PlayBack
     implementation(libs.colorpicker) // Subtitle Color Picker
-    implementation(libs.newpipeextractor) // For Trailers
     implementation(libs.juniversalchardet) // Subtitle Decoding
 
     // UI Stuff
@@ -311,7 +310,10 @@ dependencies {
     implementation(libs.ksoup) // HTML Parser
     implementation(libs.rhino) // Run JavaScript
     implementation(libs.safefile) // To Prevent the URI File Fu*kery
-    coreLibraryDesugaring(libs.desugar.jdk.libs.nio) // NIO Flavor Needed for NewPipeExtractor
+    // NIO flavor: java.nio.file.Files (API 26) is used by PluginManager/
+    // RepositoryManager while minSdk is 23, so desugaring must stay
+    // even though NewPipeExtractor is gone (Slim #12).
+    coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     implementation(libs.jackson.module.kotlin) // JSON Parser
     // Zipline is not included in the lite-only build (it has zero
     // references in app code).

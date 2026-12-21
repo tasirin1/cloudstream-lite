@@ -20,7 +20,6 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.DubStatus
-import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainActivity.Companion.afterPluginsLoadedEvent
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
@@ -31,8 +30,6 @@ import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup
-import com.lagradost.cloudstream3.ui.player.ExtractorLinkGenerator
-import com.lagradost.cloudstream3.ui.player.GeneratorPlayer
 import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultFragment.getStoredData
@@ -49,7 +46,6 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRtl
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadCache
-import com.lagradost.cloudstream3.utils.AppContextUtils.updateHasTrailers
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
@@ -58,7 +54,6 @@ import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialogIn
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
-import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.populateChips
 import com.lagradost.cloudstream3.utils.UIHelper.setNavigationBarColorCompat
 import com.lagradost.cloudstream3.utils.getImageFromDrawable
@@ -302,7 +297,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         resultPlayMovieButton,
                         resultPlaySeriesButton,
                         resultResumeSeriesButton,
-                        resultPlayTrailerButton,
                         resultBookmarkButton,
                         resultFavoriteButton,
                         resultSearchButton
@@ -323,7 +317,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         resultSeasonSelection,
                         resultRangeSelection,
                         resultEpisodes,
-                        resultPlayTrailerButton,
                     )
                     for (requestView in views) {
                         if (!requestView.isShown) continue
@@ -336,7 +329,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 resultPlayMovieButton to resultPlayMovieText,
                 resultPlaySeriesButton to resultPlaySeriesText,
                 resultResumeSeriesButton to resultResumeSeriesText,
-                resultPlayTrailerButton to resultPlayTrailerText,
                 resultBookmarkButton to resultBookmarkText,
                 resultFavoriteButton to resultFavoriteText,
                 resultSearchButton to resultSearchText,
@@ -543,27 +535,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                     return@setOnLongClickListener true
                 }
 
-            }
-        }
-
-        observe(viewModel.trailers) { trailersLinks ->
-            context?.updateHasTrailers()
-            if (!LoadResponse.isTrailersEnabled) return@observe
-            val extractedTrailerLinks = trailersLinks.flatMap { it.mirros }
-                .map { (extractedTrailerLink, _) -> extractedTrailerLink }
-            binding.apply {
-                resultPlayTrailer.isGone = extractedTrailerLinks.isEmpty()
-                resultPlayTrailerButton.setOnClickListener {
-                    if (extractedTrailerLinks.isEmpty()) return@setOnClickListener
-                    activity.navigate(
-                        R.id.global_to_navigation_player, GeneratorPlayer.newInstance(
-                            ExtractorLinkGenerator(
-                                extractedTrailerLinks,
-                                emptyList()
-                            ), 0
-                        )
-                    )
-                }
             }
         }
 

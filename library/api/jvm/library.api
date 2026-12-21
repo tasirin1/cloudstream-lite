@@ -6232,7 +6232,6 @@ public final class com/lagradost/cloudstream3/metaproviders/MyDramaListAPI$Media
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun fetchCredits (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun fetchRecommendations (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun fetchTrailer (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun fixGenres ()Ljava/util/List;
 	public final fun getAiredStart ()Ljava/lang/String;
 	public final fun getAltTitles ()Ljava/util/List;

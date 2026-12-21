@@ -51,7 +51,6 @@ import java.lang.ref.WeakReference
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
-import org.schabi.newpipe.extractor.NewPipe
 
 enum class FocusDirection {
     Start,
@@ -239,7 +238,6 @@ object CommonActivity {
         componentActivity.updateLocale()
         componentActivity.updateTv()
         AccountManager.initMainAPI()
-        NewPipe.init(DownloaderTestImpl.getInstance())
 
         // Audit-24 #32: only MainActivity owns the result
         // launcher; other activities calling init() overwrote

@@ -43,7 +43,6 @@ import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.HomePageList
-import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainActivity.Companion.afterRepositoryLoadedEvent
 import com.lagradost.cloudstream3.R
@@ -187,15 +186,6 @@ object AppContextUtils {
         return list.toHashSet()
     }
 
-
-    fun Context.updateHasTrailers() {
-        LoadResponse.isTrailersEnabled = getHasTrailers()
-    }
-
-    private fun Context.getHasTrailers(): Boolean {
-        val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
-        return settingsManager.getBoolean(this.getString(R.string.show_trailers_key), true)
-    }
 
     fun Context.shouldShowPlayerMetadata(): Boolean {
         val prefs = PreferenceManager.getDefaultSharedPreferences(this)
