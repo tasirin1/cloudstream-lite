@@ -447,8 +447,13 @@ class CS3IPlayer : IPlayer {
             }
         }
 
+        // Audit-29 A#3: a previous explicit track override wins
+        // over max-size in DefaultTrackSelector, so falling back
+        // to size-based selection (id missing/stale) kept the old
+        // quality pinned forever. Clear it on the fallback path.
         exoPlayer?.trackSelectionParameters = exoPlayer?.trackSelectionParameters
             ?.buildUpon()
+            ?.clearOverridesOfType(TRACK_TYPE_VIDEO)
             ?.setMaxVideoSize(width, height)
             ?.build()
             ?: return
@@ -489,9 +494,12 @@ class CS3IPlayer : IPlayer {
                     return
                 }
         }
-        // Fallback to language-based selection
+        // Fallback to language-based selection. Audit-29 A#3:
+        // clear any explicit audio override first, or it keeps
+        // winning over the preferred language.
         exoPlayer?.trackSelectionParameters = exoPlayer?.trackSelectionParameters
             ?.buildUpon()
+            ?.clearOverridesOfType(TRACK_TYPE_AUDIO)
             ?.setPreferredAudioLanguage(trackLanguage)
             ?.build() ?: return
     }
