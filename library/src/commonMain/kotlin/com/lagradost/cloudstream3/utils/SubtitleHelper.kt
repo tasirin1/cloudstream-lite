@@ -61,7 +61,12 @@ object SubtitleHelper {
         languageName: String?,
         halfMatch: Boolean? = false
     ): LanguageMetadata? {
-        if (languageName.isNullOrBlank() || languageName.length < 2) return null
+        // Audit-29 C#14 (bundel Rendah): unbounded remote
+        // language strings ran the garbage regex, contains
+        // and Levenshtein over every language.
+        if (languageName.isNullOrBlank() || languageName.length < 2 ||
+            languageName.length > 128
+        ) return null
         val lowLangName = languageName.lowercase().replace(garbageRegex, "").trim()
 
         val index = indexMapLanguageName[lowLangName]
@@ -86,8 +91,13 @@ object SubtitleHelper {
                 )
 
                 // Usually the languageName or nativeName is a substring of the entered name, for example in "English Subtitle"
-                if (lowLangName.contains(lowerName) ||
-                    lowLangName.contains(lowerNative) ||
+                // Audit-29 C#14: contains("") is always true,
+                // so a language with an empty native name
+                // half-matched every input.
+                if ((lowerName.isNotEmpty() &&
+                        lowLangName.contains(lowerName)) ||
+                    (lowerNative.isNotEmpty() &&
+                        lowLangName.contains(lowerNative)) ||
                     // Arbitrary cutoff at 80.
                     score > 80
                 ) {
@@ -145,7 +155,9 @@ object SubtitleHelper {
      * @return [LanguageMetadata] or `null`
     */
     private fun getLanguageDataFromCode(languageCode: String?): LanguageMetadata?  {
-        if (languageCode.isNullOrBlank() || languageCode.length < 2) return null
+        if (languageCode.isNullOrBlank() || languageCode.length < 2 ||
+            languageCode.length > 64
+        ) return null
 
         val lowLangCode = languageCode.lowercase().trim()
         val index =
