@@ -2048,9 +2048,27 @@ object PluginManager {
         // an arbitrary file delete.
         val canonical = runCatching { file.canonicalPath }
             .getOrDefault(file.absolutePath)
-        val inPluginDir = canonical.contains(
-            "${File.separator}$ONLINE_PLUGINS_FOLDER${File.separator}"
-        ) || canonical.contains("${File.separator}plugins${File.separator}")
+        // Audit-29 D#19: any folder literally named
+        // "plugins"/"Extensions" anywhere on storage
+        // qualified, so a stray location string could
+        // delete an unrelated .zip there. Unregistered
+        // files must live under this app's own plugin dirs.
+        val context = com.lagradost.cloudstream3.CloudStreamApp.context
+        val pluginRoots = listOfNotNull(
+            context?.let {
+                File(it.filesDir, ONLINE_PLUGINS_FOLDER)
+            },
+            context?.let { File(it.filesDir, "plugins_local") },
+            context?.getExternalFilesDir(null)?.let {
+                File(it, "plugins")
+            },
+        ).map {
+            runCatching { it.canonicalPath }
+                .getOrDefault(it.absolutePath)
+        }
+        val inPluginDir = pluginRoots.any { root ->
+            canonical.startsWith(root + File.separator)
+        }
         val pluginExt = file.extension.equals("cs3", true) ||
             file.extension.equals("zip", true)
         if (list.isEmpty() && !(inPluginDir && pluginExt)) {
