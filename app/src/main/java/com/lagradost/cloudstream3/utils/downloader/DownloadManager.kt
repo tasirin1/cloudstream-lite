@@ -4068,16 +4068,30 @@ object VideoDownloadManager {
                         val downloadList = SubtitlesFragment.getDownloadSubsLanguageTagIETF()
 
                         subs?.filter { subtitle ->
+                            // Audit-29 B#22: case-sensitive tag and
+                            // name matching missed "EN"/"ENGLISH"
+                            // subtitles the user asked for.
                             downloadList.any { langTagIETF ->
-                                subtitle.languageCode == langTagIETF ||
+                                subtitle.languageCode?.equals(langTagIETF, true) == true ||
+                                        subtitle.languageCode
+                                            ?.substringBefore('-')
+                                            ?.equals(
+                                                langTagIETF.substringBefore('-'),
+                                                true
+                                            ) == true ||
                                         subtitle.originalName.contains(
                                             fromTagToEnglishLanguageName(
                                                 langTagIETF
-                                            ) ?: langTagIETF
+                                            ) ?: langTagIETF,
+                                            ignoreCase = true
                                         )
                             }
                         }
                             ?.map { ExtractorSubtitleLink(it.name, it.url, "", it.headers) }
+                            // Audit-29 B#22: dedupe before the cap —
+                            // duplicate entries burned the 3 slots
+                            // and re-downloaded the same file.
+                            ?.distinctBy { it.name.lowercase() to it.url }
                             ?.take(3) // max subtitles download hardcoded (?_?)
                             ?.forEach { link ->
                                 if (isCancelled) return@run
