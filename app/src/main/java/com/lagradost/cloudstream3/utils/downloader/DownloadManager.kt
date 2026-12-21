@@ -1334,7 +1334,23 @@ object VideoDownloadManager {
             val requestStream = request.body.byteStream()
             activeStreams.add(requestStream)
 
-            var read: Int
+            // Audit-29 #B6: what this response declared it
+            // would send. The probe may know no total
+            // (chunked HEAD), and resolveSafe treats the
+            // open-ended last chunk as done wherever it
+            // ends — a body cut short against its own
+            // Content-Length / Content-Range total (clean
+            // FIN, close-delimited) was marked IsDone
+            // truncated. EOF before the declared length is
+            // a chunk read failure and retries from the
+            // reached byte like a dropped connection.
+            val declaredLength = request.headers["Content-Length"]
+                ?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+            val declaredTotal = request.headers["Content-Range"]
+                ?.substringAfter('/', "")?.trim()?.toLongOrNull()
+            var reachedEof = false
+
+            var read: Int = -1
             var writeFailure: Throwable? = null
 
             try {
@@ -1392,6 +1408,10 @@ object VideoDownloadManager {
                     }
                     if (currentByte >= stopAt) break
                 }
+                // The loop only exits without break on EOF
+                // (read < 0) or via the writeFailure break,
+                // which is thrown below either way.
+                reachedEof = read < 0
             } catch (e: CancellationException) {
                 throw e
             } catch (e: PausedDownloadException) {
@@ -1413,6 +1433,26 @@ object VideoDownloadManager {
 
             writeFailure?.let {
                 throw IllegalStateException("Download write callback failed", it)
+            }
+
+            // Audit-29 #B6: see declaredLength above. Only
+            // the open-ended chunk can end at EOF short of
+            // the declaration; bounded chunks already fail
+            // in resolveSafe when start < end.
+            if (reachedEof && endByte == null &&
+                ((declaredLength != null &&
+                    currentByte - startByte < declaredLength) ||
+                    (declaredTotal != null &&
+                        currentByte < declaredTotal))
+            ) {
+                throw ChunkReadException(
+                    currentByte,
+                    IOException(
+                        "Truncated body at $currentByte " +
+                            "(declared length $declaredLength, " +
+                            "total $declaredTotal)"
+                    )
+                )
             }
 
             return@withContext currentByte

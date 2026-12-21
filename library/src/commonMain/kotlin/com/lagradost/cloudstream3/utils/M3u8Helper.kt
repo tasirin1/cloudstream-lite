@@ -130,7 +130,14 @@ private fun okio.BufferedSource.readBytesBounded(
             }
             return out
         }
-        return out.copyOf(offset)
+        // Audit-29 #B6: EOF before the declared
+        // Content-Length is a truncated segment/playlist,
+        // not a shorter valid one — returning the partial
+        // copy wrote it into the file and the download
+        // finished Done over corrupt data.
+        throw ErrorLoadingException(
+            "$what truncated: $offset of ${out.size} bytes"
+        )
     }
     if (contentLength != null && contentLength > maxBytes) {
         throw ErrorLoadingException("$what exceeds $maxBytes bytes")
