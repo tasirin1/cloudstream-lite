@@ -1,37 +1,22 @@
 package com.lagradost.cloudstream3.network
 
 import android.content.Context
-import android.os.Build
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.InternalAPI
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.network.BoundedBodyInterceptor
 import com.lagradost.cloudstream3.network.PublicRedirectGuardInterceptor
-import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.nicehttp.Requests
 import com.lagradost.nicehttp.ignoreAllSSLErrors
 import okhttp3.Cache
 import okhttp3.OkHttpClient
-import org.conscrypt.Conscrypt
 import java.io.File
-import java.security.Security
 
-/**
- * Fork fix: do not install the bundled Conscrypt provider on
- * Android < 7 (API 24). On the ZTE B860H (Android 6.0.1) the
- * BoringSSL inside Conscrypt aborts the whole process with SIGABRT
- * the first time its SecureRandom seeds itself (CRYPTO_once ->
- * RAND_bytes -> abort), as proven by 10/10 tombstones taken from
- * the device. A native abort cannot be caught by safe{} or by any
- * Java exception handler, and it killed the app right after the
- * splash logo on every launch. Older devices fall back to the
- * platform TLS provider, which still offers TLS 1.2 + SNI.
- */
-private fun installConscryptProvider() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        safe { Security.insertProviderAt(Conscrypt.newProvider(), 1) }
-    }
-}
+// Slim #1: no bundled Conscrypt provider. Its native library was
+// already excluded from every variant, so installing it only ever
+// failed silently; the platform TLS provider (TLS 1.2 + SNI on the
+// API 23 STB, TLS 1.3 from API 29) plus the bundled Mozilla CA
+// roots below cover modern chains on old and new devices alike.
 
 // Backwards compatible constructor, mark as deprecated later
 fun Requests.initClient(context: Context) {
@@ -91,8 +76,6 @@ private fun buildClientLocked(
     cacheDir: File,
     key: String,
 ): OkHttpClient {
-
-    installConscryptProvider()
 
     // Audit-27 (Sedang): drop pre-Audit-27 per-DNS cache
     // directories (http_cache_<ssl>_<dns>) once, off the

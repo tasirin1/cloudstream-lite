@@ -166,7 +166,7 @@ android {
 
     // Fork addition: split the APK per ABI and drop the x86 ABIs.
     // The universal APK was ~92 MB because it carried the native
-    // libraries (FFmpeg, torrent, QuickJS, Conscrypt) for 4 ABIs.
+    // libraries (FFmpeg, torrent, QuickJS) for 4 ABIs.
     // The fork targets TV boxes (armeabi-v7a) and phones (arm64-v8a).
     splits {
         abi {
@@ -248,14 +248,9 @@ configurations.configureEach {
 // Fork addition: native libraries the (lite-only) build must not
 // carry. libgojni.so is the torrent engine (Go runtime, ~4.8 MB
 // compressed), only loaded when a torrent stream is opened.
-// libconscrypt_jni.so belongs to the bundled Conscrypt provider,
-// which the target devices (Android < 24) never install (see
-// RequestsHelper), and on newer devices its absence degrades
-// silently via safe{}.
 androidComponents {
     onVariants { variant ->
         variant.packaging.jniLibs.excludes.add("**/libgojni.so")
-        variant.packaging.jniLibs.excludes.add("**/libconscrypt_jni.so")
     }
 }
 
@@ -320,7 +315,6 @@ dependencies {
     implementation(libs.rhino) // Run JavaScript
     implementation(libs.safefile) // To Prevent the URI File Fu*kery
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio) // NIO Flavor Needed for NewPipeExtractor
-    implementation(libs.conscrypt.android) // To Fix SSL Fu*kery on Android 9
     implementation(libs.jackson.module.kotlin) // JSON Parser
     // Zipline is not included in the lite-only build (it has zero
     // references in app code).
