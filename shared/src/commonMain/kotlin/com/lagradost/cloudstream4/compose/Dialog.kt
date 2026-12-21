@@ -79,44 +79,6 @@ fun ActionDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SingleSelectDialog(
-    modifier: Modifier = Modifier,
-    shape: Shape = AlertDialogDefaults.shape,
-    containerColor: Color = MaterialTheme.colorScheme.background,
-    iconContentColor: Color = AlertDialogDefaults.iconContentColor,
-    tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
-    icon: @Composable (() -> Unit)? = null,
-    title: String? = null,
-    properties: DialogProperties = DialogProperties(),
-    /* visual */
-    entries: List<String>,
-    /* Selected keys used in entries */
-    selectedIndex: Int,
-    confirmText: String? = null,
-    dismissText: String? = null,
-    dismiss: () -> Unit,
-    confirm: (Int) -> Unit
-) {
-    SingleSelectDialog(
-        modifier = modifier,
-        shape = shape,
-        containerColor = containerColor,
-        iconContentColor = iconContentColor,
-        tonalElevation = tonalElevation,
-        icon = icon,
-        title = title,
-        properties = properties,
-        entries = entries.mapIndexed { index, string -> index to string }.associate { it },
-        selectedKey = selectedIndex,
-        confirmText = confirmText,
-        dismissText = dismissText,
-        dismiss = dismiss,
-        confirm = confirm,
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 fun <T> SingleSelectDialog(
     modifier: Modifier = Modifier,
     shape: Shape = AlertDialogDefaults.shape,

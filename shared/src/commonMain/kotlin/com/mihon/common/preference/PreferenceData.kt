@@ -36,8 +36,3 @@ operator fun <T> PreferenceData<Set<T>>.plusAssign(items: Iterable<T>) {
 operator fun <T> PreferenceData<Set<T>>.minusAssign(item: T) {
     set(get() - item)
 }
-
-fun PreferenceData<Boolean>.toggle(): Boolean {
-    set(!get())
-    return get()
-}

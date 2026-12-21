@@ -27,7 +27,6 @@ class AppSettings internal constructor(
     val provider = ProviderPreferences(preferences)
     val ui = UIPreferences(preferences)
     val security = SecurityPreferences(preferences)
-    val updates = UpdatePreferences(preferences)
     val backup = BackupPreferences(preferences)
     val plugins = PluginPreferences(preferences)
 }
@@ -43,14 +42,6 @@ class BackupPreferences(preferences: PreferenceStore) {
     val path = preferences.getString("backup_path_key")
     val visualPath = preferences.getString("backup_dir_key")
 }
-class UpdatePreferences(preferences: PreferenceStore) {
-    // Audit-13 #29/#30: apkInstaller ("apk_installer_key") and
-    // showAppUpdates ("auto_update") removed with their dead
-    // settings UI — nothing read either key.
-    // Audit-14 #42: skipUpdate ("skip_update_key") removed the
-    // same way — no reader existed anywhere.
-}
-
 class SecurityPreferences(preferences: PreferenceStore) {
     val skipAccountSelection = preferences.getBoolean(
         "skip_startup_account_select_key", false

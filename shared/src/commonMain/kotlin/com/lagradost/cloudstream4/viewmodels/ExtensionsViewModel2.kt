@@ -387,7 +387,6 @@ data class ExtensionsState(
         state = DerivedPluginsState()
     ),
     val pluginFilter: FilterPlugin = FilterPlugin(),
-    //val repoFilter: FilterByQuery<Repository> = FilterByQuery(query = "") { it.info.name },
     val addDialog: AddRepositoryDialog? = null,
     val searchPlugins: Boolean = false,
     val updateAllPluginsDialog: PluginsUpdatingDialog? = null,

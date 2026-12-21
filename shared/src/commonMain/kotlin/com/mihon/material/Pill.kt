@@ -11,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -41,21 +40,4 @@ fun Pill(
             )
         }
     }
-}
-
-@Composable
-fun Pill(
-    text: String,
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    fontSize: TextUnit = LocalTextStyle.current.fontSize,
-) {
-    Pill(
-        text = text,
-        modifier = modifier,
-        color = color,
-        contentColor = contentColor,
-        style = LocalTextStyle.current.merge(fontSize = fontSize),
-    )
 }

@@ -16,58 +16,11 @@ package com.lagradost.cloudstream4.state
 
 import androidx.annotation.CheckResult
 import androidx.compose.runtime.Immutable
-import com.lagradost.cloudstream3.utils.Levenshtein
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.PersistentMap
 import kotlinx.collections.immutable.PersistentSet
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentSet
-
-/** Default filter function by matching the name, useful for local search */
-@Immutable
-data class FilterByQuery<Value>(
-    val query: String,
-    private val ratio: Int = 50,
-    private val onEmpty: Boolean = true,
-    val ignoreCase: Boolean = true,
-    private val transform: (Value) -> String,
-) : Function1<Value, Boolean> {
-    override fun invoke(value: Value): Boolean {
-        if (query.isEmpty()) return onEmpty
-        val transformed = transform(value)
-        val matchAgainst = if (ignoreCase) transformed.lowercase() else transformed
-        return Levenshtein.partialRatio(
-            query,
-            matchAgainst
-        ) > ratio
-    }
-
-    override fun equals(other: Any?): Boolean {
-        if (other === this) return true
-        val other = other as? FilterByQuery<Value> ?: return false
-        if (query != other.query) return false
-        if (ratio != other.ratio) return false
-        if (transform != other.transform) return false
-        return true
-    }
-
-    override fun hashCode(): Int {
-        var result = ratio
-        result = 31 * result + query.hashCode()
-        result = 31 * result + transform.hashCode()
-        return result
-    }
-
-    @CheckResult
-    fun update(newQuery: String): FilterByQuery<Value> {
-        val lowerCaseQuery = if (ignoreCase) newQuery.lowercase() else newQuery
-        return if (lowerCaseQuery == query) {
-            this
-        } else {
-            copy(query = lowerCaseQuery)
-        }
-    }
-}
 
 
 /** Default sorting by name (Ascending A->Z), use `rev()` if Z->A is desired */

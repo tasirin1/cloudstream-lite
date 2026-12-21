@@ -287,14 +287,3 @@ data class MultiActiveQuery<T>(
 interface UniqueItem {
     val uuid: Uuid
 }
-
-/**
- * Allows the use of `UniqueItem by NonCopyUniqueItem()` on regular classes by using `Uuid.random()`
- *
- * HOWEVER: This is different from using `: UniqueItem` on a data class, because a `.copy(...)` will
- * generate a ***New*** `randomUuid` as opposed to keeping the same `randomUuid`.
- *
- * For data classes the preferred behavior is almost always:
- * `override val randomUuid : Uuid = Uuid.random()` and `: UniqueItem`
- * */
-data class NonCopyUniqueItem(override val uuid: Uuid = Uuid.random()) : UniqueItem
