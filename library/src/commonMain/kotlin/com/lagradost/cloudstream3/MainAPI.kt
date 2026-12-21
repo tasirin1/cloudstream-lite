@@ -2379,7 +2379,10 @@ constructor(
     override fun getTotalEpisodeIndex(episode: Int, season: Int): Int {
         val displayMap = this.seasonNames?.associate { it.season to it.displaySeason } ?: emptyMap()
 
-        return this.episodes.maxOf { (_, episodes) ->
+        // Audit-29 C#10 (bundel Rendah): maxOf on an empty
+        // episodes map (coming-soon anime) threw instead of
+        // returning the episode number like TvSeries does.
+        return (this.episodes.maxOfOrNull { (_, episodes) ->
             episodes.count { episodeData ->
                 // Prioritize display season as actual season may be something random to fit multiple seasons into one.
                 val episodeSeason =
@@ -2387,7 +2390,7 @@ constructor(
                 // Count all episodes from season 1 to below the current season.
                 episodeSeason in 1..<season
             }
-        } + episode
+        } ?: 0) + episode
     }
 }
 
@@ -2588,7 +2591,11 @@ constructor(
 
 @OptIn(FormatStringsInDatetimeFormats::class)
 fun Episode.addDate(date: String?, format: String = "yyyy-MM-dd") {
-    if (date.isNullOrBlank()) return
+    // Audit-29 C#10: the trim-one-char fallback below is
+    // O(n^2) in copies+parse attempts; a remote date string
+    // of arbitrary length stalled episode loading. Real
+    // dates fit well inside 256 chars.
+    if (date.isNullOrBlank() || date.length > 256) return
     this.date = runCatching {
         // First try standard ISO 8601 (e.g. "2026-01-01T12:30:00.000Z", "2026-05-17T14:35+02:00")
         runCatching { Instant.parse(date).toEpochMilliseconds() }
