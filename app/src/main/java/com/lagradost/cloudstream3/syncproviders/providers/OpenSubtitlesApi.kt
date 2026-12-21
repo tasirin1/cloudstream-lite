@@ -41,7 +41,9 @@ class OpenSubtitlesApi : SubtitleAPI() {
         const val HOST = "https://api.opensubtitles.com/api/v1"
         const val TAG = "OPENSUBS"
         const val COOLDOWN_DURATION: Long = 1000L * 30L // CoolDown if 429 error code in ms
-        var currentCoolDown: Long = 0L
+        // Audit-29 D#17 (bundel Rendah): written on the
+        // request thread, read on others without visibility.
+        @Volatile var currentCoolDown: Long = 0L
         const val userAgent = "Cloudstream3 v0.2"
         val headers = mapOf("user-agent" to userAgent, "Api-Key" to API_KEY)
     }
@@ -156,7 +158,10 @@ class OpenSubtitlesApi : SubtitleAPI() {
         val results = mutableListOf<AbstractSubtitleEntities.SubtitleEntity>()
 
         AppUtils.tryParseJson<Results>(req.text)?.let {
-            it.data?.forEach { item ->
+            // Audit-29 D#17: remote result/file counts were
+            // unbounded; a hostile or broken response built
+            // an arbitrarily large entity list.
+            it.data?.take(200)?.forEach { item ->
                 val attr = item.attributes ?: return@forEach
                 val featureDetails = attr.featDetails
                 //Use filename as name, if its valid
@@ -172,7 +177,7 @@ class OpenSubtitlesApi : SubtitleAPI() {
                 val year = featureDetails?.year ?: query.year
                 val type = if ((resSeasonNum ?: 0) > 0) TvType.TvSeries else TvType.Movie
                 val isHearingImpaired = attr.hearingImpaired ?: false
-                item.attributes?.files?.forEach { file ->
+                item.attributes?.files?.take(10)?.forEach { file ->
                     // Skip files with no id instead of emitting
                     // an entity whose download always fails.
                     val resultData = file.fileId?.toString() ?: return@forEach
