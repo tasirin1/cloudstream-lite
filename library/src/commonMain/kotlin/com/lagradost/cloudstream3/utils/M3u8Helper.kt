@@ -241,8 +241,20 @@ object M3u8Helper2 {
      * bogus method. Values may be quoted (commas and equals
      * inside quotes are data) or bare up to the next comma.
      */
-    private fun parseHlsAttributes(attributes: String): Map<String, String> {
-        val result = mutableMapOf<String, String>()
+    private fun parseHlsAttributes(attributes: String): Map<String, String> =
+        parseHlsAttributeList(attributes).toMap()
+
+    // Audit-29 #C2: every occurrence, in order. The map
+    // above keeps only the LAST value of a duplicated
+    // attribute, but the player's parser takes the FIRST
+    // URI= — a playlist carrying URI="<LAN>" followed by
+    // URI="<public>" vetted as public here and fetched
+    // the LAN address in the player. The public-playlist
+    // vet below therefore checks every occurrence.
+    private fun parseHlsAttributeList(
+        attributes: String
+    ): List<Pair<String, String>> {
+        val result = mutableListOf<Pair<String, String>>()
         var i = 0
         val n = attributes.length
         while (i < n) {
@@ -268,7 +280,7 @@ object M3u8Helper2 {
                 while (i < n && attributes[i] != ',') i++
                 value = attributes.substring(valueStart, i).trim()
             }
-            if (key.isNotEmpty()) result[key] = value
+            if (key.isNotEmpty()) result.add(key to value)
         }
         return result
     }
@@ -432,9 +444,9 @@ object M3u8Helper2 {
             if (line.isEmpty()) continue
             val candidates = if (line.startsWith("#")) {
                 if (!line.startsWith("#EXT") || ':' !in line) continue
-                val attributes =
-                    parseHlsAttributes(line.substringAfter(':'))
-                uriAttributes.mapNotNull { attributes[it] }
+                parseHlsAttributeList(line.substringAfter(':'))
+                    .filter { it.first in uriAttributes }
+                    .map { it.second }
             } else {
                 listOf(line)
             }
