@@ -46,7 +46,29 @@ abstract class AuthRepo(open val api: AuthAPI) {
         val profile = DataStoreHelper.currentAccount
         val generation = AccountManager.profileGeneration(profile)
         return refreshMutexFor(idPrefix).withLock {
+            // Audit-29 #D4: authData() reads the LIVE
+            // profile's cache, but the profile was bound
+            // before waiting on the refresh mutex. A profile
+            // switch in between (another refresh holding the
+            // mutex across its network call is exactly when
+            // the user can switch) returned the NEW
+            // profile's token to an operation started under
+            // the old one — and refreshUser then filed the
+            // refreshed token under the old profile when the
+            // same provider account existed in both. A
+            // switched-away operation is logged out, never
+            // cross-profile. Re-check after the read too:
+            // the cache swap and the profile switch are not
+            // atomic with this read.
+            if (DataStoreHelper.currentAccount != profile ||
+                AccountManager.profileGeneration(profile) != generation
+            ) {
+                return@withLock null
+            }
             val data = authData() ?: return@withLock null
+            if (DataStoreHelper.currentAccount != profile) {
+                return@withLock null
+            }
             if (data.token.isAccessTokenExpired()) {
                 // Audit-25 #41: a failed/unsupported refresh used
                 // to vanish silently (or throw NotImplementedError
