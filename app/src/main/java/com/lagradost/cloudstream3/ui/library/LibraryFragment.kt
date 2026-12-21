@@ -401,10 +401,14 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         }
 
                         val pagesSignature = pages.fold(1) { acc, page ->
+                            // Audit-29 E#9 (bundel Rendah): same
+                            // stale-metadata trap as home rows.
                             var h = acc * 31 +
                                 (page.title?.asStringNull(context)?.hashCode() ?: 0)
                             for (item in page.items) {
                                 h = h * 31 + item.url.hashCode()
+                                h = h * 31 + item.name.hashCode()
+                                h = h * 31 + (item.posterUrl?.hashCode() ?: 0)
                             }
                             h
                         }

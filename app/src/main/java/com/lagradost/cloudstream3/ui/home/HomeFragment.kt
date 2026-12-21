@@ -605,8 +605,20 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         // non-empty row is still hidden below it.
         val sorted = rows.sortedBy { it.list.list.isEmpty() }
         val signature = sorted.fold(1) { acc, row ->
+            // Audit-29 E#9 (bundel Rendah): hasNext and item
+            // metadata were invisible to the signature, so a
+            // final page of pure duplicates (hasNext flips
+            // false, urls unchanged) or a renamed/reposter-ed
+            // item never re-submitted and the row kept the
+            // stale state.
             var h = acc * 31 + row.list.name.hashCode()
-            for (item in row.list.list) h = h * 31 + item.url.hashCode()
+            h = h * 31 + row.hasNext.hashCode()
+            h = h * 31 + row.currentPage
+            for (item in row.list.list) {
+                h = h * 31 + item.url.hashCode()
+                h = h * 31 + item.name.hashCode()
+                h = h * 31 + (item.posterUrl?.hashCode() ?: 0)
+            }
             h
         }
         if (signature == lastHomeRowsSignature && homeRowsFull.isNotEmpty()) {
