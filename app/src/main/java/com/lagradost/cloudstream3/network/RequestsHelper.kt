@@ -130,11 +130,18 @@ private fun buildClientLocked(
                 // found, 2026-12-21). Trust system roots PLUS
                 // the bundled Mozilla roots; verification and
                 // hostname checks stay fully on.
-                runCatching {
-                    val (factory, trustManager) =
-                        bundledTrustManager(context)
-                    sslSocketFactory(factory, trustManager)
-                }
+                // Slim #11: the composite is lazy — building
+                // the client (MainActivity.onCreate, main
+                // thread) no longer parses the 186 KB PEM.
+                // The bundle is parsed once, on a background
+                // thread on old Android and otherwise only
+                // when the system store rejects a chain; that
+                // first fetch waits for the parse on its
+                // network thread and is verified against the
+                // bundle before it proceeds.
+                val (factory, trustManager) =
+                    lazyBundledTrustManager(context)
+                sslSocketFactory(factory, trustManager)
             }
         }
         .cache(cache)
@@ -159,18 +166,125 @@ private fun buildClientLocked(
 // Composite trust manager: platform roots + bundled Mozilla
 // roots (res/raw/cacert.pem). A chain is accepted when either
 // store validates it; nothing is accepted blindly.
-private fun bundledTrustManager(
+//
+// Slim #11: parsing the bundle (~140 certs) used to run
+// synchronously inside buildDefaultClient, i.e. on the main
+// thread in MainActivity.onCreate, and again for every new
+// client key (DNS change). It now runs at most once per
+// process: prewarmed on a daemon thread on Android < 8
+// (whose root store is the reason the bundle exists), and
+// otherwise lazily on the first chain the system store
+// rejects — on that fetch's network thread, before the
+// fetch is allowed through. Modern devices whose system
+// store validates everything never pay the parse at all.
+// A parse failure is remembered and degrades to
+// system-roots-only, exactly the previous runCatching
+// fallback; hostname verification is untouched.
+private val bundledCaLock = Any()
+
+@Volatile
+private var bundledTrustManagerCache:
+    javax.net.ssl.X509TrustManager? = null
+
+@Volatile
+private var bundledCaParseFailed = false
+
+@Volatile
+private var bundledCaPrewarmStarted = false
+
+private fun bundledTrustManagerOrNull(
+    context: Context
+): javax.net.ssl.X509TrustManager? {
+    bundledTrustManagerCache?.let { return it }
+    if (bundledCaParseFailed) return null
+    return synchronized(bundledCaLock) {
+        bundledTrustManagerCache?.let { return@synchronized it }
+        if (bundledCaParseFailed) return@synchronized null
+        val parsed = runCatching {
+            parseBundledTrustManager(context.applicationContext)
+        }.getOrNull()
+        if (parsed == null) {
+            bundledCaParseFailed = true
+        } else {
+            bundledTrustManagerCache = parsed
+        }
+        parsed
+    }
+}
+
+private fun prewarmBundledCa(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) return
+    synchronized(bundledCaLock) {
+        if (bundledCaPrewarmStarted) return
+        bundledCaPrewarmStarted = true
+    }
+    Thread {
+        bundledTrustManagerOrNull(context.applicationContext)
+    }.apply {
+        isDaemon = true
+        name = "bundled-ca-prewarm"
+    }.start()
+}
+
+private fun systemTrustManager(): javax.net.ssl.X509TrustManager {
+    val factory = javax.net.ssl.TrustManagerFactory.getInstance(
+        javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()
+    )
+    factory.init(null as java.security.KeyStore?)
+    return factory.trustManagers
+        .filterIsInstance<javax.net.ssl.X509TrustManager>().first()
+}
+
+private fun lazyBundledTrustManager(
     context: Context
 ): Pair<javax.net.ssl.SSLSocketFactory, javax.net.ssl.X509TrustManager> {
-    fun defaultTrustManager(): javax.net.ssl.X509TrustManager {
-        val factory = javax.net.ssl.TrustManagerFactory.getInstance(
-            javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()
-        )
-        factory.init(null as java.security.KeyStore?)
-        return factory.trustManagers
-            .filterIsInstance<javax.net.ssl.X509TrustManager>().first()
+    prewarmBundledCa(context)
+    val system = systemTrustManager()
+    val appContext = context.applicationContext
+    val composite = object : javax.net.ssl.X509TrustManager {
+        override fun checkClientTrusted(
+            chain: Array<java.security.cert.X509Certificate>,
+            authType: String
+        ) = system.checkClientTrusted(chain, authType)
+
+        override fun checkServerTrusted(
+            chain: Array<java.security.cert.X509Certificate>,
+            authType: String
+        ) {
+            try {
+                system.checkServerTrusted(chain, authType)
+            } catch (e: java.security.cert.CertificateException) {
+                // First fetch that needs the bundle waits
+                // for the one-time parse here (network
+                // thread) and is verified against it; a
+                // failed parse rethrows the system verdict.
+                val bundled = bundledTrustManagerOrNull(appContext)
+                    ?: throw e
+                bundled.checkServerTrusted(chain, authType)
+            }
+        }
+
+        // Non-blocking on purpose: OkHttp may read this
+        // while building the client on the main thread.
+        // Server verification above is authoritative and
+        // loads the bundle on demand; this list only
+        // feeds client-cert issuer hints (unused here).
+        override fun getAcceptedIssuers():
+            Array<java.security.cert.X509Certificate> =
+            system.acceptedIssuers +
+                (bundledTrustManagerCache?.acceptedIssuers
+                    ?: emptyArray())
     }
-    val system = defaultTrustManager()
+    val sslContext = javax.net.ssl.SSLContext.getInstance("TLS")
+    sslContext.init(null, arrayOf(composite), null)
+    return sslContext.socketFactory to composite
+}
+
+private val pemNonBase64 = Regex("[^A-Za-z0-9+/=]")
+
+private fun parseBundledTrustManager(
+    context: Context
+): javax.net.ssl.X509TrustManager {
     val keyStore = java.security.KeyStore.getInstance(
         java.security.KeyStore.getDefaultType()
     ).apply { load(null, null) }
@@ -184,7 +298,7 @@ private fun bundledTrustManager(
     var index = 0
     pem.split("-----BEGIN CERTIFICATE-----").drop(1).forEach { block ->
         val base64 = block.substringBefore("-----END CERTIFICATE-----")
-            .replace(Regex("[^A-Za-z0-9+/=]"), "")
+            .replace(pemNonBase64, "")
         if (base64.isEmpty()) return@forEach
         runCatching {
             val der = android.util.Base64.decode(
@@ -200,30 +314,6 @@ private fun bundledTrustManager(
     val bundledFactory = javax.net.ssl.TrustManagerFactory.getInstance(
         javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()
     ).apply { init(keyStore) }
-    val bundled = bundledFactory.trustManagers
+    return bundledFactory.trustManagers
         .filterIsInstance<javax.net.ssl.X509TrustManager>().first()
-    val composite = object : javax.net.ssl.X509TrustManager {
-        override fun checkClientTrusted(
-            chain: Array<java.security.cert.X509Certificate>,
-            authType: String
-        ) = system.checkClientTrusted(chain, authType)
-
-        override fun checkServerTrusted(
-            chain: Array<java.security.cert.X509Certificate>,
-            authType: String
-        ) {
-            try {
-                system.checkServerTrusted(chain, authType)
-            } catch (e: java.security.cert.CertificateException) {
-                bundled.checkServerTrusted(chain, authType)
-            }
-        }
-
-        override fun getAcceptedIssuers():
-            Array<java.security.cert.X509Certificate> =
-            system.acceptedIssuers + bundled.acceptedIssuers
-    }
-    val sslContext = javax.net.ssl.SSLContext.getInstance("TLS")
-    sslContext.init(null, arrayOf(composite), null)
-    return sslContext.socketFactory to composite
 }
