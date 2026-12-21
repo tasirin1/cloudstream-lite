@@ -267,7 +267,7 @@ class PlayerView @JvmOverloads constructor(
         )
 
         if (player is CS3IPlayer) {
-            exoProgress = exoPlayerView?.findViewById(R.id.exo_progress)
+            exoProgress = exoPlayerView?.findViewById(androidx.media3.ui.R.id.exo_progress)
 
             subView = exoPlayerView?.findViewById(androidx.media3.ui.R.id.exo_subtitles)
             (player as? CS3IPlayer)?.initSubtitles(subView, subtitleHolder, CustomDecoder.style)

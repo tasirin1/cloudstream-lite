@@ -553,7 +553,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
         lastPopupJob?.cancel()
         lastPopupJob = if (load) {
             viewModel.load(
-                this, result.url, result.apiName, false, if (getApiDubstatusSettings()
+                this, result.url, result.apiName, if (getApiDubstatusSettings()
                         .contains(DubStatus.Dubbed)
                 ) DubStatus.Dubbed else DubStatus.Subbed, null
             )
