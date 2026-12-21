@@ -978,10 +978,18 @@ class GeneratorPlayer : FullScreenPlayer() {
                 // too threw SecurityException (swallowed by
                 // safe {}) and the picked subtitle never loaded
                 // on providers that don't offer write.
-                ctx.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+                // Audit-29 A#14: persistable permission is a
+                // nice-to-have; providers that don't offer it
+                // threw here and the picked subtitle never
+                // loaded at all (safe {} swallowed it).
+                try {
+                    ctx.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (t: Throwable) {
+                    logError(t)
+                }
 
                 val file = SafeFile.fromUri(ctx, uri)
                 val fileName = file?.name()
@@ -1047,7 +1055,18 @@ class GeneratorPlayer : FullScreenPlayer() {
                         break
                     }
 
-                    val subtitleResources = provider.resource(subtitleEntry).getOrNull() ?: continue
+                    // Audit-29 A#14: search() failures are wrapped
+                    // in Resource, resource() was not — a throwing
+                    // provider cancelled the whole amap and every
+                    // other provider's result with it.
+                    val subtitleResources = try {
+                        provider.resource(subtitleEntry).getOrNull()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        logError(t)
+                        null
+                    } ?: continue
 
                     val subtitles = subtitleResources.getSubtitles().map { resource ->
                         SubtitleData(
