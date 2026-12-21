@@ -193,12 +193,27 @@ private fun bundledTrustManager(
     ).apply { load(null, null) }
     val certFactory =
         java.security.cert.CertificateFactory.getInstance("X.509")
-    context.resources.openRawResource(R.raw.cacert).use { input ->
-        certFactory.generateCertificates(input)
-            .forEachIndexed { index, cert ->
-                keyStore.setCertificateEntry("bundled-$index", cert)
-            }
+    // Parse PEM manually: the Android 6 certificate factory
+    // chokes on the comment lines between bundled certs and
+    // the whole bundle silently failed to load (v4.9.46).
+    val pem = context.resources.openRawResource(R.raw.cacert)
+        .bufferedReader().use { it.readText() }
+    var index = 0
+    pem.split("-----BEGIN CERTIFICATE-----").drop(1).forEach { block ->
+        val base64 = block.substringBefore("-----END CERTIFICATE-----")
+            .replace(Regex("[^A-Za-z0-9+/=]"), "")
+        if (base64.isEmpty()) return@forEach
+        runCatching {
+            val der = android.util.Base64.decode(
+                base64, android.util.Base64.DEFAULT
+            )
+            val cert = certFactory.generateCertificate(
+                java.io.ByteArrayInputStream(der)
+            )
+            keyStore.setCertificateEntry("bundled-${index++}", cert)
+        }
     }
+    check(index > 50) { "Bundled CA roots failed to parse: $index" }
     val bundledFactory = javax.net.ssl.TrustManagerFactory.getInstance(
         javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()
     ).apply { init(keyStore) }
