@@ -1204,6 +1204,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                             true
                     } else {
                         startSource = filteredLinks.indexOfFirst { it.link == currentLinkUsed }
+                            .coerceAtLeast(0)
                         sourceIndex = startSource
 
                         val sourcesArrayAdapter =
@@ -1506,11 +1507,11 @@ class GeneratorPlayer : FullScreenPlayer() {
                 videosList.adapter = videosArrayAdapter
 
                 // Sometimes the data is not the same because some data gets resolved at different stages i think
-                var videoIndex = currentVideoTracks.indexOf(tracks.currentVideoTrack).takeIf {
+                var videoIndex = (currentVideoTracks.indexOf(tracks.currentVideoTrack).takeIf {
                     it != -1
                 } ?: currentVideoTracks.indexOfFirst {
                     tracks.currentVideoTrack?.id == it.id
-                }
+                }).coerceAtLeast(0)
 
                 videosList.setSelection(videoIndex)
                 videosList.setItemChecked(videoIndex, true)
@@ -1534,6 +1535,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     track.id == tracks.currentAudioTrack?.id &&
                             track.formatIndex == tracks.currentAudioTrack?.formatIndex
                 }.coerceAtLeast(0)
+                val audioIndexInitial = audioIndexStart
 
                 val audioArrayAdapter =
                     ArrayAdapter<String>(ctx, R.layout.sort_bottom_single_choice)
@@ -1595,15 +1597,23 @@ class GeneratorPlayer : FullScreenPlayer() {
                 }
 
                 binding.applyBtt.setOnClickListener {
-                    val currentTrack = currentAudioTracks.getOrNull(audioIndexStart)
-                    // Audit-29 A#4: a manual pick counts as the
-                    // preference having been applied.
-                    audioPreferenceApplied = true
-                    player.setPreferredAudioTrack(
-                        currentTrack?.language,
-                        currentTrack?.id,
-                        currentTrack?.formatIndex,
-                    )
+                    // Audit-29 A#12: only touch audio when the user
+                    // actually changed it. Applying a video-only
+                    // change pinned the first audio track (the
+                    // coerceAtLeast(0) fallback when no current
+                    // audio was resolved) and overwrote the
+                    // preferred language with it.
+                    if (audioIndexStart != audioIndexInitial) {
+                        val currentTrack = currentAudioTracks.getOrNull(audioIndexStart)
+                        // Audit-29 A#4: a manual pick counts as the
+                        // preference having been applied.
+                        audioPreferenceApplied = true
+                        player.setPreferredAudioTrack(
+                            currentTrack?.language,
+                            currentTrack?.id,
+                            currentTrack?.formatIndex,
+                        )
+                    }
 
                     val currentVideo = currentVideoTracks.getOrNull(videoIndex)
                     val width = currentVideo?.width ?: NO_VALUE
