@@ -162,7 +162,6 @@ import java.net.URLDecoder
 import java.nio.charset.Charset
 import kotlin.reflect.full.createInstance
 import kotlin.system.exitProcess
-import com.lagradost.cloudstream3.utils.InAppUpdater.runAutoUpdate
 
 class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
     companion object {
@@ -1645,9 +1644,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
         // URLs do not belong in logcat.
         handleAppIntent(intent)
 
-        //ioSafe {
-        //    runAutoUpdate()
-        //}
 
 
         APIRepository.dubStatusActive = getApiDubstatusSettings()
