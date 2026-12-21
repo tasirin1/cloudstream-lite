@@ -30,7 +30,17 @@ object DownloadFileManagement {
         // Audit-24 #25: 160 chars can be 480 UTF-8 bytes (CJK)
         // — cap by bytes per code point, never splitting a
         // surrogate pair.
-        val capped = tempName.replace("  ", " ").trim(' ', '.').take(160)
+        // Audit-29 B#7: control chars (newline/NUL/tab from a
+        // provider title) survived into the filename and failed
+        // creation on SAF providers; take(160) could also split
+        // a surrogate pair, leaving a lone surrogate the byte
+        // cap below happily appended.
+        val noControl = tempName.map { if (it.isISOControl()) ' ' else it }
+            .joinToString("")
+        var capped = noControl.replace("  ", " ").trim(' ', '.').take(160)
+        if (capped.isNotEmpty() && capped.last().isHighSurrogate()) {
+            capped = capped.dropLast(1)
+        }
         val sb = StringBuilder()
         var bytes = 0
         var i = 0
