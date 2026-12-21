@@ -25,7 +25,6 @@ import com.lagradost.cloudstream3.AllLanguagesName
 import com.lagradost.cloudstream3.AutoDownloadMode
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKeyRaw
-import com.lagradost.cloudstream3.CloudStreamApp.Companion.removeKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.InternalAPI
@@ -61,6 +60,7 @@ import dalvik.system.PathClassLoader
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -247,12 +247,26 @@ object PluginManager {
      * */
     private suspend fun setPluginData(data: PluginData) {
         lock.withLock {
+            // Slim #11: every load re-persisted the whole
+            // plugin list (JSON serialize + prefs write,
+            // O(n^2) over a bulk load) even when the stored
+            // record was already identical. Skip the write
+            // when exactly one identical record is stored;
+            // this also keeps list order stable across loads.
             if (data.isOnline) {
                 val plugins = getPluginsOnline()
+                val existing = plugins.filter { it.filePath == data.filePath }
+                if (existing.size == 1 && existing.first() == data) {
+                    return@withLock
+                }
                 val newPlugins = plugins.filter { it.filePath != data.filePath } + data
                 setKey(PLUGINS_KEY, newPlugins)
             } else {
                 val plugins = getPluginsLocal()
+                val existing = plugins.filter { it.filePath == data.filePath }
+                if (existing.size == 1 && existing.first() == data) {
+                    return@withLock
+                }
                 setKey(PLUGINS_KEY_LOCAL, plugins.filter { it.filePath != data.filePath } + data)
             }
         }
@@ -268,11 +282,16 @@ object PluginManager {
                 // repository (same URL, different filePath).
                 // setPluginData and the local branch both key by
                 // filePath; do the same here.
-                val plugins = getPluginsOnline().filter { it.filePath != data.filePath }
-                setKey(PLUGINS_KEY, plugins)
+                val all = getPluginsOnline()
+                val plugins = all.filter { it.filePath != data.filePath }
+                // Slim #11: no rewrite when nothing was removed.
+                if (plugins.size != all.size) setKey(PLUGINS_KEY, plugins)
             } else {
-                val plugins = getPluginsLocal().filter { it.filePath != data.filePath }
-                setKey(PLUGINS_KEY_LOCAL, plugins)
+                val all = getPluginsLocal()
+                val plugins = all.filter { it.filePath != data.filePath }
+                if (plugins.size != all.size) {
+                    setKey(PLUGINS_KEY_LOCAL, plugins)
+                }
             }
         }
     }
@@ -300,7 +319,8 @@ object PluginManager {
             safe {
                 if (file.exists()) file.deleteRecursively()
             }
-            setKey(PLUGINS_KEY, plugins)
+            // Slim #11: no rewrite when nothing was removed.
+            if (removed.isNotEmpty()) setKey(PLUGINS_KEY, plugins)
             removed.forEach { removePluginHash(it.filePath) }
         }
     }
@@ -410,6 +430,13 @@ object PluginManager {
             // see readStoredHashMap) instead of overwriting
             // every other plugin's anchor with a partial map.
             val current = readStoredHashMap() ?: return
+            // Slim #11: storing the anchor that is already
+            // stored rewrote the whole map; skip the write.
+            if (current[filePath] == stamped) {
+                pluginHashCache = current
+                pluginHashStoreCorrupt = false
+                return
+            }
             val updated = current + (filePath to stamped)
             pluginHashCache = updated
             setKey(PLUGIN_FILE_HASHES_KEY, updated)
@@ -435,6 +462,13 @@ object PluginManager {
         synchronized(pluginHashLock) {
             // Audit-18 #1: same live guard as storePluginHash.
             val current = readStoredHashMap() ?: return
+            // Slim #11: removing an absent anchor rewrote
+            // the whole map; skip the write.
+            if (filePath !in current) {
+                pluginHashCache = current
+                pluginHashStoreCorrupt = false
+                return
+            }
             val updated = current - filePath
             pluginHashCache = updated
             setKey(PLUGIN_FILE_HASHES_KEY, updated)
@@ -443,13 +477,56 @@ object PluginManager {
         }
     }
 
-    fun getPluginsOnline(): Array<PluginData> {
-        return getKey<Array<PluginData>>(PLUGINS_KEY) ?: emptyArray()
+    // Slim #11: the stored plugin lists were JSON-parsed
+    // from SharedPreferences on EVERY call (bulk load,
+    // update check, extensions screen, ...). Cache the
+    // parsed array keyed by the raw stored string: the
+    // raw value is re-read each call (in-memory prefs
+    // lookup, usually the identical String instance), so
+    // any writer — including one bypassing this object —
+    // is seen immediately and a stale list can never be
+    // served. Callers must not mutate the returned array
+    // (none do; they filter/map/concatenate).
+    @Volatile
+    private var pluginsOnlineCache: Pair<String?, Array<PluginData>>? = null
+
+    @Volatile
+    private var pluginsLocalCache: Pair<String?, Array<PluginData>>? = null
+
+    private fun getPluginsCached(
+        key: String,
+        cache: Pair<String?, Array<PluginData>>?,
+        store: (Pair<String?, Array<PluginData>>) -> Unit
+    ): Array<PluginData> {
+        val raw = getKeyRaw(key)
+        cache?.let {
+            if (it.first === raw || it.first == raw) return it.second
+        }
+        val parsed = if (raw == null) {
+            emptyArray()
+        } else {
+            try {
+                parseJson<Array<PluginData>>(raw) ?: emptyArray()
+            } catch (e: Exception) {
+                // Same verdict as getKey: unparseable reads
+                // as empty, with a trace in the log.
+                logError(e)
+                emptyArray()
+            }
+        }
+        store(raw to parsed)
+        return parsed
     }
 
-    fun getPluginsLocal(): Array<PluginData> {
-        return getKey<Array<PluginData>>(PLUGINS_KEY_LOCAL) ?: emptyArray()
-    }
+    fun getPluginsOnline(): Array<PluginData> =
+        getPluginsCached(PLUGINS_KEY, pluginsOnlineCache) {
+            pluginsOnlineCache = it
+        }
+
+    fun getPluginsLocal(): Array<PluginData> =
+        getPluginsCached(PLUGINS_KEY_LOCAL, pluginsLocalCache) {
+            pluginsLocalCache = it
+        }
 
     private val CLOUD_STREAM_FOLDER =
         Environment.getExternalStorageDirectory().absolutePath + "/Cloudstream3/"
@@ -473,6 +550,25 @@ object PluginManager {
     // and the reservation one step (guarded by the plugins
     // lock, released in loadPlugin's finally).
     private val loadingPluginPaths: MutableSet<String> = mutableSetOf()
+
+    // Slim #11: global cap of 4 concurrent plugin loads
+    // (hash + dex + load()). Each bulk path already staged
+    // itself at 4, but the deferred load ran online (4)
+    // and local (4) in parallel — 8 dex loads at once on
+    // a weak STB — and download/update paths could stack
+    // on top. The permit is taken in loadPluginLocked, so
+    // every path shares the cap. A load triggered from
+    // inside another plugin's load() bypasses the permit
+    // (marker in the coroutine context): it is already
+    // serialized by its parent, and queueing it could
+    // deadlock four parents waiting on their children.
+    private val pluginLoadSemaphore = Semaphore(4)
+
+    private class PluginLoadPermitElement :
+        kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+        companion object Key :
+            kotlin.coroutines.CoroutineContext.Key<PluginLoadPermitElement>
+    }
 
     // Audit-27: unload requested while a load of the same path
     // is still in flight (hot reload / repo removal racing a
@@ -652,11 +748,11 @@ object PluginManager {
         }
     }
 
-    private suspend fun maybeLoadPlugin(context: Context, file: File) {
+    private suspend fun maybeLoadPlugin(context: Context, file: File): Boolean {
         val name = file.name
         // Audit-25 #41: .CS3/.ZIP from a file manager were
         // silently skipped.
-        if (file.extension.equals("zip", ignoreCase = true) ||
+        return if (file.extension.equals("zip", ignoreCase = true) ||
             file.extension.equals("cs3", ignoreCase = true)
         ) {
             loadPlugin(
@@ -666,6 +762,7 @@ object PluginManager {
             )
         } else {
             Log.i(TAG, "Skipping invalid plugin file: $file")
+            false
         }
     }
 
@@ -1164,10 +1261,23 @@ object PluginManager {
             pluginDirectory.mkdirs() // Ensure the plugins directory exists
         }
 
-        // Make sure all local plugins are fully refreshed.
-        removeKey(PLUGINS_KEY_LOCAL)
+        // Slim #11: the local list used to be deleted up
+        // front and rewritten record by record on every
+        // load, even when nothing changed. Keep the stored
+        // list, let setPluginData skip identical records,
+        // and prune afterwards only the pre-existing
+        // records that no longer load (deleted/oversized/
+        // broken files) — the same final list as before,
+        // with zero writes when nothing changed. Records
+        // added concurrently during the load are not in
+        // the snapshot and survive the prune.
+        val localSnapshotPaths =
+            getPluginsLocal().map { it.filePath }.toSet()
+        val localLoadCancelled =
+            java.util.concurrent.atomic.AtomicBoolean(false)
 
-        sortedPlugins?.sortedBy { it.name }?.amapLimited(4) { file -> // Perf #1: staged local load
+        val loadedLocalPaths = sortedPlugins?.sortedBy { it.name }
+            ?.amapLimited(4) { file -> // Perf #1: staged local load
             try {
                 // Audit-27: same size ceiling as online
                 // plugins. The shared folder is writable by
@@ -1178,7 +1288,7 @@ object PluginManager {
                     RepositoryManager.MAX_PLUGIN_FILE_SIZE_BYTES
                 ) {
                     Log.w(TAG, "Skipping oversized local plugin: ${file.name}")
-                    return@amapLimited
+                    return@amapLimited null
                 }
                 val destinationFile = File(pluginDirectory, file.name)
 
@@ -1244,10 +1354,31 @@ object PluginManager {
                 }
 
                 // Load the plugin after it has been copied
-                maybeLoadPlugin(context, destinationFile)
+                if (maybeLoadPlugin(context, destinationFile)) {
+                    destinationFile.absolutePath
+                } else {
+                    null
+                }
             } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) {
+                    localLoadCancelled.set(true)
+                }
                 Log.e(TAG, "Failed to copy the file")
                 logError(t)
+                null
+            }
+        }?.filterNotNull()?.toSet() ?: emptySet()
+
+        if (!localLoadCancelled.get()) {
+            lock.withLock {
+                val current = getPluginsLocal()
+                val pruned = current.filter {
+                    it.filePath !in localSnapshotPaths ||
+                        it.filePath in loadedLocalPaths
+                }
+                if (pruned.size != current.size) {
+                    setKey(PLUGINS_KEY_LOCAL, pruned)
+                }
             }
         }
 
@@ -1311,8 +1442,70 @@ object PluginManager {
         }
         val fileName = file.nameWithoutExtension
         val filePath = file.absolutePath
+
+        // Audit-3 #14: refuse a duplicate load BEFORE instantiating
+        // the plugin. The old flow instantiated + registered data
+        // first and only then checked, outside the plugins lock, so
+        // two parallel loads of the same file could both run the
+        // plugin's constructor and load() side effects.
+        // Audit-15 #15: claim the path atomically with the
+        // duplicate check — a concurrent load of the same
+        // file now skips here instead of instantiating the
+        // plugin a second time.
+        // Slim #11: the claim now also runs BEFORE the
+        // load-time SHA-256 re-hash (and before queueing
+        // for a load permit): an already loaded/loading
+        // plugin used to pay a full file hash — plus a
+        // .bak hash on mismatch — only to be skipped.
+        // The in-memory plugin keeps running either way,
+        // so skipping earlier changes no trust decision.
+        val claimed = synchronized(plugins) {
+            if (plugins.containsKey(filePath)) false
+            else loadingPluginPaths.add(filePath)
+        }
+        if (!claimed) {
+            Log.i(TAG, "Plugin already loaded or loading, skipping: $fileName")
+            return true
+        }
         currentlyLoadingSet.add(fileName)
         Log.i(TAG, "Loading plugin: $data")
+
+        // Slim #11: see pluginLoadSemaphore — at most 4
+        // plugin loads execute at once across all paths.
+        val reentrant = kotlin.coroutines.coroutineContext[
+            PluginLoadPermitElement
+        ] != null
+        var permitAcquired = false
+        try {
+            if (!reentrant) {
+                pluginLoadSemaphore.acquire()
+                permitAcquired = true
+            }
+            return kotlinx.coroutines.withContext(
+                PluginLoadPermitElement()
+            ) {
+                loadPluginClaimed(context, file, data)
+            }
+        } finally {
+            if (permitAcquired) pluginLoadSemaphore.release()
+            // Audit-15 #15: release the claim on every exit.
+            // The claimed body also releases it in its own
+            // finally (tombstone handling lives there);
+            // removing twice is harmless, and this outer
+            // release covers the hash-phase early returns
+            // and cancellation while queueing for a permit.
+            synchronized(plugins) { loadingPluginPaths.remove(filePath) }
+            currentlyLoadingSet.remove(fileName)
+        }
+    }
+
+    private suspend fun loadPluginClaimed(
+        context: Context,
+        file: File,
+        data: PluginData
+    ): Boolean {
+        val fileName = file.nameWithoutExtension
+        val filePath = file.absolutePath
 
         // Fork fix (audit #9): refuse a file whose bytes no longer
         // match the hash verified when it was downloaded.
@@ -1378,25 +1571,6 @@ object PluginManager {
             // an anchor, so an online plugin without one is worth a
             // visible warning instead of silent trust.
             Log.w(TAG, "Loading online plugin $fileName without a stored integrity anchor")
-        }
-
-        // Audit-3 #14: refuse a duplicate load BEFORE instantiating
-        // the plugin. The old flow instantiated + registered data
-        // first and only then checked, outside the plugins lock, so
-        // two parallel loads of the same file could both run the
-        // plugin's constructor and load() side effects.
-        // Audit-15 #15: claim the path atomically with the
-        // duplicate check — a concurrent load of the same
-        // file now skips here instead of instantiating the
-        // plugin a second time.
-        val claimed = synchronized(plugins) {
-            if (plugins.containsKey(filePath)) false
-            else loadingPluginPaths.add(filePath)
-        }
-        if (!claimed) {
-            Log.i(TAG, "Plugin already loaded or loading, skipping: $fileName")
-            currentlyLoadingSet.remove(fileName)
-            return true
         }
 
         var loadedInstance: BasePlugin? = null
