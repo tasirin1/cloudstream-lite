@@ -80,7 +80,13 @@ object DownloadQueueManager {
     private val _queue: MutableStateFlow<Array<DownloadQueueWrapper>> by lazy {
         /** Persistent queue */
         val currentValue = getKey<Array<DownloadQueueWrapper>>(QUEUE_KEY) ?: emptyArray()
-        MutableStateFlow(currentValue)
+        // Audit-29 B#26: drop corrupt both-null wrappers instead
+        // of letting them reach the collector as id-0 zombies.
+        MutableStateFlow(
+            currentValue.filter {
+                it.resumePackage != null || it.downloadItem != null
+            }.toTypedArray()
+        )
     }
 
     val queue: StateFlow<Array<DownloadQueueWrapper>> by lazy { _queue }

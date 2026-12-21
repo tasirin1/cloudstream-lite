@@ -47,11 +47,16 @@ object DownloadObjects {
             }
         }
 
+        // Audit-29 B#26: a corrupt persisted wrapper with both
+        // sides null NPE'd here during deserialization, failing
+        // the WHOLE stored queue array. Fall back to 0; the
+        // queue loader filters such wrappers out.
         @JsonProperty("id") @SerialName("id")
-        val id = resumePackage?.item?.ep?.id ?: downloadItem!!.episode.id
+        val id = resumePackage?.item?.ep?.id ?: downloadItem?.episode?.id ?: 0
 
         @JsonProperty("parentId") @SerialName("parentId")
-        val parentId = resumePackage?.item?.ep?.parentId ?: downloadItem!!.episode.parentId
+        val parentId = resumePackage?.item?.ep?.parentId
+            ?: downloadItem?.episode?.parentId ?: 0
     }
 
     /** General data about the episode and show to start a download from. */
