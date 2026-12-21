@@ -35,7 +35,6 @@ import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
-import com.google.android.gms.common.wrappers.Wrappers
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.lagradost.cloudstream3.APIHolder.apis
 import com.lagradost.cloudstream3.AllLanguagesName
@@ -607,7 +606,7 @@ object AppContextUtils {
     }
 
     fun Context.isAppInstalled(uri: String): Boolean {
-        val pm = Wrappers.packageManager(this)
+        val pm = packageManager
 
         return try {
             pm.getPackageInfo(uri, 0) // PackageManager.GET_ACTIVITIES
