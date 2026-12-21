@@ -74,9 +74,9 @@ object ImageLoader {
                 } // sw decoder
             }
             .apply {
-                if (isBrokenHardware) { // coil will auto choose optimal config on modern device
-                    bitmapConfig(Bitmap.Config.ARGB_8888)
-                }
+                // Slim #20: posters/backdrops are opaque;
+                // RGB_565 halves bitmap memory on the STB.
+                bitmapConfig(Bitmap.Config.RGB_565)
                 setupCoilLogger()
             }
             .build()
