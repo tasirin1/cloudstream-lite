@@ -610,16 +610,25 @@ class CS3IPlayer : IPlayer {
 
             SubtitleStatus.IS_ACTIVE -> {
                 Log.i(TAG, "setPreferredSubtitles IS_ACTIVE")
-                exoPlayer?.currentTracks?.groups
+                val track = exoPlayer?.currentTracks?.groups
                     ?.filter { it.type == TRACK_TYPE_TEXT }
                     ?.getTrack(subtitle.getId())
-                    ?.let { (trackGroup, trackIndex) ->
-                        trackSelector.setParameters(
-                            trackSelector.buildUponParameters()
-                                .setTrackTypeDisabled(TRACK_TYPE_TEXT, false)
-                                .setOverrideForType(TrackSelectionOverride(trackGroup, trackIndex))
+                if (track == null) {
+                    // Audit-29 A#2: the subtitle is in the active
+                    // set but its track is not in currentTracks yet
+                    // (just reloaded, tracks not resolved). Returning
+                    // false claimed success and the subtitle was
+                    // never selected; ask for a reload instead, whose
+                    // first-render re-apply then finds the track.
+                    return true
+                }
+                trackSelector.setParameters(
+                    trackSelector.buildUponParameters()
+                        .setTrackTypeDisabled(TRACK_TYPE_TEXT, false)
+                        .setOverrideForType(
+                            TrackSelectionOverride(track.first, track.second)
                         )
-                    }
+                )
                 return false
             }
         }
