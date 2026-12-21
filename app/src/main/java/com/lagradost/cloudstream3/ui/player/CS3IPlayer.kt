@@ -1693,9 +1693,11 @@ class CS3IPlayer : IPlayer {
     ) {
         Log.i(TAG, "loadExo")
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(context)
+        // Slim #19: cap initial quality at 1080p by default
+        // (STB first-frame); manual track override still wins.
         val maxVideoHeight = settingsManager.getInt(
             context.getString(if (context.isUsingMobileData()) R.string.quality_pref_mobile_data_key else R.string.quality_pref_key),
-            Int.MAX_VALUE
+            1080
         )
         val settings = AppSettings(context)
 
