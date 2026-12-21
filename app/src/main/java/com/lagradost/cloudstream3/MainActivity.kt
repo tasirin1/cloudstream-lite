@@ -1150,18 +1150,22 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
                     mainPluginsLoadedEvent.invoke(false)
                 }
 
-                // The update check still runs at startup; only
-                // outdated plugins get downloaded and loaded.
+                // Slim #21: home first. The plugin update
+                // check (all repos, network) used to race the
+                // homepage fetch; delay it so home settles.
                 if (settingsManager.getBoolean(
                         getString(R.string.auto_update_plugins_key),
                         true
                     )
                 ) {
                     ioSafe {
-                        PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_updateAllOnlinePluginsAndLoadThem(
-                            this@MainActivity,
-                            loadAllFirst = false
-                        )
+                        kotlinx.coroutines.delay(15_000)
+                        if (!isDestroyed && !isFinishing) {
+                            PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_updateAllOnlinePluginsAndLoadThem(
+                                this@MainActivity,
+                                loadAllFirst = false
+                            )
+                        }
                     }
                 }
             }
