@@ -1621,7 +1621,18 @@ object VideoDownloadManager {
             )
             // supports range if status is partial content
             // https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/206
-            return getRequest.code == 206
+            // Audit-29 B#15: a 206 whose Content-Range does not
+            // start at 0 did not answer our range — trusting it
+            // enabled parallel chunks against a server/mirror
+            // serving a different slice.
+            if (getRequest.code == 206) {
+                val rangeStart = getRequest.headers["Content-Range"]
+                    ?.trim()?.lowercase()
+                    ?.removePrefix("bytes")?.trim()
+                    ?.substringBefore('-')?.trim()?.toLongOrNull()
+                return rangeStart == 0L
+            }
+            return false
         } finally {
             // Audit-3 #30: never leave the probe body unclosed.
             getRequest.body.close()
