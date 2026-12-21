@@ -398,6 +398,9 @@ abstract class AccountManager {
         const val APP_STRING_SHARE = "csshare"
 
         fun secondsToReadable(seconds: Int, completedValue: String): String {
+            // Audit-29 D#20: small negatives (-30) rendered
+            // "0m" instead of the completed value.
+            if (seconds < 0) return completedValue
             var secondsLong = seconds.toLong()
             val days = TimeUnit.SECONDS
                 .toDays(secondsLong)

@@ -95,6 +95,13 @@ class AccountViewModel2(
             }
 
             is AccountAction.DeleteAccount -> {
+                // Audit-29 D#20 (bundel Rendah): the UI hides
+                // delete for the default profile, but the
+                // action itself purged its keys/tokens and
+                // then re-added an empty default.
+                if (action.accountKeyIndex == defaultAccount.keyIndex) {
+                    return
+                }
                 removeKeys(action.accountKeyIndex.toString())
                 // Audit-10 #2: the profile's provider credentials
                 // live outside the "<index>/" namespace — purge
