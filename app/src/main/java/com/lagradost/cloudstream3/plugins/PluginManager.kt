@@ -1475,6 +1475,32 @@ object PluginManager {
                 return true
             }
 
+            // Duplicate-source fix: the load claim above is
+            // keyed by file path only, so the same plugin
+            // present at a second path (online + local copy,
+            // twin repository folders from legacy vs Compose
+            // download salts) loaded again and registerMainAPI
+            // added a second identical provider (MovieBooX
+            // twice on a fresh install). Identity is the
+            // plugin class: an already-loaded instance of the
+            // same class wins, this copy is skipped before
+            // load() can register anything. Updates unload
+            // the old instance first, so they still load.
+            val duplicateClass = synchronized(plugins) {
+                plugins.values.any {
+                    it::class.qualifiedName ==
+                        pluginInstance::class.qualifiedName
+                }
+            }
+            if (duplicateClass) {
+                Log.i(
+                    TAG,
+                    "Plugin class already loaded, skipping duplicate: $name"
+                )
+                currentlyLoadingSet.remove(fileName)
+                return true
+            }
+
             pluginInstance.filename = file.absolutePath
             if (manifest.requiresResources) {
                 Log.d(TAG, "Loading resources for ${data.internalName}")
