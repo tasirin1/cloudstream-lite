@@ -16,7 +16,20 @@ data class DigestPair(
         fun parse(digestPair: String?): DigestPair? {
             if (digestPair == null) return null
 
-            var split = digestPair.split(":", limit = 2)
+            // Audit-29 D#11: "SHA-256-<hex>" split on the
+            // first '-' into algorithm "SHA" and a non-hex
+            // remainder, so the standard spelling with a
+            // dash separator never parsed. Match the known
+            // algorithm names first, separator included.
+            val known = Regex(
+                "^\\s*(sha-?256|sha-?512|sha-?1|md5)\\s*[-:_]\\s*([0-9a-fA-F]+)\\s*$",
+                RegexOption.IGNORE_CASE
+            ).find(digestPair)
+            var split = if (known != null) {
+                listOf(known.groupValues[1], known.groupValues[2])
+            } else {
+                digestPair.split(":", limit = 2)
+            }
             if (split.size != 2) {
                 split = digestPair.split("-", limit = 2)
             }

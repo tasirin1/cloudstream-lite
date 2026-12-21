@@ -365,14 +365,23 @@ object AndroidRepositoryManager : RepositoryManager {
             } ?: candidates.maxWithOrNull(
                 compareBy({ it.version }, { it.fileSize ?: 0L })
             ) ?: return source
+            // Audit-29 D#11: a fresh hash that does not parse
+            // silently downgraded the download to NO digest
+            // verification. Fail closed with the original
+            // source (its digest will mismatch or match,
+            // never silently pass) like getPlugins does.
+            val freshDigest = fresh.fileHash?.let { DigestPair.parse(it) }
+            if (fresh.fileHash != null && freshDigest == null) {
+                return source
+            }
             source.copy(
                 size = fresh.fileSize,
                 pluginUrl = upgradeToHttps(fresh.url),
                 // Audit-27: no stale-digest fallback. If the
-                // fresh entry has no (parseable) hash, keeping
-                // the old digest against the new file just
-                // guaranteed a mismatch failure.
-                digest = fresh.fileHash?.let { DigestPair.parse(it) }
+                // fresh entry has no hash, keeping the old
+                // digest against the new file just guaranteed
+                // a mismatch failure.
+                digest = freshDigest
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
