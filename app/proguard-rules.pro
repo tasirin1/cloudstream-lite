@@ -67,3 +67,6 @@
 -dontwarn java.beans.**
 -dontwarn javax.script.**
 -dontwarn jdk.dynalink.**
+
+# jsoup optional RE2/J backend, not bundled (Slim)
+-dontwarn com.google.re2j.**
