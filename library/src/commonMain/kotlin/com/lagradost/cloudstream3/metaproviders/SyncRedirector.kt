@@ -7,8 +7,15 @@ import com.lagradost.cloudstream3.syncproviders.SyncIdName
 object SyncRedirector {
     private val syncIds =
         listOf(
-            SyncIdName.MyAnimeList to Regex("""myanimelist\.net/anime/(\d+)"""),
-            SyncIdName.Anilist to Regex("""anilist\.co/anime/(\d+)""")
+            // Audit-29 C#12: anchor the host so
+            // evilmyanimelist.net / myanimelist.net.evil
+            // do not match, and capture only the id.
+            SyncIdName.MyAnimeList to Regex(
+                """(?:^|//)(?:www\.)?myanimelist\.net/anime/(\d+)(?:[/?#]|$)"""
+            ),
+            SyncIdName.Anilist to Regex(
+                """(?:^|//)(?:www\.)?anilist\.co/anime/(\d+)(?:[/?#]|$)"""
+            )
         )
 
     suspend fun redirect(
@@ -24,7 +31,10 @@ object SyncRedirector {
         // This goes through all sync ids and finds supported id by said provider
         return syncIds.firstNotNullOfOrNull { (syncName, syncRegex) ->
             if (providerApi.supportedSyncNames.contains(syncName)) {
-                syncRegex.find(url)?.value?.let {
+                // Audit-29 C#12: .value is the whole match
+                // ("myanimelist.net/anime/123"); getLoadUrl
+                // expects the bare id ("123").
+                syncRegex.find(url)?.groupValues?.getOrNull(1)?.let {
                     safeAsync {
                         providerApi.getLoadUrl(syncName, it)
                     }
