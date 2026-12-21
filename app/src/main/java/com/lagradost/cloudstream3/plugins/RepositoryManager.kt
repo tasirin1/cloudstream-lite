@@ -296,7 +296,11 @@ object RepositoryManager {
         }
     }
 
-    private suspend fun parsePlugins(pluginUrls: String): List<SitePlugin> =
+    // Audit-29 D#10: failure is null, distinct from a
+    // legitimately empty list — callers treated a failed
+    // fetch as "repo has no plugins" and dropped state
+    // (disabled set) that depended on it.
+    private suspend fun parsePlugins(pluginUrls: String): List<SitePlugin>? =
         repoFetchMutex(pluginUrls).let { mutex ->
             mutex.lock()
             try {
@@ -306,7 +310,7 @@ object RepositoryManager {
             }
         }
 
-    private suspend fun parsePluginsLocked(pluginUrls: String): List<SitePlugin> {
+    private suspend fun parsePluginsLocked(pluginUrls: String): List<SitePlugin>? {
         // Take manifestVersion and such into account later
         return try {
             // Audit-4 #6: the plugin-list URL comes from inside the
@@ -319,17 +323,16 @@ object RepositoryManager {
                     cacheTime = 0, // owner: no silent stale repo config
                     cacheUnit = TimeUnit.MINUTES
                 )
-            ) ?: return emptyList()
+            ) ?: return null
             com.lagradost.cloudstream3.utils.AppUtils.tryParseJson<Array<SitePlugin>>(text)
                 // Audit-4 #30: see MAX_PLUGINS_PER_LIST.
                 ?.take(MAX_PLUGINS_PER_LIST)?.toList()
-                ?: emptyList()
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Audit-26 #91: cancellation is not a fetch failure.
             throw e
         } catch (t: Throwable) {
             logError(t)
-            emptyList()
+            null
         }
     }
 
@@ -353,11 +356,11 @@ object RepositoryManager {
             )
             return null
         }
-        val list = repo.pluginLists.amap { url ->
+        val lists = repo.pluginLists.amap { url ->
             parsePlugins(url)
                 // Audit-26 #75: drop malformed entries and
                 // entries for a newer plugin apiVersion.
-                .filter {
+                ?.filter {
                     it.url.isNotBlank() && it.internalName.isNotBlank() &&
                         it.apiVersion <= 1
                 }
@@ -367,8 +370,10 @@ object RepositoryManager {
                 // use it verbatim.
                 PluginWrapper(repo, repositoryData, it.copy(url = upgradeToHttps(it.url)))
             }
-        }.flatten()
-        return list
+        }
+        // Audit-29 D#10: a partial fetch is a failed fetch.
+        if (lists.any { it == null }) return null
+        return lists.filterNotNull().flatten()
     }
 
     suspend fun downloadPluginToFile(

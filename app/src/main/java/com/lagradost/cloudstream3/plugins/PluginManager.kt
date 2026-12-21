@@ -839,9 +839,22 @@ object PluginManager {
         val urls = (getKey<Array<RepositoryData>>(REPOSITORIES_KEY)
             ?: emptyArray()) + PREBUILT_REPOSITORIES
 
-        val onlinePlugins = urls.toList().amap {
-            getRepoPlugins(it) ?: emptyList()
-        }.flatten().distinctBy { it.repositoryData.url to it.plugin.url }
+        // Audit-29 D#10: remember which repositories failed
+        // to fetch — their disabled plugins stay disabled
+        // below instead of being resurrected by an offline
+        // update check.
+        val fetchedRepos = urls.toList().amap {
+            it to getRepoPlugins(it)
+        }
+        val failedRepoFolders = fetchedRepos
+            .filter { it.second == null }
+            .map {
+                getPluginPath(activity, "x", it.first.url)
+                    .parentFile?.absolutePath
+            }.toSet()
+        val onlinePlugins = fetchedRepos
+            .flatMap { it.second ?: emptyList() }
+            .distinctBy { it.repositoryData.url to it.plugin.url }
 
         // Iterates over all offline plugins, compares to remote repo and returns the plugins which are outdated
         val outdatedPlugins = getPluginsOnline().map { savedData ->
@@ -861,7 +874,9 @@ object PluginManager {
         disabledOnlinePluginPaths = outdatedPlugins
             .filter { it.isDisabled }
             .map { it.savedData.filePath }
-            .toSet()
+            .toSet() + disabledOnlinePluginPaths.filter { path ->
+                File(path).parentFile?.absolutePath in failedRepoFolders
+            }
 
         // Audit-14 #33: filled from parallel amap children —
         // a plain ArrayList loses/corrupts entries under
