@@ -183,27 +183,53 @@ actual class WebViewResolver actual constructor(
                             "(function(){if(window.__csWsGuard)return;" +
                             "window.__csWsGuard=true;" +
                             "var Orig=window.WebSocket;" +
+                            // Audit-29 #C4: URL.hostname wraps IPv6 in
+                            // brackets and normalizes embedded IPv4 to
+                            // hex ([::ffff:7f00:1]), so the old prefix
+                            // checks ('::1', /^fe[89ab]/) never matched
+                            // and every IPv6 literal passed. Unwrap,
+                            // expand to hextets, and apply the same
+                            // ranges as isPublicHttpUrl.
+                            "function pub4(a,b){return !(a===0||a===10||a===127||a>=224||" +
+                            "(a===169&&b===254)||(a===172&&b>=16&&b<=31)||" +
+                            "(a===192&&(b===168||b===0))||(a===100&&b>=64&&b<=127)||" +
+                            "(a===198&&(b===18||b===19||b===51))||(a===203&&b===0));}" +
+                            "function v6(h){var p=h.split('::');if(p.length>2)return null;" +
+                            "function side(s){return s?s.split(':').map(function(x){" +
+                            "return parseInt(x,16);}):[];}var l=side(p[0])," +
+                            "r=p.length>1?side(p[1]):null;" +
+                            "if(r===null)return l.length===8?l:null;" +
+                            "var m=8-l.length-r.length;if(m<1)return null;var z=[];" +
+                            "for(var i=0;i<m;i++)z.push(0);return l.concat(z,r);}" +
                             "function blocked(u){try{" +
                             "var url=new URL(u,location.href);" +
-                            "var h=url.hostname.toLowerCase().replace(/\\.$/,'');" +
+                            "var h=url.hostname.toLowerCase().replace(/\\.\$/,'');" +
+                            "if(h.charAt(0)==='[')h=h.slice(1,-1);" +
                             "if(!h)return true;" +
                             "if(h==='localhost'||h.endsWith('.localhost')||" +
                             "h.endsWith('.local')||h.endsWith('.lan')||" +
                             "h.endsWith('.home')||h.endsWith('.internal')||" +
                             "h.endsWith('.intranet')||h.endsWith('.corp'))return true;" +
                             "if(h.indexOf('.')<0&&h.indexOf(':')<0)return true;" +
-                            "var m=h.match(/^(\\d+)\\.(\\d+)\\.(\\d+)\\.(\\d+)$/);" +
-                            "if(m){var a=+m[1],b=+m[2];" +
-                            "if(a===0||a===10||a===127||a>=224||" +
-                            "(a===169&&b===254)||(a===172&&b>=16&&b<=31)||" +
-                            "(a===192&&(b===168||b===0))||" +
-                            "(a===100&&b>=64&&b<=127)||" +
-                            "(a===198&&(b===18||b===19||b===51))||" +
-                            "(a===203&&b===0))return true;}" +
-                            "if(h.indexOf(':')>=0){" +
-                            "if(h==='::1'||h==='::'||/^fe[89ab]/.test(h)||" +
-                            "/^f[cd]/.test(h)||/^ff/.test(h)||" +
-                            "/^fe[c-f]/.test(h))return true;}" +
+                            "var m=h.match(/^(\\d+)\\.(\\d+)\\.(\\d+)\\.(\\d+)\$/);" +
+                            "if(m)return !pub4(+m[1],+m[2]);" +
+                            "if(h.indexOf(':')>=0){var g=v6(h);" +
+                            "if(!g||g.some(function(x){return isNaN(x)||x<0||x>65535;}))" +
+                            "return true;var f=g[0];" +
+                            "if((f>=0xfe80&&f<=0xfebf)||(f>=0xfc00&&f<=0xfdff)||" +
+                            "f>=0xff00||(f>=0xfec0&&f<=0xfeff))return true;" +
+                            "if(f===0x2001&&(g[1]===0xdb8||g[1]===0||g[1]===2))return true;" +
+                            "if(f===0x100&&g[1]===0&&g[2]===0&&g[3]===0)return true;" +
+                            "if(f===0x3fff&&g[1]<0x1000)return true;" +
+                            "if(f===0x5f00||f===0x2002)return true;" +
+                            "if(f===0x64&&g[1]===0xff9b&&g[2]===1)return true;" +
+                            "function zero(n){for(var i=0;i<n;i++)" +
+                            "if(g[i]!==0)return false;return true;}" +
+                            "if(zero(6))return true;" +
+                            "if((zero(5)&&g[5]===0xffff)||" +
+                            "(zero(4)&&g[4]===0xffff&&g[5]===0)||" +
+                            "(f===0x64&&g[1]===0xff9b&&g[2]===0&&g[3]===0&&" +
+                            "g[4]===0&&g[5]===0))return !pub4(g[6]>>8,g[6]&255);}" +
                             "return false;}catch(e){return true;}}" +
                             "function Guarded(url,protocols){" +
                             "if(blocked(url))throw new DOMException(" +
