@@ -72,9 +72,12 @@ object ApkUpdater {
         // (MD5, SHA-1) is not verification — anyone can forge a
         // matching file. Fail closed, per the policy in the KDoc
         // above, instead of stamping the transfer "verified".
+        // Audit-29 D#25: "SHA1"/"sha_1" spellings bypassed
+        // the weak check here (isFileDigest already covered
+        // SHA1); normalize before comparing.
         if (digest != null &&
-            (digest.algorithm.equals("MD5", ignoreCase = true) ||
-                digest.algorithm.equals("SHA-1", ignoreCase = true))
+            digest.algorithm.replace("-", "").replace("_", "")
+                .lowercase() in setOf("md5", "sha1")
         ) {
             throw DigestException("Weak digest algorithm: ${digest.algorithm}")
         }
@@ -176,9 +179,8 @@ object ApkUpdater {
         // (transfer() already rejects them); accepting one
         // here skipped the download AND cleared the load-time
         // anchor for a forgeable match.
-        if (digest.algorithm.equals("MD5", ignoreCase = true) ||
-            digest.algorithm.equals("SHA-1", ignoreCase = true) ||
-            digest.algorithm.equals("SHA1", ignoreCase = true)
+        if (digest.algorithm.replace("-", "").replace("_", "")
+                .lowercase() in setOf("md5", "sha1")
         ) {
             return false
         }
