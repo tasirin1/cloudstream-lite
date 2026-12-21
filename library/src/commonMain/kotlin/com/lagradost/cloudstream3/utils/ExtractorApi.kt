@@ -1674,8 +1674,34 @@ internal fun fixUrlAgainstBase(base: String, url: String): String {
     ) {
         return trimmed
     }
-    if (trimmed.startsWith("//")) return "https:$trimmed"
     val cleanBase = base.trimEnd('/')
+    // Audit-29 C#16: protocol-relative urls forced https
+    // even for an http (LAN) base, and the backslash
+    // spelling WHATWG fetchers accept was concatenated
+    // into a nonsense path.
+    if (trimmed.startsWith("//") || trimmed.startsWith("\\\\")) {
+        val scheme = cleanBase.substringBefore("://", "https")
+            .lowercase().takeIf { it == "http" || it == "https" }
+            ?: "https"
+        return scheme + "://" + trimmed.drop(2).replace('\\', '/')
+    }
+    if (trimmed.startsWith("\\")) {
+        return cleanBase + "/" + trimmed.drop(1).replace('\\', '/')
+    }
+    // Audit-29 C#16: ../, ./, ?query and #fragment were
+    // concatenated verbatim ("https://host/../x",
+    // "https://host/?q") instead of resolved. Resolve
+    // against the base as a directory, preserving the
+    // plain-relative behaviour plugins rely on.
+    if (trimmed.startsWith("../") || trimmed.startsWith("./") ||
+        trimmed.startsWith("?") || trimmed.startsWith("#") ||
+        trimmed == ".." || trimmed == "."
+    ) {
+        runCatching {
+            HlsPlaylistParser.UrlUtil
+                .resolveToUrl("$cleanBase/", trimmed).toString()
+        }.getOrNull()?.let { return it }
+    }
     return if (trimmed.startsWith('/')) cleanBase + trimmed
     else "$cleanBase/$trimmed"
 }
