@@ -6,40 +6,30 @@ import android.content.DialogInterface
 import android.os.Bundle
 import android.text.Editable
 import android.view.LayoutInflater
-import android.view.inputmethod.EditorInfo
-import android.widget.TextView
 import android.widget.Toast
-import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isGone
-import androidx.core.view.isVisible
 import androidx.core.widget.doOnTextChanged
 import coil3.ImageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
-import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.AccountEditDialogBinding
 import com.lagradost.cloudstream3.databinding.BottomInputDialogBinding
-import com.lagradost.cloudstream3.databinding.LockPinDialogBinding
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
 import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.ProfilePin
-import com.lagradost.cloudstream3.utils.DataStoreHelper.getDefaultAccount
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.hideProgress
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
-import com.lagradost.cloudstream3.utils.UIHelper.showInputMethod
 import com.lagradost.cloudstream3.utils.UIHelper.showProgress
 import com.lagradost.cloudstream3.ui.account.AccountAdapter.Companion.setRippleForeground
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
-import kotlinx.coroutines.launch
 
 object AccountHelper {
     fun showAccountEditDialog(
@@ -75,19 +65,8 @@ object AccountHelper {
             val dialogClickListener = DialogInterface.OnClickListener { _, which ->
                 when (which) {
                     DialogInterface.BUTTON_POSITIVE -> {
-                        // Audit-10 #1: same PIN gate as the apply
-                        // path below — deleting a locked account
-                        // used to need only this confirm tap.
-                        if (account.lockPin != null) {
-                            showPinInputDialog(context, account.lockPin, false) { pin ->
-                                if (pin == null) return@showPinInputDialog
-                                accountDeleteCallback.invoke(account)
-                                dialog?.dismissSafe()
-                            }
-                        } else {
-                            accountDeleteCallback.invoke(account)
-                            dialog?.dismissSafe()
-                        }
+                        accountDeleteCallback.invoke(account)
+                        dialog?.dismissSafe()
                     }
 
                     DialogInterface.BUTTON_NEGATIVE -> {
@@ -126,72 +105,9 @@ object AccountHelper {
 
         // Handle applying changes
         binding.applyBtt.setOnClickListener {
-            if (currentEditAccount.lockPin != null) {
-                // Ask for the current PIN
-                showPinInputDialog(context, currentEditAccount.lockPin, false) { pin ->
-                    if (pin == null) return@showPinInputDialog
-                    // PIN is correct, proceed to update the account
-                    accountEditCallback.invoke(currentEditAccount)
-                    dialog.dismissSafe()
-                }
-            } else {
-                // No lock PIN set, proceed to update the account
-                accountEditCallback.invoke(currentEditAccount)
-                dialog.dismissSafe()
-            }
+            accountEditCallback.invoke(currentEditAccount)
+            dialog.dismissSafe()
         }
-
-        // Handle setting or changing the PIN
-        if (currentEditAccount.keyIndex == getDefaultAccount(context).keyIndex) {
-            binding.lockProfileCheckbox.isVisible = false
-            if (currentEditAccount.lockPin != null) {
-                currentEditAccount = currentEditAccount.copy(lockPin = null)
-            }
-        }
-
-        var canSetPin = true
-
-        binding.lockProfileCheckbox.isChecked = currentEditAccount.lockPin != null
-
-        binding.lockProfileCheckbox.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
-                if (canSetPin) {
-                    showPinInputDialog(context, null, true) { pin ->
-                        if (pin == null) {
-                            binding.lockProfileCheckbox.isChecked = false
-                            return@showPinInputDialog
-                        }
-
-                        // Audit-27: 50k hash rounds off the main thread.
-                        kotlinx.coroutines.CoroutineScope(
-                            kotlinx.coroutines.Dispatchers.Default
-                        ).launch {
-                            val hashed = ProfilePin.hash(pin)
-                            kotlinx.coroutines.withContext(
-                                kotlinx.coroutines.Dispatchers.Main
-                            ) {
-                                currentEditAccount =
-                                    currentEditAccount.copy(lockPin = hashed)
-                            }
-                        }
-                    }
-                }
-            } else {
-                if (currentEditAccount.lockPin != null) {
-                    // Ask for the current PIN
-                    showPinInputDialog(context, currentEditAccount.lockPin, true) { pin ->
-                        if (pin == null) {
-                            canSetPin = false
-                            binding.lockProfileCheckbox.isChecked = true
-                        } else {
-                            currentEditAccount = currentEditAccount.copy(lockPin = null)
-                        }
-                    }
-                }
-            }
-        }
-
-        canSetPin = true
 
         binding.editProfilePhotoButtonHolder.setOnClickListener {
             val builder = AlertDialog.Builder(context, R.style.AlertDialogCustom)
@@ -244,186 +160,6 @@ object AccountHelper {
                 }
             }
         }
-    }
-
-    fun showPinInputDialog(
-        context: Context,
-        currentPin: String?,
-        editAccount: Boolean,
-        forStartup: Boolean = false,
-        errorText: String? = null,
-        callback: (String?) -> Unit
-    ) {
-        fun TextView.visibleWithText(@StringRes textRes: Int) {
-            isVisible = true
-            setText(textRes)
-        }
-
-        fun TextView.visibleWithText(text: String?) {
-            isVisible = true
-            setText(text)
-        }
-
-        val binding = LockPinDialogBinding.inflate(LayoutInflater.from(context))
-
-        val isPinSet = currentPin != null
-        val isNewPin = editAccount && !isPinSet
-        val isEditPin = editAccount && isPinSet
-
-        val titleRes = if (isEditPin) R.string.enter_current_pin else R.string.enter_pin
-
-        var isPinValid = false
-
-        // Audit-5 #38: one Cancel used to fire the callback up
-        // to three times (negative button + onCancel + onDismiss
-        // each invoke it). Every invocation now goes through this
-        // single-fire guard.
-        var callbackFired = false
-        fun fireCallback(pin: String?) {
-            if (callbackFired) return
-            callbackFired = true
-            callback.invoke(pin)
-        }
-
-        val builder = AlertDialog.Builder(context, R.style.AlertDialogCustom)
-            .setView(binding.root)
-            .setTitle(titleRes)
-            .setNegativeButton(R.string.cancel) { _, _ ->
-                fireCallback(null)
-            }
-            .setOnCancelListener {
-                fireCallback(null)
-            }
-            .setOnDismissListener {
-                if (!isPinValid) {
-                    fireCallback(null)
-                }
-            }
-
-        if (forStartup) {
-            val currentAccount = DataStoreHelper.accounts.firstOrNull {
-                it.keyIndex == DataStoreHelper.selectedKeyIndex
-            }
-
-            builder.setTitle(context.getString(R.string.enter_pin_with_name, currentAccount?.name))
-            builder.setOnDismissListener {
-                if (!isPinValid) {
-                    context.getActivity()?.finish()
-                }
-            }
-            // So that if they don't know the PIN for the current account,
-            // they don't get completely locked out
-            builder.setNeutralButton(R.string.use_default_account) { _, _ ->
-                // Fork fix (audit #43): this used to require the host
-                // activity to be AccountSelectActivity, which is not
-                // registered in the manifest anymore (dead class,
-                // removed), so the rescue button silently did nothing
-                // and a user who forgot their PIN stayed locked out.
-                // Switch to the default account directly instead.
-                isPinValid = true
-                DataStoreHelper.setAccount(getDefaultAccount(context))
-                MainActivity.reloadAccountEvent(true)
-            }
-        }
-
-        if (isNewPin) {
-            if (errorText != null) binding.pinEditTextError.visibleWithText(errorText)
-            builder.setPositiveButton(R.string.setup_done) { _, _ ->
-                if (!isPinValid) {
-                    // If the done button is pressed and there is an error,
-                    // ask again, and mention the error that caused this.
-                    showPinInputDialog(
-                        context = binding.root.context,
-                        currentPin = null,
-                        editAccount = true,
-                        errorText = binding.pinEditTextError.text.toString(),
-                        callback = callback
-                    )
-                } else {
-                    val enteredPin = binding.pinEditText.text.toString()
-                    fireCallback(enteredPin)
-                }
-            }
-        }
-
-        val dialog = builder.create()
-
-        var verifying = false
-        binding.pinEditText.doOnTextChanged { text, _, _, _ ->
-            val enteredPin = text.toString()
-            val isEnteredPinValid = enteredPin.length == 4
-
-            if (isEnteredPinValid) {
-                if (isPinSet) {
-                    // Audit-27: verify (50k rounds + lockout) in
-                    // the background; the text watcher used to
-                    // freeze the UI on every 4th digit.
-                    if (verifying) return@doOnTextChanged
-                    verifying = true
-                    binding.pinEditText.isEnabled = false
-                    kotlinx.coroutines.CoroutineScope(
-                        kotlinx.coroutines.Dispatchers.Default
-                    ).launch {
-                        val lockedMs = ProfilePin.lockedRemainingMs(currentPin)
-                        val ok = lockedMs <= 0 &&
-                            ProfilePin.matches(enteredPin, currentPin)
-                        kotlinx.coroutines.withContext(
-                            kotlinx.coroutines.Dispatchers.Main
-                        ) {
-                            verifying = false
-                            binding.pinEditText.isEnabled = true
-                            if (!ok) {
-                                if (lockedMs > 0) {
-                                    binding.pinEditTextError.visibleWithText(
-                                        "Too many attempts. Try again in " +
-                                            "${(lockedMs + 999) / 1000}s."
-                                    )
-                                } else {
-                                    binding.pinEditTextError.visibleWithText(
-                                        R.string.pin_error_incorrect
-                                    )
-                                }
-                                binding.pinEditText.text = null
-                                isPinValid = false
-                            } else {
-                                binding.pinEditTextError.isVisible = false
-                                isPinValid = true
-                                fireCallback(enteredPin)
-                                dialog.dismissSafe()
-                            }
-                        }
-                    }
-                } else {
-                    binding.pinEditTextError.isVisible = false
-                    isPinValid = true
-                }
-            } else if (isNewPin) {
-                binding.pinEditTextError.visibleWithText(R.string.pin_error_length)
-                isPinValid = false
-            }
-        }
-
-        // Detect IME_ACTION_DONE
-        binding.pinEditText.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE && isPinValid) {
-                val enteredPin = binding.pinEditText.text.toString()
-                fireCallback(enteredPin)
-                dialog.dismissSafe()
-            }
-            true
-        }
-
-        // We don't want to accidentally have the dialog dismiss when clicking outside of it.
-        // That is what the cancel button is for.
-        dialog.setCanceledOnTouchOutside(false)
-
-        dialog.show()
-
-        // Auto focus on PIN input and show keyboard
-        binding.pinEditText.requestFocus()
-        binding.pinEditText.postDelayed({
-            showInputMethod(binding.pinEditText)
-        }, 200)
     }
 
     fun Activity?.showAccountSelectLinear() {

@@ -33,7 +33,6 @@ import androidx.core.net.toUri
 import androidx.core.view.children
 import androidx.core.view.get
 import androidx.core.view.isGone
-import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.view.marginStart
 import androidx.fragment.app.FragmentActivity
@@ -124,16 +123,11 @@ import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPres
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackupUtils.backup
 import com.lagradost.cloudstream3.utils.BackupUtils.setUpBackup
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator.BiometricCallback
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator.deviceHasPasswordPinLock
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator.isAuthEnabled
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator.startBiometricAuthentication
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DataStore.getKey
 import com.lagradost.cloudstream3.utils.DataStore.setKey
 import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.DataStoreHelper.accounts
 import com.lagradost.cloudstream3.utils.DataStoreHelper.migrateResumeWatching
 import com.lagradost.cloudstream3.utils.Event
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
@@ -170,7 +164,7 @@ import kotlin.reflect.full.createInstance
 import kotlin.system.exitProcess
 import com.lagradost.cloudstream3.utils.InAppUpdater.runAutoUpdate
 
-class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCallback {
+class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
     companion object {
         var activityResultLauncher: ActivityResultLauncher<Intent>? = null
 
@@ -672,17 +666,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     override fun onResume() {
         super.onResume()
         setActivityInstance(this)
-        // Audit-27 #11: returning from device-lock settings.
-        if (biometricAwaitingDeviceLock) {
-            biometricAwaitingDeviceLock = false
-            if (deviceHasPasswordPinLock(this)) {
-                startBiometricAuthentication(
-                    this, R.string.biometric_authentication_title, false
-                )
-            } else {
-                onAuthenticationError()
-            }
-        }
     }
 
     override fun onPause() {
@@ -787,10 +770,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     private fun handleAppIntent(intent: Intent?) {
         if (intent == null) return
-        if (biometricPending && intent.data != null) {
-            pendingDeepLinkIntent = Intent(intent)
-            return
-        }
         val str = intent.dataString
         loadCache()
 
@@ -1026,12 +1005,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     var binding: ActivityMainBinding? = null
 
-    // Audit-26 #76: deep links arriving while the biometric
-    // lock is up (or bypassing account-select entirely) are
-    // held until authentication succeeds.
-    private var biometricPending = false
-    private var pendingDeepLinkIntent: Intent? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         afterPluginsLoadedEvent += pluginsLoadedObserver
         app.initClient(this, ignoreSSL = false)
@@ -1140,23 +1113,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         binding?.homeRoot?.setPadding(padding, padding, padding, padding)
 
         changeStatusBarState(isLayout(EMULATOR))
-
-        /** Biometric stuff for users without accounts **/
-        val noAccounts = settingsManager.getBoolean(
-            getString(R.string.skip_startup_account_select_key),
-            false
-        ) || accounts.count() <= 1
-
-        if (isLayout(PHONE) && isAuthEnabled(this) &&
-            (noAccounts || intent?.data != null)
-        ) {
-            biometricPending = true
-            // Audit-26 #59: hide + authenticate unconditionally;
-            // no device lock now errors out (finish) instead of
-            // silently skipping the lock.
-            binding?.navHostFragment?.isInvisible = true
-            startBiometricAuthentication(this, R.string.biometric_authentication_title, false)
-        }
 
         // Automatically enable jsdelivr if cant connect to raw.githubusercontent.com
         if (this.getKey<Boolean>(getString(R.string.jsdelivr_proxy_key)) == null && isNetworkAvailable()) {
@@ -1764,56 +1720,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         // Start the download queue
         DownloadQueueManager.init(this)
-    }
-
-    /** Biometric stuff **/
-    override fun onAuthenticationSuccess() {
-        biometricPending = false
-        // make background (nav host fragment) visible again
-        binding?.navHostFragment?.isInvisible = false
-        pendingDeepLinkIntent?.let { pending ->
-            pendingDeepLinkIntent = null
-            handleAppIntent(pending)
-        }
-    }
-
-    // Audit-27 #11: device lock removed while the app lock is on
-    // used to finish() blindly on every launch, locking the user
-    // out with no way to fix it. Offer a path to system Settings
-    // to set a device lock again; retry on return. Closing the
-    // app stays available, content stays hidden meanwhile.
-    private var biometricAwaitingDeviceLock = false
-
-    override fun onAuthenticationError() {
-        pendingDeepLinkIntent = null
-        if (!deviceHasPasswordPinLock(this) && !isFinishing && !isDestroyed) {
-            biometricPending = true
-            binding?.navHostFragment?.isInvisible = true
-            AlertDialog.Builder(this)
-                .setTitle(R.string.biometric_authentication_title)
-                .setMessage(
-                    "No device lock (PIN, pattern or password) is set, " +
-                        "so CloudStream cannot be unlocked. Set a device " +
-                        "lock in system Settings, then return here."
-                )
-                .setCancelable(false)
-                .setPositiveButton("Open Settings") { _, _ ->
-                    biometricAwaitingDeviceLock = true
-                    try {
-                        startActivity(
-                            Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
-                        )
-                    } catch (t: Throwable) {
-                        biometricAwaitingDeviceLock = false
-                        finish()
-                    }
-                }
-                .setNegativeButton("Close") { _, _ -> finish() }
-                .show()
-            return
-        }
-        biometricPending = false
-        finish()
     }
 
     suspend fun checkGithubConnectivity(): Boolean {

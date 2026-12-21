@@ -84,124 +84,6 @@ class UserPreferenceDelegate<T : Any>(
     }
 }
 
-/**
- * Audit-25 #41: profile lock PINs were stored in plaintext in
- * the account record. New PINs are stored hashed; legacy
- * plaintext values still verify (and are replaced on next set).
- * A 4-digit PIN hash is only obfuscation-grade — the profile
- * lock is a convenience gate, not device security.
- */
-object ProfilePin {
-    private const val PREFIX = "sha256:"
-    // Audit-26 #92: salted + iterated format for new PINs.
-    // The old unsalted hash made every profile with the same
-    // PIN identical and rainbow-table trivial. Legacy
-    // "sha256:" and plaintext values still verify.
-    private const val SALTED_PREFIX = "sha256s:"
-    private const val ROUNDS = 50_000
-
-    private fun digestHex(input: ByteArray): String =
-        java.security.MessageDigest.getInstance("SHA-256")
-            .digest(input)
-            .joinToString("") { "%02x".format(it) }
-
-    private fun saltedDigest(pin: String, saltHex: String): String {
-        var current = "cs3-profile-pin:$saltHex:$pin"
-        repeat(ROUNDS) { current = digestHex(current.toByteArray(Charsets.UTF_8)) }
-        return current
-    }
-
-    fun hash(pin: String): String {
-        val salt = ByteArray(16)
-        java.security.SecureRandom().nextBytes(salt)
-        val saltHex = salt.joinToString("") { "%02x".format(it) }
-        return SALTED_PREFIX + saltHex + ":" + saltedDigest(pin, saltHex)
-    }
-
-    fun isHashed(stored: String?): Boolean =
-        stored?.startsWith(PREFIX) == true ||
-            stored?.startsWith(SALTED_PREFIX) == true
-
-    // Audit-27: guessing a 4-digit PIN was unlimited (the
-    // iterated hash only slowed each try). Persist a failure
-    // count + lockout deadline keyed by the stored value's
-    // digest: 5 failures lock for 30s, doubling to a 5min cap.
-    // Success clears it. Callers must verify off the main
-    // thread (50k rounds) — see the PIN dialogs.
-    private fun lockoutKey(stored: String): String =
-        "pin_lockout/" + digestHex(stored.toByteArray(Charsets.UTF_8))
-
-    fun lockedRemainingMs(stored: String?): Long {
-        if (stored == null) return 0
-        val raw = getKey<String>(lockoutKey(stored)) ?: return 0
-        val until = raw.substringAfter(':', "0").toLongOrNull() ?: 0
-        return (until - System.currentTimeMillis()).coerceAtLeast(0)
-    }
-
-    private fun recordFailure(stored: String) {
-        val raw = getKey<String>(lockoutKey(stored))
-        val fails = (raw?.substringBefore(':')?.toIntOrNull() ?: 0) + 1
-        val lockMs = if (fails < 5) 0L else
-            minOf(30_000L shl minOf(fails - 5, 4), 300_000L)
-        setKey(
-            lockoutKey(stored),
-            "$fails:${System.currentTimeMillis() + lockMs}"
-        )
-    }
-
-    fun needsUpgrade(stored: String?): Boolean =
-        stored != null && !stored.startsWith(SALTED_PREFIX)
-
-    fun matches(entered: String, stored: String?): Boolean {
-        if (stored == null) return false
-        if (lockedRemainingMs(stored) > 0) return false
-        val ok = when {
-            stored.startsWith(SALTED_PREFIX) -> {
-                val parts = stored.removePrefix(SALTED_PREFIX).split(":")
-                if (parts.size != 2) return false
-                java.security.MessageDigest.isEqual(
-                    saltedDigest(entered, parts[0]).toByteArray(Charsets.UTF_8),
-                    parts[1].toByteArray(Charsets.UTF_8)
-                )
-            }
-            stored.startsWith(PREFIX) -> {
-                val legacy = PREFIX + digestHex(
-                    "cs3-profile-pin:$entered".toByteArray(Charsets.UTF_8)
-                )
-                java.security.MessageDigest.isEqual(
-                    legacy.toByteArray(Charsets.UTF_8),
-                    stored.toByteArray(Charsets.UTF_8)
-                )
-            }
-            else -> entered == stored
-        }
-        if (ok) {
-            removeKey(lockoutKey(stored))
-            // Audit-27: upgrade legacy plaintext/unsalted PINs
-            // on first successful verify instead of leaving
-            // them weak until the user happens to re-set.
-            if (needsUpgrade(stored)) {
-                runCatching {
-                    val current = DataStoreHelper.accounts
-                    if (current.any { it.lockPin == stored }) {
-                        DataStoreHelper.accounts = current.map {
-                            if (it.lockPin == stored) {
-                                it.copy(lockPin = hash(entered))
-                            } else it
-                        }.toTypedArray()
-                    }
-                }
-            }
-        } else {
-            recordFailure(stored)
-        }
-        return ok
-    }
-
-    /** Length of PIN to type before verifying. */
-    fun pinLength(stored: String?): Int = if (isHashed(stored)) 4 else stored?.length ?: 4
-}
-
 object DataStoreHelper {
     // be aware, don't change the index of these as Account uses the index for the art
     val profileImages = arrayOf(
@@ -288,7 +170,6 @@ object DataStoreHelper {
         @JsonProperty("name") @SerialName("name") val name: String,
         @JsonProperty("customImage") @SerialName("customImage") val customImage: String? = null,
         @JsonProperty("defaultImageIndex") @SerialName("defaultImageIndex") val defaultImageIndex: Int,
-        @JsonProperty("lockPin") @SerialName("lockPin") val lockPin: String? = null,
     ) {
         @get:JsonIgnore
         val image get() = customImage?.let { UiImage.Image(it) } ?:

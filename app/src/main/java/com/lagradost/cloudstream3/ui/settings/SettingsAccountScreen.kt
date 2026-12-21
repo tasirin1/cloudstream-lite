@@ -1,71 +1,25 @@
 package com.lagradost.cloudstream3.ui.settings
 
-import android.content.Context
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.fragment.app.FragmentActivity
-import com.lagradost.cloudstream3.CommonActivity.activity
-import com.lagradost.cloudstream3.CommonActivity.onDialogDismissedEvent
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.openSubtitlesApi
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.subDlApi
 import com.lagradost.cloudstream3.syncproviders.SubtitleRepo
 import com.lagradost.cloudstream3.ui.settings.SettingsAccount.Companion.addAccount
 import com.lagradost.cloudstream3.ui.settings.SettingsAccount.Companion.showLoginInfo
-import com.lagradost.cloudstream3.utils.AppContextUtils.html
-import com.lagradost.cloudstream3.utils.BackupUtils
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator.deviceHasPasswordPinLock
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator.startBiometricAuthentication
-import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialogText
-import com.lagradost.cloudstream4.AppSettings
-import com.lagradost.cloudstream4.compose.PHONE
-import com.lagradost.cloudstream4.compose.isLayout
 import com.lagradost.cloudstream4.rememberAppSettings
 import com.mihon.presentation.settings.Preference
 import com.mihon.presentation.settings.SearchableSettings
 import kotlinx.collections.immutable.persistentListOf
 
-object SettingsAccountScreen : SearchableSettings, BiometricAuthenticator.BiometricCallback {
+object SettingsAccountScreen : SearchableSettings {
     val syncApis = persistentListOf(
         SubtitleRepo(openSubtitlesApi),
         SubtitleRepo(subDlApi),
     )
-    private fun updateAuthPreference(context: Context, enabled: Boolean) {
-        val settings = AppSettings(context)
-        settings.security.biometrics.set(enabled)
-    }
-
-    // Audit-25 #11: the desired value is only written after a
-    // successful authentication; the switch itself writes
-    // nothing (onValueChanged returns false) and an error
-    // leaves the stored value untouched instead of flipping it.
-    private var pendingBiometricValue: Boolean? = null
-
-    override fun onAuthenticationError() {
-        pendingBiometricValue = null
-    }
-
-    override fun onAuthenticationSuccess() {
-        val context = activity ?: return
-        val enabled = pendingBiometricValue ?: return
-        pendingBiometricValue = null
-
-        if (enabled) {
-            updateAuthPreference(context, true)
-            BackupUtils.backup(context)
-            context.showBottomDialogText(
-                context.getString(R.string.biometric_setting),
-                context.getString(R.string.biometric_warning).html()
-            ) { onDialogDismissedEvent }
-        } else {
-            updateAuthPreference(context, false)
-        }
-    }
 
     @Composable
     override fun getTitleRes(): String = stringResource(R.string.category_account)
@@ -74,15 +28,6 @@ object SettingsAccountScreen : SearchableSettings, BiometricAuthenticator.Biomet
     override fun getPreferences(): List<Preference> {
         val settings = rememberAppSettings()
         val activity = LocalActivity.current
-        val context = LocalContext.current
-        val hasSecurity = remember(context) {
-            try {
-                deviceHasPasswordPinLock(context)
-            } catch (_ : Throwable) {
-                // e.g preview
-                false
-            }
-        }
 
         return persistentListOf(
             Preference.PreferenceGroup(
@@ -107,31 +52,6 @@ object SettingsAccountScreen : SearchableSettings, BiometricAuthenticator.Biomet
                     title = stringResource(R.string.skip_startup_account_select_pref),
                     icon = painterResource(R.drawable.ic_outline_account_circle_24)
                 ),
-            ), Preference.PreferenceGroup(
-                enabled = hasSecurity && isLayout(PHONE),
-                title = stringResource(R.string.pref_category_security),
-                preferenceItems = persistentListOf(
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.security.biometrics,
-                        title = stringResource(R.string.biometric_setting),
-                        subtitle = stringResource(R.string.biometric_setting_summary),
-                        icon = painterResource(R.drawable.ic_fingerprint),
-                        onValueChanged = { value ->
-                            val activity =
-                                activity as? FragmentActivity ?: return@SwitchPreference false
-
-                            if (deviceHasPasswordPinLock(activity)) {
-                                pendingBiometricValue = value
-                                startBiometricAuthentication(
-                                    activity, R.string.biometric_authentication_title, false,
-                                    callback = this@SettingsAccountScreen,
-                                )
-                            }
-
-                            // Written only on authentication success.
-                            return@SwitchPreference false
-                        })
-                )
             )
         )
     }

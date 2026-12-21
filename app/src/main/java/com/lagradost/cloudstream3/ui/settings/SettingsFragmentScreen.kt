@@ -170,8 +170,7 @@ object SettingsFragmentScreen : Screen {
             screen = SettingsAccountScreen,
             icon = R.drawable.encrypted_24px,
             subtitle = persistentListOf(
-                R.string.pref_category_accounts,
-                R.string.pref_category_security
+                R.string.pref_category_accounts
             )
         ),
         SettingsNavigation(

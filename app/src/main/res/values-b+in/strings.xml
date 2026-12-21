@@ -445,21 +445,13 @@
     <string name="favorite_added">%s ditambahkan ke favorit</string>
     <string name="duplicate_message_multiple" formatted="true">Item duplikat potensial telah ditemukan di pustaka Anda: \n \n%s \n \nApakah Anda tetap ingin menambahkan item ini, mengganti item yang sudah ada, atau membatalkan tindakan?</string>
     <string name="duplicate_title">Ditemukan Potensi Duplikat</string>
-    <string name="lock_profile">Kunci Profil</string>
     <string name="action_add_to_favorites">Tambahkan ke favorit</string>
     <string name="duplicate_replace_all">Timpa Semua</string>
-    <string name="pin_error_incorrect">PIN Salah. Silahkan coba lagi.</string>
-    <string name="pin_error_length">PIN harus terdiri 4 karakter</string>
     <string name="duplicate_replace">Timpa</string>
     <string name="duplicate_add">Tambahkan</string>
     <string name="select_an_account">Pilih Akun</string>
     <string name="duplicate_message_single" formatted="true">Tampaknya item yang berpotensi duplikat sudah ada di pustaka Anda: \'%s.\' \n \nApakah Anda tetap ingin menambahkan item ini, mengganti item yang sudah ada, atau membatalkan tindakan?</string>
-    <string name="enter_pin">Masukan PIN</string>
-    <string name="pin">PIN</string>
-    <string name="enter_current_pin">Masukkan PIN saat Ini</string>
     <string name="logged_account" formatted="true">Masuk sebagai %s</string>
-    <string name="enter_pin_with_name" formatted="true">Masukan PIN untuk %s</string>
-    <string name="use_default_account">Gunakan Akun Default</string>
     <string name="skip_startup_account_select_pref">Lewati pemilihan akun saat startup</string>
     <string name="manage_accounts">Kelola Akun</string>
     <string name="edit_account">Edit akun</string>
@@ -471,16 +463,9 @@
     <string name="result_search_tooltip">Cari di ekstensi lainnya</string>
     <string name="speed_setting_summary">Menambahkan opsi kecepatan di pemutar</string>
     <string name="recommendations_tooltip">Tampilkan rekomendasi</string>
-    <string name="biometric_warning">Data CloudStream Anda telah dicadangkan. Meskipun peluang terjadinya kasus ini sangat kecil dan jarang terjadi, tetapi semua perangkat berperilaku berbeda. Jika Anda ada dalam situasi terburuk, misalnya gagal untuk mengakses aplikasi, segera hapus data aplikasi sepenuhnya dan pulihkan data cadangan. Kami mohon maaf atas segala ketidaknyamanan yang mungkin ditimbulkan.</string>
-    <string name="password_pin_authentication_title">Otentikasi Kata Sandi/PIN</string>
-    <string name="biometric_unsupported">Otentikasi biometrik tidak didukung di perangkat ini</string>
-    <string name="biometric_setting_summary">Buka kunci aplikasi dengan Sidik Jari, Face ID, PIN, Pola, dan Kata Sandi.</string>
-    <string name="biometric_prompt_description">Setelah beberapa kali gagal, perintah akan ditutup. Cukup mulai ulang aplikasi untuk mencoba lagi.</string>
     <string name="unfavorite">Batalkan favorit</string>
-    <string name="biometric_authentication_title">Buka kunci CloudStream</string>
     <string name="resume_remaining" formatted="true">%s \ntersisa</string>
     <string name="favorite">Favorit</string>
-    <string name="biometric_setting">Kunci dengan Biometrik</string>
     <string name="repo_copy_label">Nama dan URL repositori</string>
     <string name="clipboard_permission_error">Gagal mengakses Papan Klip, mohon coba lagi.</string>
     <string name="toast_copied">disalin!</string>
@@ -496,7 +481,6 @@
     <string name="reset_btn">Mengatur ulang</string>
     <string name="next_season_episode_format" formatted="true">Musim %1$d Episode %2$d akan dirilis pada</string>
     <string name="episode_upcoming_format" formatted="true">Akan datang di %s</string>
-    <string name="pref_category_security">Keamanan</string>
     <string name="pref_category_accounts">Akun</string>
     <string name="dismiss">Tutup</string>
     <string name="hide_player_control_names">Sembunyikan Nama Kontrol Pemain</string>

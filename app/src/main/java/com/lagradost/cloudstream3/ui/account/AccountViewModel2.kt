@@ -89,7 +89,6 @@ class AccountViewModel2(
                             name = "Account ${accounts.data.size + 1}",
                             customImage = null,
                             defaultImageIndex = Random.nextInt(DataStoreHelper.profileImages.indices),
-                            lockPin = null,
                         )
                     )
                 }

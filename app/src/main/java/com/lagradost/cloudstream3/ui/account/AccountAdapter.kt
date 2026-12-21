@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3.ui.account
 
 import android.view.LayoutInflater
 import android.view.ViewGroup
-import androidx.core.view.isVisible
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.databinding.AccountListItemAddBinding
 import com.lagradost.cloudstream3.databinding.AccountListItemBinding
@@ -56,7 +55,6 @@ class AccountAdapter(
 
                 accountName.text = item.name
                 accountImage.loadImage(item.image)
-                lockIcon.isVisible = item.lockPin != null
                 root.isSelected = isLastUsedAccount
                 cardView.isSelected = isLastUsedAccount
 
@@ -86,7 +84,6 @@ class AccountAdapter(
 
                 accountName.text = item.name
                 accountImage.loadImage(item.image)
-                lockIcon.isVisible = item.lockPin != null
                 root.isSelected = isLastUsedAccount
                 cardView.isSelected = isLastUsedAccount
 

@@ -299,7 +299,6 @@ dependencies {
 
     // UI Stuff
     implementation(libs.overlappingpanels) // Gestures
-    implementation(libs.biometric) // Fingerprint Authentication
 
     // Extensions & Other Libs
     implementation(libs.jsoup) // HTML Parser

@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3.ui.account
 
 import android.annotation.SuppressLint
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -13,11 +12,6 @@ import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.CommonActivity.loadThemes
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
-import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
-import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator.BiometricCallback
-import com.lagradost.cloudstream3.utils.BiometricAuthenticator.startBiometricAuthentication
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.Account
 import com.lagradost.cloudstream3.utils.UIHelper.enableEdgeToEdgeCompat
@@ -29,7 +23,7 @@ import com.lagradost.cloudstream4.state.SearchableData
 import com.lagradost.cloudstream4.state.sortByInt
 import kotlinx.collections.immutable.persistentMapOf
 
-class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
+class AccountSelectActivity2 : FragmentActivity() {
     companion object {
         var hasLoggedIn: Boolean = false
         const val IS_FROM_MAIN_ACTIVITY = "isFromMainActivity"
@@ -99,12 +93,8 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
             !isEditingFromMainActivity &&
             (skipAccountSelection || initialState.accounts.data.size == 1)
         ) {
-            /** We must have an account without a pin */
             val currentAccount = initialState.accounts.data[initialState.lastLoginKeyIndex]
-            if (
-                currentAccount != null &&
-                currentAccount.lockPin == null
-            ) {
+            if (currentAccount != null) {
                 /**
                  * Show toast if we have many accounts,
                  * as it is unnecessary for 1 account
@@ -120,23 +110,6 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
                 navigateToMainActivity()
                 return
             }
-        }
-
-        /**
-         * If this app is locked with biometrics,
-         * then require that on a startup that is not skipped!
-         * */
-        if (
-            !isFromMainActivity &&
-            !isEditingFromMainActivity &&
-            isLayout(PHONE) &&
-            settings.security.biometrics.get()
-        ) {
-            startBiometricAuthentication(
-                this,
-                R.string.biometric_authentication_title,
-                false
-            )
         }
 
         setContent {
@@ -170,11 +143,4 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
         finish() // Finish the account selection activity
     }
 
-    override fun onAuthenticationSuccess() {
-        Log.i(BiometricAuthenticator.TAG, "Authentication successful in AccountSelectActivity")
-    }
-
-    override fun onAuthenticationError() {
-        finish()
-    }
 }

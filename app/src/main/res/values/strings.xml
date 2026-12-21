@@ -289,7 +289,6 @@
     <string name="pref_category_cache">Cache</string>
     <string name="pref_category_android_tv">Android TV</string>
     <string name="pref_category_gestures">Gestures</string>
-    <string name="pref_category_security">Security</string>
     <string name="pref_category_accounts">Accounts</string>
     <string name="pref_category_player_features">Player features</string>
     <string name="pref_category_subtitles">Subtitles</string>
@@ -575,34 +574,18 @@
 
         \n\nWould you like to add this item anyway, replace the existing ones, or cancel the action?
     </string>
-    <string name="enter_pin">Enter PIN</string>
-    <string name="enter_pin_with_name" formatted="true">Enter PIN for %s</string>
-    <string name="enter_current_pin">Enter Current PIN</string>
-    <string name="lock_profile">Lock Profile</string>
-    <string name="pin">PIN</string>
-    <string name="pin_error_incorrect">Incorrect PIN. Please try again.</string>
-    <string name="pin_error_length">PIN must be 4 characters</string>
     <string name="select_an_account">Select an Account</string>
     <string name="no_account">No account</string>
     <string name="manage_accounts">Manage Accounts</string>
     <string name="edit_account">Edit account</string>
     <string name="logged_account" formatted="true">Logged in as %s</string>
     <string name="skip_startup_account_select_pref">Skip account selection at startup</string>
-    <string name="use_default_account">Use Default Account</string>
     <string name="rotate_video">Rotate</string>
     <string name="rotate_video_desc">Display a toggle button for screen orientation</string>
     <string name="auto_rotate_video_desc">Enable automatic switching of screen orientation based on video orientation</string>
     <string name="auto_rotate_video">Auto rotate</string>
     <string name="favorite">Favorite</string>
     <string name="unfavorite">Unfavorite</string>
-    <!-- For Biometrics -->
-    <string name="biometric_authentication_title">Unlock CloudStream</string>
-    <string name="biometric_setting">Lock with Biometrics</string>
-    <string name="password_pin_authentication_title">Password/PIN Authentication</string>
-    <string name="biometric_unsupported">Biometric authentication is not supported on this device</string>
-    <string name="biometric_setting_summary">Unlock the app with Fingerprint, Face ID, PIN, Pattern and Password.</string>
-    <string name="biometric_prompt_description">After a few failed attempts, the prompt will close. Simply restart the app to try again.</string>
-    <string name="biometric_warning">Your CloudStream data has been backed up now. Although the possibility of this is very low, all devices can behave differently. In the rare case, that you get locked out from accessing the app, clear the app data completely and restore from a backup. We are very sorry for any inconvenience arising from this.</string>
     <string name="reset_btn">Reset</string>
     <string name="sort_release_date_new">Release Date (New to Old)</string>
     <string name="sort_release_date_old">Release Date (Old to New)</string>

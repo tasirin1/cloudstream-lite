@@ -8,7 +8,6 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.removeKeys
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.syncproviders.AccountManager
-import com.lagradost.cloudstream3.ui.account.AccountHelper.showPinInputDialog
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAccounts
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getDefaultAccount
@@ -107,28 +106,9 @@ class AccountViewModel : ViewModel() {
             return
         }
 
-        // Check if the selected account has a lock PIN set
-        if (account.lockPin != null) {
-            // The selected account has a PIN set, prompt the user to enter the PIN
-            showPinInputDialog(
-                context,
-                account.lockPin,
-                false,
-                forStartup
-            ) { pin ->
-                if (pin == null) return@showPinInputDialog
-                // Pin is correct, proceed
-                _isAllowedLogin.postValue(true)
-                _selectedKeyIndex.postValue(getAccounts(context).indexOf(account))
-                setAccount(account)
-                MainActivity.reloadAccountEvent(true)
-            }
-        } else {
-            // No PIN set for the selected account, proceed
-            _isAllowedLogin.postValue(true)
-            _selectedKeyIndex.postValue(getAccounts(context).indexOf(account))
-            setAccount(account)
-            MainActivity.reloadAccountEvent(true)
-        }
+        _isAllowedLogin.postValue(true)
+        _selectedKeyIndex.postValue(getAccounts(context).indexOf(account))
+        setAccount(account)
+        MainActivity.reloadAccountEvent(true)
     }
 }

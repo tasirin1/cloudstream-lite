@@ -102,11 +102,10 @@ object BackupUtils {
         AccountManager.ACCOUNT_ID_NAMES,
 
         // Audit-10 #6: the accounts array (DataStoreHelper's
-        // "data_store_helper/account") embeds every profile's
-        // lockPin. Restoring someone else's backup could plant
-        // unknown PINs on all profiles — or strip the owner's
-        // PINs on a shared device. Same reasoning as
-        // biometric_key below.
+        // "data_store_helper/account") is profile identity data.
+        // Restoring someone else's backup could replace the
+        // owner's profiles. Same reasoning as biometric_key
+        // below.
         "data_store_helper/account",
 
         // TODO proper getter for string res keys to ensure that they are updated

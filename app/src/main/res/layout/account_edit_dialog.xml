@@ -98,20 +98,10 @@
             android:hint="@string/default_account"
             android:inputType="text"
             android:nextFocusUp="@id/edit_profile_photo_button_holder"
-            android:nextFocusDown="@id/lockProfileCheckbox"
+            android:nextFocusDown="@id/apply_btt"
             android:requiresFadingEdge="vertical"
             android:textColorHint="?attr/grayTextColor"
             tools:ignore="LabelFor" />
-
-        <CheckBox
-            android:id="@+id/lockProfileCheckbox"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:buttonTint="?attr/textColor"
-            android:nextFocusUp="@id/account_name"
-            android:nextFocusDown="@id/apply_btt"
-            android:text="@string/lock_profile"
-            android:textColor="?attr/grayTextColor" />
 
     </LinearLayout>
 
@@ -130,7 +120,7 @@
             android:layout_width="wrap_content"
             android:layout_alignParentStart="true"
             android:layout_gravity="center_vertical"
-            android:nextFocusUp="@id/lockProfileCheckbox"
+            android:nextFocusUp="@id/account_name"
             android:nextFocusRight="@id/apply_btt"
             android:text="@string/delete" />
 
@@ -140,7 +130,7 @@
             android:layout_width="wrap_content"
             android:layout_gravity="center_vertical|end"
             android:layout_toStartOf="@+id/cancel_btt"
-            android:nextFocusUp="@id/lockProfileCheckbox"
+            android:nextFocusUp="@id/account_name"
             android:nextFocusDown="@id/cancel_btt"
             android:nextFocusLeft="@id/delete_btt"
             android:nextFocusRight="@id/cancel_btt"

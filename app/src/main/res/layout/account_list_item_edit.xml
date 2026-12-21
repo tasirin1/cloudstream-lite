@@ -50,18 +50,6 @@
 
         </androidx.cardview.widget.CardView>
 
-        <ImageView
-            android:id="@+id/lock_icon"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
-            android:layout_gravity="top|end"
-            android:background="@drawable/lock_icon_bg"
-            android:padding="5dp"
-            android:src="@drawable/video_locked"
-            android:visibility="gone"
-            app:tint="@color/white"
-            tools:visibility="visible" />
-
     </FrameLayout>
 
     <TextView
