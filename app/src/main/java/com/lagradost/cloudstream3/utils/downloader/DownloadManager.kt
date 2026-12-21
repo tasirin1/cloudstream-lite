@@ -3073,7 +3073,13 @@ object VideoDownloadManager {
             // actually stop, even during cancellation, so it
             // cannot outlive the download it belongs to.
             withContext(kotlinx.coroutines.NonCancellable) {
-                extractorJob.cancelAndJoin()
+                // Audit-29 B#19: a plugin verifier that ignores
+                // cancellation hung this join forever — the
+                // finished download never released its slot.
+                // Bound the wait; the stray job is detached.
+                kotlinx.coroutines.withTimeoutOrNull(5_000L) {
+                    extractorJob.cancelAndJoin()
+                }
             }
         }
     }
