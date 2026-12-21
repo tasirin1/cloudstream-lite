@@ -870,6 +870,25 @@ class CS3IPlayer : IPlayer {
         private var builtCacheSize: Long = -1L
 
         private fun getCacheOrBuild(context: Context, cacheSize: Long): SimpleCache? {
+            // Slim #11: a disk buffer size of 0 (the
+            // default) means no disk cache. It used to
+            // still build a SimpleCache with a 0-byte
+            // evictor plus its SQLite database provider on
+            // first playback, and wrap every online source
+            // in a CacheDataSource that could never store
+            // anything. Build nothing; if a cache from a
+            // previous non-zero setting is live, release it
+            // so turning the setting off actually frees it.
+            if (cacheSize <= 0) {
+                if (simpleCache != null) {
+                    synchronized(simpleCacheLock) {
+                        simpleCache?.release()
+                        simpleCache = null
+                        builtCacheSize = -1L
+                    }
+                }
+                return null
+            }
             simpleCache?.let { if (builtCacheSize == cacheSize) return it }
             return synchronized(simpleCacheLock) {
                 val existing = simpleCache
@@ -1549,18 +1568,25 @@ class CS3IPlayer : IPlayer {
             .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_MERGE_FRAGMENTED_SIDX)
 
         // Create an online connection with cache for all online sources
-        val dataSourceFactory = if (onlineSource == null) {
+        val dataSourceFactory: DataSource.Factory? = if (onlineSource == null) {
             null
         } else {
             // Audit-7 #27: synchronized build; a failed build
             // leaves the previous reference untouched.
+            // Slim #11: no cache (size 0 or build failure)
+            // means no CacheDataSource wrapper either —
+            // the upstream factory is used directly, which
+            // is the same data path the wrapper fell back to.
             val cache = getCacheOrBuild(context, simpleCacheSize)
 
-            val cacheFactory = CacheDataSource.Factory().apply {
-                cache?.let { setCache(it) }
-                setUpstreamDataSourceFactory(onlineSource)
+            if (cache == null) {
+                onlineSource
+            } else {
+                CacheDataSource.Factory().apply {
+                    setCache(cache)
+                    setUpstreamDataSourceFactory(onlineSource)
+                }
             }
-            cacheFactory
         }
 
         val defaultMediaSourceFactory = if (dataSourceFactory != null) {
