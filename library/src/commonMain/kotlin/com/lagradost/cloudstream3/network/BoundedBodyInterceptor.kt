@@ -115,9 +115,16 @@ class BoundedBodyInterceptor(
 
         override fun contentLength(): Long = delegate.contentLength()
 
-        override fun source(): BufferedSource =
+        // Audit-29 C#17: every source() call minted a fresh
+        // LimitingSource with total=0 over the same delegate,
+        // so alternating reads through two sources each got
+        // their own cap. One shared buffered source.
+        private val buffered: BufferedSource by lazy {
             LimitingSource(delegate.source(), maxBytes, startMark)
                 .buffer()
+        }
+
+        override fun source(): BufferedSource = buffered
     }
 
     private class LimitingSource(
@@ -147,6 +154,14 @@ class BoundedBodyInterceptor(
                 throw IOException("Document body exceeds $maxBytes bytes")
             }
             val read = super.read(sink, minOf(byteCount, allowed))
+            // Audit-29 C#17: a single blocking read could
+            // return long past the deadline and still be
+            // handed to the parser as a timely body.
+            if (startMark.elapsedNow() > MAX_DOCUMENT_TIME) {
+                throw IOException(
+                    "Document body exceeded $MAX_DOCUMENT_TIME"
+                )
+            }
             if (read > 0) {
                 total += read
                 if (total > maxBytes) {
