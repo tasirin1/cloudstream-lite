@@ -238,7 +238,6 @@ object AppContextUtils {
             if (filteredSearchQuality.isNotEmpty()) {
                 return data.filter { item ->
                     val searchQualVal = item.quality //?.ordinal ?: -1
-                    //Log.i("filterSearch", "QuickSearch item => ${item.toJson()}")
                     !filteredSearchQuality.contains(searchQualVal)
                 }
             }
@@ -260,7 +259,6 @@ object AppContextUtils {
                     isHorizontalImages = data.isHorizontalImages,
                     list = data.list.filter { item ->
                         val searchQualVal = item.quality //?.ordinal ?: -1
-                        //Log.i("filterSearch", "QuickSearch item => ${item.toJson()}")
                         !filteredSearchQuality.contains(searchQualVal)
                     }
                 )

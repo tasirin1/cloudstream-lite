@@ -8,6 +8,8 @@ import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
+import com.lagradost.cloudstream3.CommonActivity.activity
+import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainAPI
@@ -22,14 +24,12 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
-import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
 import com.lagradost.cloudstream3.ui.WatchType
-import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_FOCUSED
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchHelper
+import com.lagradost.cloudstream3.ui.search.SearchFragment
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterHomePageListByFilmQuality
-import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterSearchResultByFilmQuality
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadResult
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
@@ -44,6 +44,7 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.getCurrentAccount
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getLastWatched
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getResultWatchState
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos
+import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -121,10 +122,7 @@ class HomeViewModel : ViewModel() {
     private val _currentAccount = MutableLiveData<DataStoreHelper.Account?>()
     val currentAccount: MutableLiveData<DataStoreHelper.Account?> = _currentAccount
 
-    private val _randomItems = MutableLiveData<List<SearchResponse>?>(null)
-    val randomItems: LiveData<List<SearchResponse>?> = _randomItems
-
-    private var currentShuffledList: List<SearchResponse> = listOf()
+    private var currentPreviewList: List<SearchResponse> = listOf()
 
     // Audit-5 #41: autoloadRepo() was removed — its only caller
     // was commented out. (The audit's other two candidates here,
@@ -410,9 +408,9 @@ class HomeViewModel : ViewModel() {
         addJob?.cancel()
         val loadIndex = homeLoadIndex
         addJob = ioSafe {
-            updatePreviewResponses(previewResponses, previewResponsesAdded, currentShuffledList, 1)
+            updatePreviewResponses(previewResponses, previewResponsesAdded, currentPreviewList, 1)
             if (loadIndex == homeLoadIndex) {
-                _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses.toList()))
+                _preview.postValue(Resource.Success((previewResponsesAdded.size < currentPreviewList.size) to previewResponses.toList()))
             }
         }
     }
@@ -426,7 +424,6 @@ class HomeViewModel : ViewModel() {
         repo = APIRepository(api)
 
         _apiName.postValue(repo?.name)
-        _randomItems.postValue(listOf())
         expandable.clear()
 
         if (repo?.hasMainPage != true) {
@@ -500,16 +497,15 @@ class HomeViewModel : ViewModel() {
                                     .distinctBy { it.url }.toList()
 
                             if (currentList.isNotEmpty()) {
-                                val randomItems =
+                                val previewItems =
                                     context?.filterSearchResultByFilmQuality(currentList.shuffled())
                                         ?: currentList.shuffled()
 
-                                _randomItems.postValue(randomItems)
-                                currentShuffledList = randomItems
+                                currentPreviewList = previewItems
                                 updatePreviewResponses(
                                     previewResponses,
                                     previewResponsesAdded,
-                                    randomItems,
+                                    previewItems,
                                     3
                                 )
                             }
@@ -523,13 +519,10 @@ class HomeViewModel : ViewModel() {
                                 )
                             )
                         } else {
-                            _preview.postValue(Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses.toList()))
+                            _preview.postValue(Resource.Success((previewResponsesAdded.size < currentPreviewList.size) to previewResponses.toList()))
                         }
                     }
                 } catch (e: Exception) {
-                    if (generation == homeLoadIndex) {
-                        _randomItems.postValue(emptyList())
-                    }
                     logError(e)
                 }
             }
@@ -604,9 +597,9 @@ class HomeViewModel : ViewModel() {
     }
 
     fun queryTextSubmit(query: String) {
-        QuickSearchFragment.pushSearch(
-            query,
-            repo?.name?.let { arrayOf(it) })
+        // Slim #23: QuickSearch is gone; home search lands on the
+        // normal search screen (all providers, not just this one).
+        activity.navigate(R.id.navigation_search, SearchFragment.newInstance(query))
     }
 
     fun queryTextChange(newText: String) {
@@ -657,30 +650,9 @@ class HomeViewModel : ViewModel() {
 
             val api = getApiFromNameNull(preferredApiName)
             if (preferredApiName == noneApi.name) {
-                // just set to random
+                // no homepage provider
                 if (fromUI) DataStoreHelper.currentHomePage = noneApi.name
                 loadAndCancel(noneApi)
-            } else if (preferredApiName == randomApi.name) {
-                if (!PluginManager.loadedOnlinePlugins && !PluginManager.isSafeMode()) {
-                    // Perf2 #1: random needs every provider, not
-                    // just the startup-loaded home one. Load the
-                    // deferred plugins; afterPluginsLoaded then
-                    // re-runs this with the full provider set.
-                    PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded()
-                    _page.postValue(Resource.Loading())
-                    _apiName.postValue(randomApi.name)
-                } else {
-                    // randomize the api, if none exist like if not loaded or not installed
-                    // then use nothing
-                    val validAPIs = context?.filterProviderByPreferredMedia()
-                    if (validAPIs.isNullOrEmpty()) {
-                        loadAndCancel(noneApi)
-                    } else {
-                        val apiRandom = validAPIs.random()
-                        loadAndCancel(apiRandom)
-                        if (fromUI) DataStoreHelper.currentHomePage = apiRandom.name
-                    }
-                }
             } else if (api == null) {
                 // API is not found aka not loaded or removed, post the loading
                 // progress if waiting for plugins, otherwise nothing

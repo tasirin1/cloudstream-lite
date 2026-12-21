@@ -16,7 +16,6 @@ import androidx.compose.ui.res.stringResource
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.actions.VideoClickActionHolder
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
 import com.lagradost.cloudstream3.ui.settings.SettingsFragment.Companion.getFolderSize
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
@@ -82,24 +81,6 @@ object SettingsPlayerScreen : SearchableSettings {
                         entries = players,
                     ),
 
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(R.string.source_priority),
-                        subtitle = stringResource(R.string.source_priority_help),
-                        icon = painterResource(R.drawable.ic_baseline_people_24),
-                        onClick = {
-                            ioSafe {
-                                val defaultSources = QualityProfileDialog.getAllDefaultSources()
-                                val activity = activity ?: return@ioSafe
-                                activity.runOnUiThread {
-                                    QualityProfileDialog(
-                                        activity,
-                                        R.style.DialogFullscreenPlayer,
-                                        defaultSources,
-                                    ).show()
-                                }
-                            }
-                        }),
-
                     Preference.PreferenceItem.SwitchPreference(
                         preference = settings.player.resizeEnabled,
                         title = stringResource(R.string.player_size_settings),
@@ -112,13 +93,6 @@ object SettingsPlayerScreen : SearchableSettings {
                         title = stringResource(R.string.eigengraumode_settings),
                         subtitle = stringResource(R.string.speed_setting_summary),
                         icon = painterResource(R.drawable.ic_baseline_speed_24),
-                    ),
-
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.player.compressorEnabled,
-                        title = stringResource(R.string.compressor_setting),
-                        subtitle = stringResource(R.string.compressor_setting_summary),
-                        icon = painterResource(R.drawable.ic_compressor_24),
                     ),
 
                     Preference.PreferenceItem.SwitchPreference(

@@ -245,23 +245,6 @@
         app:popEnterAnim="@anim/enter_anim"
         app:popExitAnim="@anim/exit_anim" />
 
-    <action
-        android:id="@+id/global_to_navigation_quick_search"
-        app:destination="@id/navigation_quick_search"
-        app:enterAnim="@anim/enter_anim"
-        app:exitAnim="@anim/exit_anim"
-        app:popEnterAnim="@anim/enter_anim"
-        app:popExitAnim="@anim/exit_anim">
-        <argument
-            android:name="mainapi"
-            android:defaultValue="true"
-            app:argType="boolean" />
-        <argument
-            android:name="autosearch"
-            android:defaultValue="@null"
-            app:argType="string" />
-    </action>
-
     <fragment
         android:id="@+id/navigation_home"
         android:name="com.lagradost.cloudstream3.ui.home.HomeFragment"
@@ -271,13 +254,6 @@
         app:popEnterAnim="@anim/enter_anim"
         app:popExitAnim="@anim/exit_anim"
         tools:layout="@layout/fragment_home">
-        <action
-            android:id="@+id/action_navigation_home_to_navigation_quick_search"
-            app:destination="@id/navigation_quick_search"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
     </fragment>
 
     <fragment
@@ -400,17 +376,6 @@
 
 
     <fragment
-        android:id="@+id/navigation_quick_search"
-        android:name="com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment"
-        android:layout_height="match_parent"
-        android:label="@string/search"
-        app:enterAnim="@anim/enter_anim"
-        app:exitAnim="@anim/exit_anim"
-        app:popEnterAnim="@anim/enter_anim"
-        app:popExitAnim="@anim/exit_anim"
-        tools:layout="@layout/quick_search" />
-
-    <fragment
         android:id="@+id/navigation_download_child"
         android:name="com.lagradost.cloudstream3.ui.download.DownloadChildFragment"
         android:layout_height="match_parent"
@@ -457,13 +422,6 @@
         app:popExitAnim="@anim/exit_anim"
         tools:layout="@layout/fragment_result_swipe">
         <action
-            android:id="@+id/action_navigation_results_phone_to_navigation_quick_search"
-            app:destination="@id/navigation_quick_search"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
-        <action
             android:id="@+id/action_navigation_results_phone_to_navigation_player"
             app:destination="@id/navigation_player"
             app:enterAnim="@anim/enter_anim"
@@ -482,13 +440,6 @@
         app:popExitAnim="@anim/exit_anim"
         tools:layout="@layout/fragment_result_swipe">
         <action
-            android:id="@+id/action_navigation_results_tv_to_navigation_quick_search"
-            app:destination="@id/navigation_quick_search"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
-        <action
             android:id="@+id/action_navigation_results_tv_to_navigation_player"
             app:destination="@id/navigation_player"
             app:enterAnim="@anim/enter_anim"
@@ -506,13 +457,6 @@
         app:popEnterAnim="@anim/enter_anim"
         app:popExitAnim="@anim/exit_anim"
         tools:layout="@layout/fragment_result_swipe">
-        <action
-            android:id="@+id/action_navigation_results_to_navigation_quick_search"
-            app:destination="@id/navigation_quick_search"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
         <action
             android:id="@+id/action_navigation_results_to_navigation_player"
             app:destination="@id/navigation_player"

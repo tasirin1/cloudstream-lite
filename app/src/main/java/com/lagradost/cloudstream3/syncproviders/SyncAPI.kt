@@ -1,7 +1,6 @@
 package com.lagradost.cloudstream3.syncproviders
 
 import androidx.annotation.WorkerThread
-import com.lagradost.cloudstream3.ActorData
 import com.lagradost.cloudstream3.NextAiring
 import com.lagradost.cloudstream3.Score
 import com.lagradost.cloudstream3.SearchQuality
@@ -120,7 +119,6 @@ abstract class SyncAPI : AuthAPI() {
         var recommendations: List<SyncSearchResult>? = null,
         var nextSeason: SyncSearchResult? = null,
         var prevSeason: SyncSearchResult? = null,
-        var actors: List<ActorData>? = null,
     )
 
     data class Page(

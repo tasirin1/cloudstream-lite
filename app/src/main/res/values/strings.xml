@@ -2,7 +2,6 @@
 <!--https://newbedev.com/concatenate-multiple-strings-in-xml--><resources>
     <!-- FORMAT MIGHT TRANSLATE, WILL CAUSE CRASH IF APPLIED WRONG -->
     <string name="app_dub_sub_episode_text_format" formatted="true">%1$s Ep %2$d</string>
-    <string name="cast_format" formatted="true">Cast: %s</string>
     <string name="next_episode_format" formatted="true">Episode %d will be released in</string>
     <string name="next_season_episode_format" formatted="true">Season %1$d Episode %2$d will be released in</string>
     <string name="next_episode_time_day_format" formatted="true">%1$dd %2$dh %3$dm</string>
@@ -35,7 +34,6 @@
     <string name="download_queue">Download queue</string>
     <string name="title_settings">Settings</string>
     <string name="search_hint">Search…</string>
-    <string name="search_hint_site" formatted="true">Search %s…</string>
     <string name="speech_recognition_unavailable">Speech recognition is not available</string>
     <string name="begin_speaking">Begin Speaking…</string>
     <string name="no_data">No Data</string>
@@ -161,7 +159,6 @@
     <string name="advanced_search">Advanced Search</string>
     <string name="advanced_search_des">Gives you the search results separated by provider</string>
     <string name="show_player_metadata_overlay">Show Player Metadata Overlay</string>
-    <string name="show_cast_in_details">Show cast panel</string>
     <string name="pref_filter_search_quality">Hide selected video quality in search results</string>
     <string name="automatic_plugin_updates">Automatic plugin updates</string>
     <string name="redo_setup_process">Redo setup process</string>
@@ -298,8 +295,6 @@
     <string name="category_general">General</string>
     <string name="tv_layout_clock_settings">Show real time clock</string>
     <string name="tv_layout_clock_settings_des">Show a real time clock at the top of the screen. Applies to the homepage and player</string>
-    <string name="random_button_settings">Random Button</string>
-    <string name="random_button_settings_desc">Show random button on Homepage and Library</string>
     <string name="provider_lang_settings">Extension languages</string>
     <string name="app_layout">App Layout</string>
     <string name="preferred_media_settings">Preferred media</string>
@@ -360,11 +355,7 @@
     <string name="player_load_subtitles_online">Load from Internet</string>
     <string name="player_load_one_subtitle_online">Load first available</string>
     <string name="downloaded_file">Downloaded file</string>
-    <string name="actor_main">Main</string>
-    <string name="actor_supporting">Supporting</string>
-    <string name="actor_background">Background</string>
     <string name="home_source">Source</string>
-    <string name="home_random">Random</string>
     <string name="coming_soon">Coming soon…</string>
     <string name="quality_cam">Cam</string>
     <string name="quality_cam_rip">CamRip</string>
@@ -437,19 +428,6 @@
     <string name="download_all_plugins_from_repo">Warning: CloudStream does not take any responsibility for using third-party extensions and does not provide any support for them!</string>
     <string name="single_plugin_disabled" formatted="true">%s (Disabled)</string>
     <string name="tracks">Tracks</string>
-    <string name="compressor">Compressor</string>
-    <string name="compressor_setting">Dynamic Range Compressor</string>
-    <string name="compressor_setting_summary">Show compressor controls in the player (helps balance loud/quiet audio)</string>
-    <string name="compressor_on">On</string>
-    <string name="compressor_on_format">On · %1$d dB / +%2$d dB</string>
-    <string name="compressor_off">Off</string>
-    <string name="compressor_preset_light">Light</string>
-    <string name="compressor_preset_dialog">Dialogue Boost</string>
-    <string name="compressor_preset_heavy">Heavy</string>
-    <string name="compressor_threshold_label">Threshold: %d dB</string>
-    <string name="compressor_makeup_label">Makeup Gain: +%d dB</string>
-    <string name="compressor_threshold_hint">Sounds louder than %d dB get turned down</string>
-    <string name="compressor_makeup_hint">Turns up the overall volume by +%d dB</string>
     <string name="audio_tracks">Audio tracks</string>
     <string name="video_tracks">Video tracks</string>
     <string name="restart">Restart</string>
@@ -526,33 +504,9 @@
     <string name="revert">Revert</string>
     <string name="subscription_list_name">Subscribed</string>
     <string name="unsubscribe_confirm">Remove this show from your subscriptions?</string>
-    <string name="profile_number">Profile %d</string>
-    <string name="profile_settings">Profile settings</string>
-    <string name="profile_hide_negative_sources">Hide sources with a negative priority</string>
-    <string name="profile_hide_error_sources">Hide sources with errors</string>
-    <plurals name="links_hidden">
-        <item quantity="one">%d hidden link</item>
-        <item quantity="other">%d hidden links</item>
-    </plurals>
-    <string name="wifi">Wi-Fi</string>
-    <string name="mobile_data">Mobile data</string>
-    <string name="set_default">Set default</string>
     <string name="use">Use</string>
     <string name="edit">Edit</string>
-    <string name="source_priority">Source priority</string>
-    <string name="source_priority_help">Decide how video sources should be sorted in the player</string>
     <string name="help">Help</string>
-    <string name="quality_profile_help">
-        Here you can change how the sources are ordered. If a video has a higher priority it will appear higher in the source selection.
-        The sum of the source priority and the quality priority is the video priority.
-        \n\nSource A: 3
-        \nQuality B: 7
-        \nWill have a combined video priority of 10.
-
-        \n\nNOTE: If the sum is 10 or more the player will automatically skip loading when that link is loaded!
-    </string>
-    <string name="qualities">Qualities</string>
-    <string name="profile_background_des">Profile background</string>
     <string name="unable_to_inflate">UI was unable to be created correctly, this is a MAJOR BUG and should be reported immediately %s</string>
     <string name="favorites_list_name">Favorites</string>
     <string name="favorite_added">%s added to favorites</string>

@@ -103,11 +103,6 @@ object SettingsUIScreen : SearchableSettings {
                         icon = painterResource(R.drawable.search_icon)
                     ),
                     Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.castEnabled,
-                        title = stringResource(R.string.show_cast_in_details),
-                        icon = painterResource(R.drawable.face_24px)
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.ui.showMetadataOverlay,
                         title = stringResource(R.string.show_player_metadata_overlay),
                         icon = painterResource(R.drawable.metadata_overlay_icon)
@@ -118,12 +113,6 @@ object SettingsUIScreen : SearchableSettings {
                         subtitle = stringResource(R.string.tv_layout_clock_settings_des),
                         icon = painterResource(R.drawable.ic_baseline_clock_24),
                         enabled = isLayout(TV),
-                    ),
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.ui.randomButtonEnabled,
-                        title = stringResource(R.string.random_button_settings),
-                        subtitle = stringResource(R.string.random_button_settings_desc),
-                        icon = painterResource(R.drawable.shuffle_24px)
                     ),
                     Preference.PreferenceItem.ListPreference(
                         preference = settings.ui.confirmExit,

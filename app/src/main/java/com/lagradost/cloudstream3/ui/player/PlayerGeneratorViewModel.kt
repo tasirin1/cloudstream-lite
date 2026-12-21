@@ -10,9 +10,6 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.launchSafe
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safeApiCall
-import com.lagradost.cloudstream3.ui.player.source_priority.ProfileSettings
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
@@ -24,13 +21,11 @@ import kotlinx.collections.immutable.PersistentSet
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentList
-import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.jetbrains.annotations.Contract
-import java.util.concurrent.ConcurrentHashMap
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 
 typealias VideoLink = Pair<ExtractorLink?, ExtractorUri?>
@@ -46,8 +41,6 @@ data class GeneratorState(
 
 data class DisplayLink(
     val link: VideoLink,
-    // If the link should be displayed and used by the player
-    val shouldUseLink: Boolean,
     val priority: Int
 )
 
@@ -57,7 +50,6 @@ data class DisplayLink(
 data class VideoState(
     val subtitles: PersistentSet<SubtitleData> = persistentSetOf(),
     val links: PersistentSet<VideoLink> = persistentSetOf(),
-    val erroredLinks: PersistentSet<VideoLink> = persistentSetOf(),
     val stamps: PersistentList<VideoSkipStamp> = persistentListOf(),
     val loading: Resource<Unit> = Resource.Loading(),
     val generatorState: GeneratorState? = null,
@@ -68,69 +60,39 @@ data class VideoState(
      *
      * sortedBy is not exactly expensive, but each hasNextMirror does it again, so this alleviates unnecessary recomputation
      * */
-    private val sortedLinks: ConcurrentHashMap<Int, List<DisplayLink>> = ConcurrentHashMap()
-
-    /**
-     * The cache is guaranteed to be up to date link-wise due to the immutable links.
-     * However, hideNegativeSources and hideErrorSources could be updated, which requires clearing the cache.
-     */
-    fun clearSortedLinksCache() = sortedLinks.clear()
-
-    private fun hasLinkErrored(link: VideoLink): Boolean {
-        // Audit-14 #19: erroredLinks is a PersistentSet — the
-        // old any{} scan made every sortLinks() call linear in
-        // the errored count for EVERY link.
-        return link in erroredLinks
-    }
+    @Volatile
+    private var sortedLinksCache: List<DisplayLink>? = null
 
     /**
      * Audit-14 #19: copy() re-initializes body properties, so
      * the sorted-links cache died on every state copy — each
      * arriving subtitle/stamp re-sorted the full link list.
-     * Copies that do not touch links/erroredLinks (the sort
-     * inputs) may inherit the cache; link-changing copies
-     * deliberately start empty.
+     * Copies that do not touch links (the sort input) may
+     * inherit the cache; link-changing copies deliberately
+     * start empty.
      */
     private fun inheritSortedLinksCache(newState: VideoState): VideoState {
-        newState.sortedLinks.putAll(this.sortedLinks)
+        newState.sortedLinksCache = this.sortedLinksCache
         return newState
     }
 
-    private fun VideoLink.toDisplayLink(
-        qualityProfile: Int,
-        hideNegativeSources: Boolean,
-        hideErrorSources: Boolean
-    ): DisplayLink {
-        val priority = getLinkPriority(qualityProfile, this.first)
-        val shouldHideLink =
-            (hideNegativeSources && priority < 0) || (hideErrorSources && hasLinkErrored(this))
-        val displayLink = DisplayLink(this, !shouldHideLink, priority)
-
-        return displayLink
-    }
-
-    // Modifying sortedLinks is not considered a "visible" side effect, and rerunning it does not change the result
+    // Modifying the cache is not considered a "visible" side effect, and rerunning it does not change the result
     // It is by all standards, idempotent and by extension also pure as it has no "visible" side effect
-    /** Returns .links in the sorted order according to the qualityProfile.
+    /** Returns .links sorted highest quality first (Slim #23:
+     * quality-only, no source-priority profiles).
      * Use .links if order is not needed */
     @Contract(pure = true)
-    fun sortLinks(qualityProfile: Int): List<DisplayLink> {
-        sortedLinks[qualityProfile]?.let {
+    fun sortLinks(): List<DisplayLink> {
+        sortedLinksCache?.let {
             return it
         }
 
-        val hideNegativeSources =
-            QualityDataHelper.getProfileSetting(qualityProfile, ProfileSettings.HideNegativeSources)
-        val hideErrorSources =
-            QualityDataHelper.getProfileSetting(qualityProfile, ProfileSettings.HideErrorSources)
-
         return links.map { link ->
-            // negative because we want to sort highest quality first
-            link.toDisplayLink(qualityProfile, hideNegativeSources, hideErrorSources)
+            DisplayLink(link, getLinkPriority(link.first))
         }.sortedBy {
             // negative because we want to sort highest quality first
             -it.priority
-        }.also { value -> sortedLinks[qualityProfile] = value }
+        }.also { value -> sortedLinksCache = value }
     }
 
     // Audit-14 #61: eight add/set overloads that no caller
@@ -178,11 +140,6 @@ data class VideoState(
     fun set(items: Collection<VideoSkipStamp>): VideoState =
         inheritSortedLinksCache(copy(stamps = items.toPersistentList()))
 
-    @Contract(pure = true)
-    fun addError(item: VideoLink): VideoState = copy(erroredLinks = erroredLinks.add(item))
-
-    @Contract(pure = true)
-    fun setError(items: Collection<VideoLink>): VideoState = copy(erroredLinks = items.toPersistentSet())
 }
 
 data class VideoLive<T>(

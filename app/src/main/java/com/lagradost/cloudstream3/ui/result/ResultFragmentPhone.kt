@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -22,8 +21,6 @@ import androidx.core.widget.doOnTextChanged
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.discord.panels.OverlappingPanelsLayout
-import com.discord.panels.PanelState
-import com.discord.panels.PanelsChildGestureRegionObserver
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.lagradost.cloudstream3.APIHolder
@@ -49,13 +46,12 @@ import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_ACTION_DOWNLOAD
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_ACTION_LONG_CLICK
 import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
-import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultFragment.getStoredData
 import com.lagradost.cloudstream3.ui.result.ResultFragment.updateUIEvent
 import com.lagradost.cloudstream3.ui.search.SearchAdapter
 import com.lagradost.cloudstream3.ui.search.SearchHelper
+import com.lagradost.cloudstream3.ui.search.SearchFragment
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
 import com.lagradost.cloudstream3.ui.settings.SettingsGeneral.Companion.pickDownloadPath
 import com.lagradost.cloudstream3.ui.settings.utils.getChooseFolderLauncher
@@ -65,7 +61,6 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.openBrowser
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BatteryOptimizationChecker.openBatteryOptimizationSettings
-import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialogInstant
@@ -75,6 +70,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
+import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.popCurrentPage
 import com.lagradost.cloudstream3.utils.UIHelper.populateChips
 import com.lagradost.cloudstream3.utils.UIHelper.popupMenuNoIconsAndNoStringRes
@@ -95,13 +91,6 @@ import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.APP_STR
 open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     BindingCreator.Inflate(FragmentResultSwipeBinding::inflate)
 ) {
-    private val gestureRegionsListener =
-        object : PanelsChildGestureRegionObserver.GestureRegionsListener {
-            override fun onGestureRegionsUpdate(gestureRegions: List<Rect>) {
-                binding?.resultOverlappingPanels?.setChildGestureRegions(gestureRegions)
-            }
-        }
-
     /** Queue of pending actions that is deferred to after a custom path is set */
     private val pendingPathActions = ConcurrentLinkedDeque<Pair<Int, ResultEpisode>>()
 
@@ -179,22 +168,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         fixSystemBarsPadding(view)
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        PanelsChildGestureRegionObserver.Provider.get().apply {
-            resultBinding?.resultCastItems?.let { register(it) }
-        }
-    }
-
     override fun onDestroyView() {
-        PanelsChildGestureRegionObserver.Provider.get().let { obs ->
-            resultBinding?.resultCastItems?.let {
-                obs.unregister(it)
-            }
-
-            obs.removeGestureRegionsUpdateListener(gestureRegionsListener)
-        }
-
         updateUIEvent -= ::updateUI
         resultBinding?.resultScroll?.setOnClickListener(null)
         resultBinding = null
@@ -261,16 +235,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         afterPluginsLoadedEvent += ::reloadViewModel
         activity?.setNavigationBarColorCompat(R.attr.primaryBlackBackground)
         super.onResume()
-        PanelsChildGestureRegionObserver.Provider.get()
-            .addGestureRegionsUpdateListener(gestureRegionsListener)
     }
 
     override fun onStop() {
         afterPluginsLoadedEvent -= ::reloadViewModel
-        // Audit-26 #38: added on every onResume but only removed
-        // onDestroyView — duplicates accumulated per resume.
-        PanelsChildGestureRegionObserver.Provider.get()
-            .removeGestureRegionsUpdateListener(gestureRegionsListener)
         super.onStop()
     }
 
@@ -309,24 +277,14 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         syncModel.addFromUrl(storedData.url)
         val api = APIHolder.getApiFromNameNull(storedData.apiName)
 
-        // This may not be 100% reliable, and may delay for small period
-        // before resultCastItems will be scrollable again, but this does work
-        // most of the time.
-        binding.resultOverlappingPanels.registerEndPanelStateListeners(
-            object : OverlappingPanelsLayout.PanelStateListener {
-                override fun onPanelStateChange(panelState: PanelState) {
-                    PanelsChildGestureRegionObserver.Provider.get().apply {
-                        resultBinding?.resultCastItems?.let { register(it) }
-                    }
-                }
-            }
-        )
-
         // ===== ===== =====
 
         binding.resultSearch.isGone = storedData.name.isBlank()
         binding.resultSearch.setOnClickListener {
-            QuickSearchFragment.pushSearch(activity, storedData.name)
+            activity.navigate(
+                R.id.navigation_search,
+                SearchFragment.newInstance(storedData.name)
+            )
         }
 
         resultBinding?.apply {
@@ -340,14 +298,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 )
             }
 
-            resultCastItems.setLinearListLayout(
-                isHorizontal = true,
-                nextLeft = FOCUS_SELF,
-                nextRight = FOCUS_SELF
-            )
-            
-            resultCastItems.setRecycledViewPool(ActorAdaptor.sharedPool)
-            resultCastItems.adapter = ActorAdaptor()
             resultEpisodes.setRecycledViewPool(EpisodeAdapter.sharedPool)
             resultEpisodes.adapter =
                 EpisodeAdapter(
@@ -537,23 +487,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 if (episodes is Resource.Success) {
                     (resultEpisodes.adapter as? EpisodeAdapter)?.submitList(episodes.value)
 
-                    // Show quality dialog with all sources
-                    resultBatchDownloadButton.setOnLongClickListener {
-                        ioSafe {
-                            val defaultSources = QualityProfileDialog.getAllDefaultSources()
-                            val activity = activity ?: return@ioSafe
-                            activity.runOnUiThread {
-                                QualityProfileDialog(
-                                    activity,
-                                    R.style.DialogFullscreenPlayer,
-                                    defaultSources,
-                                ).show()
-                            }
-                        }
-
-                        true
-                    }
-
                     resultBatchDownloadButton.setOnClickListener { view ->
                         // Audit-28 #9: first/last of the displayed
                         // list is not the range — descending sort
@@ -668,9 +601,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         observe(viewModel.page) { data ->
             if (data == null) return@observe
             resultBinding?.apply {
-                PanelsChildGestureRegionObserver.Provider.get().apply {
-                    register(resultCastItems)
-                }
                 (data as? Resource.Success)?.value?.let { d ->
                     resultVpn.setText(d.vpnText)
                     resultInfo.setText(d.metaText)
@@ -683,7 +613,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultMetaRating.setText(d.ratingText)
                     resultMetaStatus.setText(d.onGoingText)
                     resultMetaContentRating.setText(d.contentRatingText)
-                    resultCastText.setText(d.actorsText)
                     resultNextAiring.setText(d.nextAiringEpisode)
                     resultNextAiringTime.setText(d.nextAiringDate)
                     resultPoster.loadImage(d.posterImage, headers = d.posterHeaders) {
@@ -731,16 +660,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultComingSoon.isVisible = d.comingSoon
                     resultDataHolder.isGone = d.comingSoon
 
-                    val prefs =
-                        androidx.preference.PreferenceManager.getDefaultSharedPreferences(root.context)
-                    val showCast = prefs.getBoolean(
-                        root.context.getString(R.string.show_cast_in_details_key),
-                        true
-                    )
-
-                    resultCastItems.isGone = !showCast || d.actors.isNullOrEmpty()
-                    (resultCastItems.adapter as? ActorAdaptor)?.submitList(if (showCast) d.actors else emptyList())
-
                     if (d.contentRatingText == null) {
                         // If there is no rating to display, we don't want an empty gap
                         resultMetaContentRating.width = 0
@@ -767,7 +686,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     binding.apply {
                         resultSearch.isGone = d.title.isBlank()
                         resultSearch.setOnClickListener {
-                            QuickSearchFragment.pushSearch(activity, d.title)
+                            activity.navigate(
+                                R.id.navigation_search,
+                                SearchFragment.newInstance(d.title)
+                            )
                         }
 
                         resultShare.setOnClickListener {
@@ -1173,15 +1095,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 resume.result
             )
         )
-    }
-
-    override fun onPause() {
-        super.onPause()
-        // Audit-3 #25: this used to ADD the gesture listener again
-        // (onResume already adds it), stacking one registration per
-        // pause/resume cycle until onDestroyView.
-        PanelsChildGestureRegionObserver.Provider.get()
-            .removeGestureRegionsUpdateListener(gestureRegionsListener)
     }
 
     private fun setRecommendations(rec: List<SearchResponse>?, validApiName: String?) {

@@ -34,12 +34,10 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.services.DownloadQueueService
 import com.lagradost.cloudstream3.services.VideoDownloadService
-import com.lagradost.cloudstream3.sortUrls
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP_DOWNLOAD
 import com.lagradost.cloudstream3.ui.player.RepoLinkGenerator
 import com.lagradost.cloudstream3.ui.player.SubtitleData
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
+import com.lagradost.cloudstream3.ui.player.getLinkPriority
 import com.lagradost.cloudstream3.ui.result.ExtractorSubtitleLink
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment
@@ -3690,16 +3688,8 @@ object VideoDownloadManager {
                     downloadEpisodeWithoutLinks()
                 } else if (downloadQueueWrapper.downloadItem?.links != null) {
                     downloadEpisodeWithLinks(
-                        // Audit-26 #25: provided mirrors were
-                        // sorted highest-quality-first (sortUrls),
-                        // ignoring the user's download quality
-                        // profile that the link-loading path
-                        // honours — a profile capped at 720p still
-                        // downloaded the 4K mirror first.
                         sortedLinksForDownload(
                             downloadQueueWrapper.downloadItem.links
-                        ) ?: sortUrls(
-                            downloadQueueWrapper.downloadItem.links.toSet()
                         ),
                         downloadQueueWrapper.downloadItem.subs
                     )
@@ -3707,23 +3697,17 @@ object VideoDownloadManager {
             }
         }
 
-        // Audit-26 #25: order mirrors by the download quality
-        // profile (quality + source priority), shared by the
-        // provided-links and loaded-links paths. Null when no
-        // Download profile exists; callers decide the fallback.
-        // HLS variant selection inside a master playlist
-        // honours link.quality in M3u8Helper.hslLazy.
+        // Slim #23: order mirrors by quality only (the download
+        // quality profile is gone), shared by the provided-links
+        // and loaded-links paths. HLS variant selection inside a
+        // master playlist honours link.quality in
+        // M3u8Helper.hslLazy.
         private fun sortedLinksForDownload(
             links: Collection<ExtractorLink>
-        ): List<ExtractorLink>? {
-            val profile = QualityDataHelper.getProfiles().firstOrNull {
-                it.types.contains(
-                    QualityDataHelper.QualityProfileType.Download
-                )
-            } ?: return null
+        ): List<ExtractorLink> {
             return links.sortedBy { link ->
                 // Negative, because the highest priority should be first
-                -getLinkPriority(profile.id, link)
+                -getLinkPriority(link)
             }
         }
 
@@ -3962,12 +3946,7 @@ object VideoDownloadManager {
                 }
             }
 
-            // Audit-3 #10: no Download profile must fail
-            // cleanly instead of leaving a zombie instance.
-            val sortedLinks = sortedLinksForDownload(currentLinks) ?: run {
-                isFailed = true
-                return
-            }
+            val sortedLinks = sortedLinksForDownload(currentLinks)
 
             downloadEpisodeWithLinks(
                 sortedLinks,

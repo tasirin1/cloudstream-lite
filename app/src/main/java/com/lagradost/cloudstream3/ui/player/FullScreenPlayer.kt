@@ -4,7 +4,6 @@ import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
-import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import android.content.Context
 import android.content.DialogInterface
 import android.content.pm.ActivityInfo
@@ -48,12 +47,10 @@ import com.lagradost.cloudstream3.databinding.SpeedDialogBinding
 import com.lagradost.cloudstream3.databinding.SubtitleOffsetBinding
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer.Companion.subsProvidersIsActive
-import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
-import com.lagradost.cloudstream3.utils.AppContextUtils.isUsingMobileData
 import com.lagradost.cloudstream3.utils.AppContextUtils.shouldShowPlayerMetadata
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
@@ -91,13 +88,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     // Audit-15 #11: that removal also orphaned the flag's
     // `private set` accessor, which then attached itself to
     // metadataVisibilityToken above — removed.
-
-    /**
-     * Default profile 1
-     * Decides how links should be sorted based on a priority system.
-     * This will be set in runtime based on settings.
-     **/
-    protected var currentQualityProfile = 1
 
     protected var androidTVInterfaceOffSeekTime = 10000L
     protected var androidTVInterfaceOnSeekTime = 30000L
@@ -163,16 +153,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 autoHide()
             }
         }
-    protected var selectCompressorDialog: Dialog? = null
-        set(value) {
-            val prevField = field
-            field = value
-            if (value == null && prevField != null) {
-                autoHide()
-            }
-        }
-    protected var playBackCompressorEnabled = false
-
     /** Checks if any top level dialog is open and showing */
     fun isDialogOpen() = isSelectDialogOpen() || isShowingEpisodeOverlay
 
@@ -183,7 +163,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 || selectTrackDialog?.isShowing == true
                 || selectSpeedDialog?.isShowing == true
                 || selectSubtitlesDialog?.isShowing == true
-                || selectCompressorDialog?.isShowing == true
 
     private fun scheduleMetadataVisibility() {
         val metadataScrim = playerBinding?.playerMetadataScrim ?: return
@@ -250,7 +229,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         selectTrackDialog?.dismissSafe(activity)
         selectSpeedDialog?.dismissSafe(activity)
         selectSubtitlesDialog?.dismissSafe(activity)
-        selectCompressorDialog?.dismissSafe(activity)
         playerHostView?.releaseOverlayLayoutListener()
         playerBinding = null
         super.onDestroyView()
@@ -734,286 +712,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         val dialog = builder.create()
         this.selectSpeedDialog = dialog
         dialog.show()
-    }
-
-    // getColorStateList(index) on a TypedArray built from a raw intArrayOf(...) can't be
-    // statically verified by lint as a styleable resource index (it isn't tied to an
-    // <declare-styleable>), so it always flags a false-positive ResourceType error here —
-    // this is the standard, expected suppression for this obtainStyledAttributes pattern.
-    @SuppressLint("ResourceType")
-    private fun showCompressorDialog() {
-        val act = activity ?: return
-        val compressor = (player as? CS3IPlayer)?.compressor ?: return
-
-        // Always restore — CS3IPlayer is recreated between videos
-        restoreCompressorSettings()
-
-        // Snapshot for Cancel revert
-        data class Snap(val enabled: Boolean, val threshold: Float, val makeupGain: Float)
-        val snap = Snap(compressor.enabled, compressor.threshold, compressor.makeupGain)
-
-        val binding = com.lagradost.cloudstream3.databinding.CompressorDialogBinding
-            .inflate(android.view.LayoutInflater.from(act))
-
-        // ── Visual update helpers ──────────────────────────────────────────
-        fun updateCurrentLabel() {
-            binding.compressorCurrentLabel.text = if (compressor.enabled) {
-                act.getString(
-                    R.string.compressor_on_format,
-                    compressor.threshold.toInt(),
-                    compressor.makeupGain.toInt()
-                )
-            } else {
-                act.getString(R.string.compressor_off)
-            }
-        }
-
-        fun updateThresholdLabel() {
-            binding.compressorThresholdLabel.text =
-                act.getString(R.string.compressor_threshold_label, compressor.threshold.toInt())
-        }
-
-        fun updateMakeupLabel() {
-            binding.compressorMakeupLabel.text =
-                act.getString(R.string.compressor_makeup_label, compressor.makeupGain.toInt())
-        }
-
-        // Short, plain-language explanation of what each slider does, updated live —
-        // same idea as the "Use this if the subtitles are shown X ms too late" hint.
-        fun updateThresholdHint() {
-            binding.compressorThresholdHint.text =
-                act.getString(R.string.compressor_threshold_hint, compressor.threshold.toInt())
-        }
-
-        fun updateMakeupHint() {
-            binding.compressorMakeupHint.text =
-                act.getString(R.string.compressor_makeup_hint, compressor.makeupGain.toInt())
-        }
-
-        // Audit-14 #57: the two button styles resolve to the
-        // same two ColorStateLists every time — the sync
-        // functions below run on every slider tick and used to
-        // re-run obtainStyledAttributes per button per tick.
-        // Resolve each style once per dialog.
-        val compressorButtonStyleCache =
-            mutableMapOf<Int, Pair<android.content.res.ColorStateList?, android.content.res.ColorStateList?>>()
-
-        fun applyCompressorButtonStyle(
-            btn: com.google.android.material.button.MaterialButton,
-            active: Boolean
-        ) {
-            val ctx = context ?: return
-            val styleAttr = if (active) R.style.WhiteButton else R.style.BlackButton
-            val (bg, fg) = compressorButtonStyleCache.getOrPut(styleAttr) {
-                val ta = ctx.obtainStyledAttributes(
-                    styleAttr,
-                    intArrayOf(
-                        com.google.android.material.R.attr.backgroundTint,
-                        android.R.attr.textColor,
-                    )
-                )
-                val resolved = ta.getColorStateList(0) to ta.getColorStateList(1)
-                ta.recycle()
-                resolved
-            }
-            btn.backgroundTintList = bg
-            fg?.let { btn.setTextColor(it) }
-        }
-
-        // WhiteButton = selected/active, BlackButton = unselected — same as speed presets
-        fun syncEnableButtons() {
-            listOf(
-                binding.compressorEnableBtt to compressor.enabled,
-                binding.compressorDisableBtt to !compressor.enabled,
-            ).forEach { (btn, active) ->
-                applyCompressorButtonStyle(btn, active)
-            }
-            updateCurrentLabel()
-        }
-
-        // ── Presets — declared before the sliders so their listeners can call
-        //    syncPresetButtons(matchingPresetButton()) to keep the highlight accurate ──
-        val allPresets = listOf(
-            binding.compressorPresetLight,
-            binding.compressorPresetDialog,
-            binding.compressorPresetHeavy,
-        )
-
-        fun syncPresetButtons(active: com.google.android.material.button.MaterialButton?) {
-            allPresets.forEach { btn ->
-                applyCompressorButtonStyle(btn, btn == active)
-            }
-        }
-
-        // Figures out which preset (if any) matches the current values, so the
-        // correct button stays highlighted when the dialog is reopened, instead
-        // of always resetting to "none selected".
-        fun matchingPresetButton(): com.google.android.material.button.MaterialButton? = when {
-            compressor.threshold == -18f && compressor.makeupGain == 4f -> binding.compressorPresetLight
-            compressor.threshold == -24f && compressor.makeupGain == 12f -> binding.compressorPresetDialog
-            compressor.threshold == -30f && compressor.makeupGain == 16f -> binding.compressorPresetHeavy
-            else -> null
-        }
-
-        fun applyPreset(
-            threshold: Float,
-            makeup: Float,
-            activeBtn: com.google.android.material.button.MaterialButton
-        ) {
-            compressor.threshold = threshold
-            compressor.makeupGain = makeup
-            binding.compressorThresholdBar.value = threshold.coerceIn(-30f, 0f)
-            binding.compressorRatioBar.value = makeup.coerceIn(0f, 24f)
-            updateThresholdLabel()
-            updateMakeupLabel()
-            updateThresholdHint()
-            updateMakeupHint()
-            updateCurrentLabel()
-            syncPresetButtons(activeBtn)
-        }
-
-        // ── Restore UI to current compressor state ─────────────────────────
-        binding.compressorThresholdBar.value = compressor.threshold.coerceIn(-30f, 0f)
-        binding.compressorRatioBar.value = compressor.makeupGain.coerceIn(0f, 24f)
-        updateThresholdLabel()
-        updateMakeupLabel()
-        updateThresholdHint()
-        updateMakeupHint()
-        syncEnableButtons()
-        syncPresetButtons(matchingPresetButton())
-
-        // ── On / Off ───────────────────────────────────────────────────────
-        binding.compressorEnableBtt.setOnClickListener {
-            compressor.enabled = true
-            syncEnableButtons()
-        }
-        binding.compressorDisableBtt.setOnClickListener {
-            compressor.enabled = false
-            syncEnableButtons()
-        }
-
-        // ── Threshold slider + FABs ────────────────────────────────────────
-        binding.compressorThresholdBar.addOnChangeListener { _, value, fromUser ->
-            if (fromUser) {
-                compressor.threshold = value
-                updateThresholdLabel()
-                updateThresholdHint()
-                updateCurrentLabel()
-                syncPresetButtons(matchingPresetButton())
-            }
-        }
-        binding.thresholdMinus.setOnClickListener {
-            val v = (compressor.threshold - 1f).coerceIn(-30f, 0f)
-            compressor.threshold = v
-            binding.compressorThresholdBar.value = v
-            updateThresholdLabel()
-            updateThresholdHint()
-            updateCurrentLabel()
-            syncPresetButtons(matchingPresetButton())
-        }
-        binding.thresholdPlus.setOnClickListener {
-            val v = (compressor.threshold + 1f).coerceIn(-30f, 0f)
-            compressor.threshold = v
-            binding.compressorThresholdBar.value = v
-            updateThresholdLabel()
-            updateThresholdHint()
-            updateCurrentLabel()
-            syncPresetButtons(matchingPresetButton())
-        }
-
-        // ── Makeup gain slider + FABs (reusing ratio_minus/plus ids) ──────
-        binding.compressorRatioBar.addOnChangeListener { _, value, fromUser ->
-            if (fromUser) {
-                compressor.makeupGain = value
-                updateMakeupLabel()
-                updateMakeupHint()
-                updateCurrentLabel()
-                syncPresetButtons(matchingPresetButton())
-            }
-        }
-        binding.ratioMinus.setOnClickListener {
-            val v = (compressor.makeupGain - 1f).coerceIn(0f, 24f)
-            compressor.makeupGain = v
-            binding.compressorRatioBar.value = v
-            updateMakeupLabel()
-            updateMakeupHint()
-            updateCurrentLabel()
-            syncPresetButtons(matchingPresetButton())
-        }
-        binding.ratioPlus.setOnClickListener {
-            val v = (compressor.makeupGain + 1f).coerceIn(0f, 24f)
-            compressor.makeupGain = v
-            binding.compressorRatioBar.value = v
-            updateMakeupLabel()
-            updateMakeupHint()
-            updateCurrentLabel()
-            syncPresetButtons(matchingPresetButton())
-        }
-
-        // ── Preset buttons ─────────────────────────────────────────────────
-        binding.compressorPresetLight.setOnClickListener {
-            applyPreset(-18f, 4f, binding.compressorPresetLight)
-        }
-        binding.compressorPresetDialog.setOnClickListener {
-            applyPreset(-24f, 12f, binding.compressorPresetDialog)
-        }
-        binding.compressorPresetHeavy.setOnClickListener {
-            applyPreset(-30f, 16f, binding.compressorPresetHeavy)
-        }
-
-        // ── Dialog lifecycle ───────────────────────────────────────────────
-        // Audit-13 #23: the sliders mutate the LIVE compressor,
-        // so a dismiss that is neither Apply nor Cancel (Back /
-        // outside tap) used to leave unsaved values in effect
-        // for the session. Treat it as Cancel: revert to the
-        // snapshot unless Apply was pressed.
-        var compressorApplied = false
-        val dialog = AlertDialog.Builder(act, R.style.AlertDialogCustom)
-            .setView(binding.root)
-            .setOnDismissListener {
-                if (!compressorApplied) {
-                    compressor.enabled = snap.enabled
-                    compressor.threshold = snap.threshold
-                    compressor.makeupGain = snap.makeupGain
-                }
-                activity?.hideSystemUI()
-                selectCompressorDialog = null
-            }
-            .create()
-        selectCompressorDialog = dialog
-
-        binding.applyBtt.setOnClickListener {
-            compressorApplied = true
-            saveCompressorSettings(compressor)
-            dialog.dismiss()
-        }
-        binding.resetBtt.setOnClickListener {
-            applyPreset(-24f, 12f, binding.compressorPresetDialog)
-            compressor.enabled = true
-            syncEnableButtons()
-        }
-        binding.cancelBtt.setOnClickListener {
-            compressor.enabled = snap.enabled
-            compressor.threshold = snap.threshold
-            compressor.makeupGain = snap.makeupGain
-            dialog.dismiss()
-        }
-
-        dialog.show()
-    }
-
-    private fun saveCompressorSettings(c: DynamicRangeCompressor) {
-        setKey(COMPRESSOR_ENABLED_KEY,   c.enabled)
-        setKey(COMPRESSOR_THRESHOLD_KEY, c.threshold)
-        setKey(COMPRESSOR_RATIO_KEY,     c.ratio)
-        setKey(COMPRESSOR_ATTACK_KEY,    c.attackMs)
-        setKey(COMPRESSOR_RELEASE_KEY,   c.releaseMs)
-        setKey(COMPRESSOR_MAKEUP_KEY,    c.makeupGain)
-    }
-
-    protected fun restoreCompressorSettings() {
-        val c = (player as? CS3IPlayer)?.compressor ?: return
-        c.restoreSavedSettings()
     }
 
     private fun onClickChange() {
@@ -1502,10 +1200,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                     ctx.getString(R.string.playback_speed_enabled_key),
                     false
                 )
-                playBackCompressorEnabled = settingsManager.getBoolean(
-                    ctx.getString(R.string.compressor_enabled_key),
-                    false
-                )
                 playerRotateEnabled = settingsManager.getBoolean(
                     ctx.getString(R.string.rotate_video_key),
                     false
@@ -1520,22 +1214,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                     false
                 )
 
-                val profiles = QualityDataHelper.getProfiles()
-                val type = if (ctx.isUsingMobileData())
-                    QualityDataHelper.QualityProfileType.Data
-                else QualityDataHelper.QualityProfileType.WiFi
-
-                currentQualityProfile =
-                    profiles.firstOrNull { it.types.contains(type) }?.id
-                        ?: profiles.firstOrNull()?.id
-                                ?: currentQualityProfile
             }
             playerBinding?.apply {
                 playerSpeedBtt.isVisible = playBackSpeedEnabled
-                playerCompressorBtt.isVisible = playBackCompressorEnabled
-                if (playBackCompressorEnabled) {
-                    restoreCompressorSettings()
-                }
                 playerResizeBtt.isVisible = playerResizeEnabled
                 playerRotateBtt.isVisible =
                     if (isLayout(TV or EMULATOR)) false else playerRotateEnabled
@@ -1595,11 +1276,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             playerSpeedBtt.setOnClickListener {
                 autoHide()
                 showSpeedDialog()
-            }
-
-            playerCompressorBtt.setOnClickListener {
-                autoHide()
-                showCompressorDialog()
             }
 
             playerSkipOp.setOnClickListener {

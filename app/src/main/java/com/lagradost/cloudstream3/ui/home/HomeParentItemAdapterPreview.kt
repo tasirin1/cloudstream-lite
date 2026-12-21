@@ -334,15 +334,6 @@ class HomeParentItemAdapterPreview(
                 }
                 homePreviewDuration.isGone = duration == null || duration <= 0
 
-                val castText = item.actors?.take(3)?.joinToString(", ") { it.actor.name }
-                if (!castText.isNullOrBlank()) {
-                    homePreviewCast.text =
-                        homePreviewCast.context.getString(R.string.cast_format, castText)
-                    homePreviewCast.isVisible = true
-                } else {
-                    homePreviewCast.isVisible = false
-                }
-
                 homePreviewText.text = item.name.html()
                 populateChips(
                     homePreviewTags,

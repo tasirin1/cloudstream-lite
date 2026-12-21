@@ -102,8 +102,15 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         const val SEARCH_QUERY = "search_query"
 
         fun newInstance(query: String): Bundle {
+            // Slim #23: QuickSearch is gone; its entry points land
+            // here, so keep its (DUB)/(SUB) title cleanup.
+            val cleaned = query.trim()
+                .removeSuffix("(DUB)")
+                .removeSuffix("(SUB)")
+                .removeSuffix("(Dub)")
+                .removeSuffix("(Sub)").trim()
             return Bundle().apply {
-                if (query.isNotBlank()) putString(SEARCH_QUERY, query)
+                if (cleaned.isNotBlank()) putString(SEARCH_QUERY, cleaned)
             }
         }
     }
@@ -580,7 +587,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 is Resource.Success -> {
                     it.value.let { data ->
                         // Audit-13 #11: submit unconditionally,
-                        // like QuickSearchFragment — the isNotEmpty
+                        // the isNotEmpty
                         // guard left the PREVIOUS query's posters
                         // on screen when a (simple-mode) search
                         // returned nothing, presented as if they

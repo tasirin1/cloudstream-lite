@@ -147,8 +147,6 @@ data class AutoResume(
 data class ResultData(
     val url: String,
     val tags: List<String>,
-    val actors: List<ActorData>?,
-    val actorsText: UiText?,
 
     val comingSoon: Boolean,
     val backgroundPosterUrl: String?,
@@ -211,8 +209,6 @@ fun LoadResponse.toResultData(repo: APIRepository): ResultData {
         "Api returned wrong apiName"
     }
 
-    val hasActorImages = actors?.firstOrNull()?.actor?.image?.isNotBlank() == true
-
     var nextAiringEpisode: UiText? = null
     var nextAiringDate: UiText? = null
 
@@ -273,10 +269,6 @@ fun LoadResponse.toResultData(repo: APIRepository): ResultData {
         url = url,
         tags = tags ?: emptyList(),
         comingSoon = comingSoon,
-        actors = if (hasActorImages) actors else null,
-        actorsText = if (hasActorImages || actors.isNullOrEmpty()) null else txt(
-            R.string.cast_format,
-            actors?.joinToString { it.actor.name }),
         plotText =
             if (plot.isNullOrBlank()) txt(if (this is TorrentLoadResponse) R.string.torrent_no_plot else R.string.normal_no_plot) else txt(
                 plot!!
@@ -1535,7 +1527,6 @@ class ResultViewModel2 : ViewModel() {
                 tags = tags ?: meta.genres
                 plot = if (plot.isNullOrBlank()) meta.synopsis else plot
                 posterUrl = posterUrl ?: meta.posterUrl ?: meta.backgroundPosterUrl
-                actors = actors ?: meta.actors
 
                 if (this is EpisodeResponse) {
                     nextAiring = nextAiring ?: meta.nextAiring

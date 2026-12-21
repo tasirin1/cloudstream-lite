@@ -30,13 +30,13 @@ import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup
-import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultFragment.getStoredData
 import com.lagradost.cloudstream3.ui.result.ResultFragment.updateUIEvent
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_FOCUSED
 import com.lagradost.cloudstream3.ui.search.SearchAdapter
 import com.lagradost.cloudstream3.ui.search.SearchHelper
+import com.lagradost.cloudstream3.ui.search.SearchFragment
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
@@ -54,6 +54,7 @@ import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialogIn
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
+import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.populateChips
 import com.lagradost.cloudstream3.utils.UIHelper.setNavigationBarColorCompat
 import com.lagradost.cloudstream3.utils.getImageFromDrawable
@@ -402,11 +403,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             resultDubSelection.setAdapter()
             resultRecommendationsFilterSelection.setAdapter()
 
-            resultCastItems.setOnFocusChangeListener { _, hasFocus ->
-                // Always escape focus
-                if (hasFocus) binding.resultBookmarkButton.requestFocus()
-            }
-
             resultRecommendationsList.spanCount = 8
             resultRecommendationsList.setRecycledViewPool(SearchAdapter.sharedPool)
             resultRecommendationsList.adapter =
@@ -429,35 +425,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         DownloadButtonSetup.handleDownloadClick(downloadClickEvent)
                     }
                 )
-
-            resultCastItems.layoutManager = object : LinearListLayout(root.context) {
-                override fun onRequestChildFocus(
-                    parent: RecyclerView,
-                    state: RecyclerView.State,
-                    child: View,
-                    focused: View?
-                ): Boolean {
-                    // Make the cast always focus the first visible item when focused
-                    // from somewhere else. Otherwise it jumps to the last item.
-                    return if (parent.focusedChild == null) {
-                        scrollToPosition(this.findFirstCompletelyVisibleItemPosition())
-                        true
-                    } else {
-                        super.onRequestChildFocus(parent, state, child, focused)
-                    }
-                }
-            }.apply { setHorizontal() }
-
-            val aboveCast = listOf(
-                binding.resultEpisodesShow,
-                binding.resultBookmark,
-                binding.resultFavorite,
-            ).firstOrNull { it.isVisible }
-
-            resultCastItems.setRecycledViewPool(ActorAdaptor.sharedPool)
-            resultCastItems.adapter = ActorAdaptor(aboveCast?.id) {
-                toggleEpisodes(false)
-            }
 
             if (isLayout(EMULATOR)) {
                 episodesShadow.setOnClickListener {
@@ -857,17 +824,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         resultTvComingSoon.isVisible = d.comingSoon
 
                         populateChips(resultTag, d.tags)
-                        val prefs =
-                            androidx.preference.PreferenceManager.getDefaultSharedPreferences(root.context)
-                        val showCast = prefs.getBoolean(
-                            root.context.getString(R.string.show_cast_in_details_key),
-                            true
-                        )
-
-                        resultCastText.setText(if (showCast) d.actorsText else null)
-                        resultCastItems.isGone = !showCast || d.actors.isNullOrEmpty()
-                        (resultCastItems.adapter as? ActorAdaptor)?.submitList(if (showCast) d.actors else emptyList())
-
                         if (d.contentRatingText == null) {
                             // If there is no rating to display, we don't want an empty gap
                             resultMetaContentRating.width = 0
@@ -886,7 +842,10 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         }
 
                         resultSearchButton.setOnClickListener {
-                            QuickSearchFragment.pushSearch(activity, d.title)
+                            activity.navigate(
+                                R.id.navigation_search,
+                                SearchFragment.newInstance(d.title)
+                            )
                         }
                     }
 

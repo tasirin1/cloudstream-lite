@@ -40,9 +40,7 @@ import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer.STATE_ENABLED
 import androidx.media3.exoplayer.Renderer.STATE_STARTED
@@ -241,14 +239,6 @@ class CS3IPlayer : IPlayer {
     // anymore, during playback or otherwise.
 
     private var playBackSpeed: Float = 1.0f
-
-    /**
-     * Shared compressor instance — only created when the setting is enabled.
-     * When disabled, this stays null and the audio pipeline is completely
-     * unmodified (no custom AudioProcessor, no custom AudioSink at all).
-     */
-    var compressor: DynamicRangeCompressor? = null
-        private set
 
     private var lastMuteVolume: Float = 1.0f
 
@@ -1318,19 +1308,9 @@ class CS3IPlayer : IPlayer {
                         else -> isLayout(PHONE or EMULATOR) to false
                     }
 
-                    // Only create the compressor when the setting is actually enabled.
-                    // When it's off, `compressor` stays null and nothing about the audio
-                    // pipeline is touched — same behaviour as before this feature existed.
-                    val isCompressorEnabled = settingsManager.getBoolean(
-                        context.getString(R.string.compressor_enabled_key),
-                        false
-                    )
-                    compressor =
-                        if (isCompressorEnabled) DynamicRangeCompressor().apply { restoreSavedSettings() } else null
-
                     val factory =
                         if (isAudioOnly) {
-                            FixedNextRenderersFactoryWithoutVideo(context, compressor).apply {
+                            FixedNextRenderersFactoryWithoutVideo(context).apply {
                                 setEnableDecoderFallback(true)
                                 setExtensionRendererMode(
                                     if (isSoftwareDecodingPreferred)
@@ -1340,7 +1320,7 @@ class CS3IPlayer : IPlayer {
                                 )
                             }
                         } else if (isSoftwareDecodingEnabled) {
-                            FixedNextRenderersFactory(context, compressor).apply {
+                            FixedNextRenderersFactory(context).apply {
                                 setEnableDecoderFallback(true)
                                 setExtensionRendererMode(
                                     if (isSoftwareDecodingPreferred)
@@ -1350,26 +1330,8 @@ class CS3IPlayer : IPlayer {
                                 )
                             }
                         } else {
-                            val activeCompressor = compressor
-                            if (activeCompressor == null) {
-                                // no nextlib = EXTENSION_RENDERER_MODE_OFF, no compressor = fully default sink
-                                DefaultRenderersFactory(context)
-                            } else {
-                                object : DefaultRenderersFactory(context) {
-                                    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-                                    override fun buildAudioSink(
-                                        ctx: Context,
-                                        enableFloatOutput: Boolean,
-                                        enableAudioTrackPlaybackParams: Boolean
-                                    ) = DefaultAudioSink.Builder(ctx)
-                                        .setEnableFloatOutput(enableFloatOutput)
-                                        .setEnableAudioOutputPlaybackParameters(
-                                            enableAudioTrackPlaybackParams
-                                        )
-                                        .setAudioProcessors(arrayOf<AudioProcessor>(activeCompressor))
-                                        .build()
-                                }
-                            }
+                            // Slim #23: no compressor = fully default sink.
+                            DefaultRenderersFactory(context)
                         }
 
                     // Custom TextOutput to apply cue styling and rules to all subtitles
@@ -1511,9 +1473,6 @@ class CS3IPlayer : IPlayer {
                         )
                         // Perf #5: smaller buffers for weak STBs
                         // (user-set videoBufferMs still wins).
-                        // Audio compressor already defaults OFF
-                        // (compressor_enabled_key default false),
-                        // so no change needed there.
                         .setBackBuffer(
                             10000,
                             true

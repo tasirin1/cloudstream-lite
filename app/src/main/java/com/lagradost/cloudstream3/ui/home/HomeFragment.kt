@@ -46,7 +46,6 @@ import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
-import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
 import com.lagradost.cloudstream3.ui.account.AccountViewModel
@@ -64,7 +63,6 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferre
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettings
 import com.lagradost.cloudstream3.utils.AppContextUtils.isNetworkAvailable
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRecyclerScrollable
-import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.AppContextUtils.openBrowser
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownHide
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownShow
@@ -121,7 +119,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         fun Context.getDisplayName(apiName: String?): String? {
             return when (apiName) {
                 noneApi.name -> getString(R.string.none)
-                randomApi.name -> getString(R.string.home_random)
                 else -> apiName
             }
         }
@@ -365,7 +362,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             val validAPIs = filterProviderByPreferredMedia()
                 .distinctBy { it.name }.toMutableList()
 
-            validAPIs.add(0, randomApi)
             validAPIs.add(0, noneApi)
             //builder.setView(R.layout.home_select_mainpage)
             val builder =
@@ -607,8 +603,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     }
 
     private var currentApiName: String? = null
-    private var toggleRandomButton = false
-
     private var bottomSheetDialog: BottomSheetDialog? = null
     private var homeMasterAdapter: HomeParentItemAdapterPreview? = null
 
@@ -828,11 +822,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         // Fab is only relevant to Phone
                         if (dy > 0) { //check for scroll down
                             homeApiFab.shrink() // hide
-                            homeRandom.shrink()
                         } else if (dy < -5) {
                             if (isLayout(PHONE)) {
                                 homeApiFab.extend() // show
-                                homeRandom.extend()
                             }
                         }
                     } else {
@@ -883,18 +875,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
         }
 
-        //Load value for toggling Random button. Hide at startup
-        context?.let {
-            val settingsManager = PreferenceManager.getDefaultSharedPreferences(it)
-            toggleRandomButton =
-                settingsManager.getBoolean(
-                    getString(R.string.random_button_key),
-                    false
-                )
-            binding.homeRandom.visibility = View.GONE
-            binding.homeRandomButtonTv.visibility = View.GONE
-        }
-
         observe(homeViewModel.apiName) { apiName ->
             currentApiName = apiName
             val displayApiName = context?.getDisplayName(apiName) ?: apiName
@@ -929,24 +909,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         homeLoadingError.isVisible = false
                         homeMasterRecycler.isVisible = true
 
-                        if (toggleRandomButton) {
-                            val distinct = d.values
-                                .flatMap { it.list.list }
-                                .distinctBy { it.url }
-                            val hasItems = distinct.isNotEmpty()
-                            val isPhone = isLayout(PHONE)
-                            val randomClickListener = View.OnClickListener {
-                                distinct.randomOrNull()?.let { activity.loadSearchResult(it) }
-                            }
-
-                            homeRandom.isVisible = isPhone && hasItems
-                            homeRandom.setOnClickListener(randomClickListener)
-                            homeRandomButtonTv.isVisible = !isPhone && hasItems
-                            homeRandomButtonTv.setOnClickListener(randomClickListener)
-                        } else {
-                            homeRandom.isGone = true
-                            homeRandomButtonTv.isGone = true
-                        }
                     }
                     //Open browser directly, without a menu.
                     is Resource.Failure -> {

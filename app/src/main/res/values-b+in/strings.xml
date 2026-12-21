@@ -2,7 +2,6 @@
 <resources>
     <!-- FORMAT MIGHT TRANSLATE, WILL CAUSE CRASH IF APPLIED WRONG -->
     <string name="app_dub_sub_episode_text_format" formatted="true">%1$s Ep %2$d</string>
-    <string name="cast_format" formatted="true">Pemeran: %s</string>
     <!-- IS NOT NEEDED TO TRANSLATE AS THEY ARE ONLY USED FOR SCREEN READERS AND WONT SHOW UP TO NORMAL USERS -->
     <string name="result_poster_img_des">Poster</string>
     <string name="search_poster_img_des">Poster</string>
@@ -20,7 +19,6 @@
     <string name="title_downloads">Unduhan</string>
     <string name="title_settings">Pengaturan</string>
     <string name="search_hint">Cari…</string>
-    <string name="search_hint_site" formatted="true">Cari %s…</string>
     <string name="no_data">Tidak Ada Data</string>
     <string name="next_episode">Episode selanjutnya</string>
     <string name="result_tags">Genre</string>
@@ -194,8 +192,6 @@
     <string name="resize_fill">Regang</string>
     <string name="resize_zoom">Zoom</string>
     <string name="category_general">Umum</string>
-    <string name="random_button_settings">Tombol Acak</string>
-    <string name="random_button_settings_desc">Tampilkan tombol acak di Beranda dan Pustaka</string>
     <string name="provider_lang_settings">Bahasa ekstensi</string>
     <string name="app_layout">Tata Letak Aplikasi</string>
     <string name="preferred_media_settings">Preferensi media</string>
@@ -244,11 +240,7 @@
     <string name="player_loaded_subtitles" formatted="true">Memuat %s</string>
     <string name="player_load_subtitles">Muat dari file</string>
     <string name="downloaded_file">Berkas terunduh</string>
-    <string name="actor_main">Utama</string>
-    <string name="actor_supporting">Pendukung</string>
-    <string name="actor_background">Latar Belakang</string>
     <string name="home_source">Sumber</string>
-    <string name="home_random">Acak</string>
     <string name="coming_soon">Segera hadir…</string>
     <string name="quality_cam">Cam</string>
     <string name="quality_cam_rip">CamRip</string>
@@ -427,16 +419,9 @@
     <string name="jsdelivr_proxy_summary">Lewati pemblokiran raw URL github menggunakan jsDelivr. Dapat menyebabkan pembaruan tertunda selama beberapa hari.</string>
     <string name="pref_category_bypass">Bypass ISP</string>
     <string name="revert">Pulihkan</string>
-    <string name="mobile_data">Data seluler</string>
     <string name="help">Bantuan</string>
-    <string name="quality_profile_help">Di sini anda dapat mengubah sumber yang diurutkan. Jika video memiliki prioritas lebih tinggi, video tersebut akan muncul lebih tinggi dalam pemilihan sumber. Jumlah prioritas sumber dan prioritas kualitas adalah prioritas video. \n \nSumber A: 3 \nKualitas B: 7 \nAkan memiliki prioritas video yang digabung 10. \n \nCATATAN: Jika jumlahnya 10 atau lebih, pemain akan melewatkan pemuatan secara otomatis saat tautan dimuat!</string>
-    <string name="profile_number">Profil %d</string>
-    <string name="wifi">Wifi</string>
-    <string name="set_default">Pengaturan default</string>
     <string name="use">Gunakan</string>
     <string name="edit">Edit</string>
-    <string name="qualities">Kualitas</string>
-    <string name="profile_background_des">Latar belakang profil</string>
     <string name="unable_to_inflate">UI tidak dapat dibuat dengan benar, ini adalah BUG UTAMA dan harus segera dilaporkan %s</string>
     <string name="no_plugins_found_error">Tidak ada plugin yang ditemukan di repositori</string>
     <string name="no_repository_found_error">Repositori tidak ditemukan, periksa URL dan coba VPN</string>
@@ -579,7 +564,6 @@
     <string name="extra_brightness_settings">Kecerahan ekstra</string>
     <string name="extra_brightness_settings_des">Aktifkan filter kecerahan saat kecerahan layar melebihi 100%</string>
     <string name="extra_brightness_key">extra_brightness_enabled</string>
-    <string name="show_cast_in_details">Tampilkan panel cast</string>
     <string name="video_info">Info media</string>
     <string name="source_name">Nama sumber</string>
     <plurals name="downloads_active">
@@ -590,8 +574,6 @@
     </plurals>
     <string name="download_queue">Antrean unduhan</string>
     <string name="queue_empty_message">Tidak ada unduhan dalam antrean.</string>
-    <string name="source_priority">Prioritas sumber</string>
-    <string name="source_priority_help">Tentukan bagaimana sumber video harus diurutkan dalam pemutar</string>
     <string name="download_all">Unduh semua</string>
     <string name="cancel_all">Batalkan semua</string>
     <string name="download_episode_range">Apakah kamu ingin mengunduh episode %s?</string>
@@ -602,12 +584,6 @@
     <string name="skip_type_preview">Pratinjau</string>
     <string name="tv_layout_clock_settings">Tampilkan jam waktu nyata</string>
     <string name="tv_layout_clock_settings_des">Tampilkan jam waktu nyata di bagian atas layar. Berlaku untuk halaman rumah dan pemain</string>
-    <string name="profile_settings">Pengaturan profil</string>
-    <string name="profile_hide_negative_sources">Sembunyikan sumber dengan prioritas negatif</string>
-    <string name="profile_hide_error_sources">Sembunyikan sumber dengan kesalahan</string>
-    <plurals name="links_hidden">
-        <item quantity="other">%d link tersembunyi</item>
-    </plurals>
     <string name="subs_edge">Edge</string>
     <string name="start_paused_settings">Memulai video yang sedang dijeda</string>
     <string name="start_paused_settings_des">Kurangi stres saat memilih sumber informasi</string>
@@ -616,19 +592,6 @@
     <string name="add_repository_confirm">Tambahkan repositori \"%1$s\"? Hanya tambahkan repositori yang Anda percaya: plugin-nya berjalan dengan akses penuh ke aplikasi.</string>
     <string name="local_plugins_pref">Muat plugin lokal</string>
     <string name="local_plugins_pref_summary">Muat plugin .cs3 yang ditaruh di folder Cloudstream3/plugins di penyimpanan bersama. Aktifkan hanya bila Anda sendiri yang menaruhnya: aplikasi apa pun dengan akses penyimpanan bisa menulis ke folder itu, dan plugin lokal berjalan dengan akses penuh ke aplikasi.</string>
-    <string name="compressor">Kompresor</string>
-    <string name="compressor_setting">Kompresor Rentang Dinamis</string>
-    <string name="compressor_setting_summary">Tampilkan kontrol kompresor di pemutar (membantu menyeimbangkan audio keras/pelan)</string>
-    <string name="compressor_on">Nyala</string>
-    <string name="compressor_on_format">Nyala · %1$d dB / +%2$d dB</string>
-    <string name="compressor_off">Mati</string>
-    <string name="compressor_preset_light">Ringan</string>
-    <string name="compressor_preset_dialog">Penguat Dialog</string>
-    <string name="compressor_preset_heavy">Kuat</string>
-    <string name="compressor_threshold_label">Ambang: %d dB</string>
-    <string name="compressor_makeup_label">Gain Penyeimbang: +%d dB</string>
-    <string name="compressor_threshold_hint">Suara lebih keras dari %d dB akan dikecilkan</string>
-    <string name="compressor_makeup_hint">Menaikkan volume keseluruhan sebesar +%d dB</string>
     <string name="torrent_not_supported">Pemutaran torrent tidak didukung di Tasirin CloudStream.</string>
     <string name="edit_profile_image_url">URL</string>
     <string name="edit_profile_image_picker">Pemilih gambar</string>

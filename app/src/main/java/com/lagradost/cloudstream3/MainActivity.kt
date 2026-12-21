@@ -352,7 +352,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
                                 query
                             }
                         // Use both navigation views to support both layouts.
-                        // It might be better to use the QuickSearch.
                         activity?.findViewById<BottomNavigationView>(R.id.nav_view)?.selectedItemId =
                             R.id.navigation_search
                         activity?.findViewById<NavigationRailView>(R.id.nav_rail_view)?.selectedItemId =

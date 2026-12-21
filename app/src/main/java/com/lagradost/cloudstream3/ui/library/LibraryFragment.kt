@@ -16,10 +16,8 @@ import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SearchView
 import androidx.core.view.allViews
-import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
-import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.google.android.material.tabs.TabLayout
@@ -39,11 +37,11 @@ import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.syncproviders.SyncIdName
 import com.lagradost.cloudstream3.ui.AutofitRecyclerView
-import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.cloudstream3.ui.BaseFragment
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_SHOW_METADATA
+import com.lagradost.cloudstream3.ui.search.SearchFragment
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
@@ -53,6 +51,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.reduceDragSensitivity
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
+import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.concurrent.CopyOnWriteArrayList
@@ -96,8 +95,6 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
     private val libraryViewModel: LibraryViewModel by activityViewModels()
 
-    private var toggleRandomButton = false
-
     // Audit-3 #16: the pages observer used to attach a brand new
     // TabLayoutMediator and tab listener on every reload without
     // detaching the previous ones, so they stacked up for the
@@ -132,24 +129,6 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             outState.putInt(VIEWPAGER_ITEM_KEY, currentItem)
         }
         super.onSaveInstanceState(outState)
-    }
-
-    private fun updateRandomVisibility(binding: FragmentLibraryBinding) {
-        if (!toggleRandomButton) {
-            binding.libraryRandom.isGone = true
-            binding.libraryRandomButtonTv.isGone = true
-            return
-        }
-        val position = libraryViewModel.currentPage.value ?: 0
-        val pages = (libraryViewModel.pages.value as? Resource.Success)?.value ?: return
-        // Audit-3 #17: currentPage and pages are independent LiveData;
-        // after switching to an account with fewer pages the position
-        // can be out of bounds for one emission.
-        val hasItems = pages.getOrNull(position)?.items?.isNotEmpty() ?: false
-        val isPhone = isLayout(PHONE)
-
-        binding.libraryRandom.isVisible = isPhone && hasItems
-        binding.libraryRandomButtonTv.isVisible = !isPhone && hasItems
     }
 
     override fun fixLayout(view: View) {
@@ -239,18 +218,6 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             }
         }
 
-        //Load value for toggling Random button. Hide at startup
-        context?.let {
-            val settingsManager = PreferenceManager.getDefaultSharedPreferences(it)
-            toggleRandomButton =
-                settingsManager.getBoolean(
-                    getString(R.string.random_button_key),
-                    false
-                )
-            binding.libraryRandom.visibility = View.GONE
-            binding.libraryRandomButtonTv.visibility = View.GONE
-        }
-
         /**
          * Shows a plugin selection dialogue and saves the response
          **/
@@ -328,10 +295,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             { isScrollingDown: Boolean ->
                 if (isScrollingDown) {
                     binding.sortFab.shrink()
-                    binding.libraryRandom.shrink()
                 } else {
                     binding.sortFab.extend()
-                    binding.libraryRandom.extend()
                 }
             }) callback@{ searchClickCallback ->
             // To prevent future accidents
@@ -470,20 +435,6 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                             binding.searchBar.setExpanded(true)
                         }
 
-                        // Set up random button click listener
-                        if (toggleRandomButton) {
-                            val randomClickListener = View.OnClickListener {
-                                val position = libraryViewModel.currentPage.value ?: 0
-                                val syncIdName = libraryViewModel.currentSyncApi?.syncIdName ?: return@OnClickListener
-                                pages.getOrNull(position)?.items?.randomOrNull()?.let { item ->
-                                    loadLibraryItem(syncIdName, item.syncId, item)
-                                }
-                            }
-                            libraryRandom.setOnClickListener(randomClickListener)
-                            libraryRandomButtonTv.setOnClickListener(randomClickListener)
-                        }
-                        updateRandomVisibility(binding)
-
                         // Only stop loading after 300ms to hide the fade effect the viewpager produces when updating
                         // Without this there would be a flashing effect:
                         // loading -> show old viewpager -> black screen -> show new viewpager
@@ -591,7 +542,6 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         }
 
         observe(libraryViewModel.currentPage) { position ->
-            updateRandomVisibility(binding)
             val all = binding.viewpager.allViews.toList()
                 .filterIsInstance<AutofitRecyclerView>()
 
@@ -633,9 +583,9 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                     )
                 } else {
                     // Search when no provider can open
-                    QuickSearchFragment.pushSearch(
-                        activity,
-                        card.name
+                    activity.navigate(
+                        R.id.navigation_search,
+                        SearchFragment.newInstance(card.name)
                     )
                 }
             }
@@ -654,9 +604,9 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 openBrowser(card.url)
 
             LibraryOpenerType.Search -> {
-                QuickSearchFragment.pushSearch(
-                    activity,
-                    card.name
+                activity.navigate(
+                    R.id.navigation_search,
+                    SearchFragment.newInstance(card.name)
                 )
             }
         }

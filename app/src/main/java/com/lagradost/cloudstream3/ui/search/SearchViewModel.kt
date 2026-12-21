@@ -105,11 +105,10 @@ class SearchViewModel : ViewModel() {
         // filtered down to zero providers swept every provider.
         providersActive: Set<String>? = null,
         ignoreSettings: Boolean = false,
-        isQuickSearch: Boolean = false,
     ) {
         currentSearchIndex++
         onGoingSearch?.cancel()
-        onGoingSearch = search(query, providersActive, ignoreSettings, isQuickSearch)
+        onGoingSearch = search(query, providersActive, ignoreSettings)
     }
 
     @Volatile private var historyIndex = 0
@@ -250,7 +249,6 @@ class SearchViewModel : ViewModel() {
         query: String,
         providersActive: Set<String>?,
         ignoreSettings: Boolean = false,
-        isQuickSearch: Boolean = false,
     ) =
         viewModelScope.launchSafe {
             val currentIndex = currentSearchIndex
@@ -261,7 +259,7 @@ class SearchViewModel : ViewModel() {
                 return@launchSafe
             }
 
-            if (!isQuickSearch) {
+            run {
                 // Audit-6 #32: the history key was the query's
                 // 32-bit String.hashCode — collisions silently
                 // overwrote another query's entry ("Aa"/"BB"
@@ -291,9 +289,9 @@ class SearchViewModel : ViewModel() {
 
             withContext(Dispatchers.IO) { // This interrupts UI otherwise
                 repos.filter { a ->
-                    (ignoreSettings || providersActive == null || providersActive.contains(a.name)) && (!isQuickSearch || a.hasQuickSearch)
+                    ignoreSettings || providersActive == null || providersActive.contains(a.name)
                 }.amapLimited(6) { a -> // Perf #3: search providers in waves of 6, results still complete and posted as they arrive
-                    val search = if (isQuickSearch) a.quickSearch(query) else a.search(query, 1)
+                    val search = a.search(query, 1)
                     if (currentSearchIndex != currentIndex) return@amapLimited
                     if (search is Resource.Success) {
                         val searchValue = search.value

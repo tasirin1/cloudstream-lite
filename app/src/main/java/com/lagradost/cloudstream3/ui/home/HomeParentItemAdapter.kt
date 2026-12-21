@@ -39,7 +39,7 @@ open class ParentItemAdapter(
     private val clickCallback: (SearchClickCallback) -> Unit,
     private val moreInfoClickCallback: (HomeViewModel.ExpandableHomepageList) -> Unit,
     private val expandCallback: ((String) -> Unit)? = null,
-    // Perf2 #3: opt-in (home only, Search/QuickSearch keep
+    // Perf2 #3: opt-in (home only, Search keeps
     // the previous behaviour) — cap child-row poster
     // prefetch on the TV layout.
     private val limitChildPrefetch: Boolean = false,

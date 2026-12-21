@@ -144,7 +144,6 @@
                         android:layout_height="wrap_content">
 
                     <ImageView
-                            android:nextFocusDown="@id/result_cast_items"
                             android:nextFocusRight="@id/result_share"
                             android:background="?android:attr/selectableItemBackgroundBorderless"
 
@@ -207,7 +206,6 @@
                                 android:nextFocusUp="@id/result_back"
                                 android:nextFocusDown="@id/result_description"
                                 android:nextFocusLeft="@id/result_openinbrower"
-                                android:nextFocusRight="@id/result_cast_items"
 
                                 android:id="@+id/result_search"
                                 android:layout_width="30dp"
@@ -371,7 +369,6 @@
                                     android:foreground="@drawable/outline_drawable"
                                     android:maxLines="10"
                                     android:nextFocusUp="@id/result_back"
-                                    android:nextFocusDown="@id/result_cast_items"
                                     android:paddingTop="5dp"
                                     android:textColor="?attr/textColor"
                                     android:textSize="15sp"
@@ -405,43 +402,12 @@
                                                 android:nextFocusRight="@id/result_search"
                                                 android:nextFocusUp="@id/result_description"
 
-                                                android:nextFocusDown="@id/result_cast_items"
                                                 android:paddingTop="0dp"
                                                 app:cornerRadius="4dp"
                                                 app:icon="@drawable/ic_baseline_bookmark_24"
                                                 tools:text="Bookmark"
                                                 tools:visibility="visible" />
                     -->
-
-                    <TextView
-                        android:id="@+id/result_cast_text"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="5dp"
-                        android:ellipsize="end"
-                        android:maxLines="2"
-                        android:textColor="?attr/grayTextColor"
-                        android:textSize="15sp"
-                        tools:text="Cast: Joe Ligma" />
-
-                    <androidx.recyclerview.widget.RecyclerView
-                        android:id="@+id/result_cast_items"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-
-                        android:descendantFocusability="afterDescendants"
-                        android:fadingEdge="horizontal"
-                        android:focusable="false"
-                        android:focusableInTouchMode="false"
-                        android:nextFocusUp="@id/result_cast_items"
-                        android:nextFocusDown="@id/result_play_movie"
-                        android:orientation="horizontal"
-                        android:paddingTop="5dp"
-                        android:requiresFadingEdge="horizontal"
-                        app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
-                        tools:itemCount="2"
-                        tools:listitem="@layout/cast_item"
-                        tools:visibility="visible" />
 
                     <TextView
                         android:id="@+id/result_vpn"
@@ -624,7 +590,7 @@
                                 android:layout_marginEnd="0dp"
                                 android:ellipsize="end"
                                 android:maxLines="1"
-                                android:nextFocusUp="@id/result_cast_items"
+                                android:nextFocusUp="@id/result_description"
                                 android:nextFocusDown="@id/download_button"
                                 android:text="S1E2 Episode 2"
                                 android:visibility="gone"
@@ -652,7 +618,7 @@
                                     android:layout_gravity="center_vertical"
                                     android:layout_marginStart="0dp"
                                     android:layout_marginEnd="0dp"
-                                    android:nextFocusUp="@id/result_cast_items"
+                                    android:nextFocusUp="@id/result_description"
                                     android:nextFocusDown="@id/download_button"
                                     android:text="@string/play_movie_button"
                                     android:visibility="visible"

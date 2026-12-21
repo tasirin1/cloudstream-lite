@@ -73,9 +73,6 @@ class UIPreferences(preferences: PreferenceStore) {
     val advancedSearch = preferences.getBoolean(
         "advanced_search", true
     )
-    val castEnabled = preferences.getBoolean(
-        "show_cast_in_details_key", true
-    )
     val showMetadataOverlay = preferences.getBoolean(
         "show_player_metadata_key", true
     )
@@ -105,10 +102,6 @@ class UIPreferences(preferences: PreferenceStore) {
     )
     val showClock = preferences.getBoolean(
         "tv_layout_clock_key", false
-    )
-
-    val randomButtonEnabled = preferences.getBoolean(
-        "random_button_key", false
     )
 
     val confirmExit = preferences.getInt(
@@ -151,7 +144,6 @@ class PlayerPreferences(preferences: PreferenceStore) {
     val showMediaInfo = preferences.getBoolean("show_media_info", false)
     val resizeEnabled = preferences.getBoolean("player_resize_enabled_key", true)
     val speedEnabled = preferences.getBoolean("playback_speed_enabled_key", false)
-    val compressorEnabled = preferences.getBoolean("compressor_enabled_key", false)
     val tiktokEnabled = preferences.getBoolean("speedup_key", false)
     val autoPlayEnabled = preferences.getBoolean("autoplay_next_key", true)
     val startPaused = preferences.getBoolean("start_paused_key", false)

@@ -39,12 +39,6 @@ class APIRepository(val api: MainAPI) {
             override val supportedTypes = emptySet<TvType>()
             override var lang = ""
         }
-        val randomApi = object : MainAPI() {
-            override var name = "Random"
-            override val supportedTypes = emptySet<TvType>()
-            override var lang = ""
-        }
-
         fun isInvalidData(data: String): Boolean {
             return data.isEmpty() || data == "[]" || data == "about:blank"
         }
@@ -76,7 +70,6 @@ class APIRepository(val api: MainAPI) {
     val name = api.name
     val mainUrl = api.mainUrl
     val mainPage = api.mainPage
-    val hasQuickSearch = api.hasQuickSearch
     val vpnStatus = api.vpnStatus
 
     suspend fun load(url: String): Resource<LoadResponse> {
@@ -126,20 +119,6 @@ class APIRepository(val api: MainAPI) {
                 (api.search(query, page)
                     ?: throw ErrorLoadingException())
                 //                .filter { typesActive.contains(it.type) }
-            }
-        }
-    }
-
-    suspend fun quickSearch(query: String): Resource<SearchResponseList> {
-        if (query.isEmpty())
-            return Resource.Success(newSearchResponseList(emptyList()))
-
-        return safeApiCall {
-            withTimeout(getTimeout(api.quickSearchTimeoutMs)) {
-                newSearchResponseList(
-                    api.quickSearch(query) ?: throw ErrorLoadingException(),
-                    false
-                )
             }
         }
     }

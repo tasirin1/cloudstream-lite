@@ -152,17 +152,6 @@
                         android:shadowRadius="4"
                         tools:text="very nice tv series" />
 
-                    <TextView
-                        android:id="@+id/home_preview_cast"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:textSize="13sp"
-                        android:textColor="@color/gray_400"
-                        android:paddingBottom="5dp"
-                        tools:text="Cast: Actor One, Actor Two" />
-
                     <com.google.android.material.chip.ChipGroup
                         android:id="@+id/home_preview_tags"
                         style="@style/ChipParent"
