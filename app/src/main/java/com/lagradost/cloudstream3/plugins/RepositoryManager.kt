@@ -190,6 +190,9 @@ object RepositoryManager {
         if (getKey<Boolean>(ctx.getString(R.string.jsdelivr_proxy_key)) != true) return url
         val match = GH_REGEX.find(url) ?: return url
         val (user, repo, rest) = match.destructured
+        // Audit-29 D#24 (bundel Rendah): a query/fragment in
+        // the path landed inside the jsdelivr version slot.
+        if (rest.contains('?') || rest.contains('#')) return url
         return "https://cdn.jsdelivr.net/gh/$user/$repo@$rest"
     }
 
@@ -244,7 +247,13 @@ object RepositoryManager {
                     // Audit-4 #7: the redirect target becomes the
                     // stored repository URL; it skipped the HTTPS
                     // upgrade the direct-URL branch applies.
-                    return@safeAsync upgradeToHttps(url)
+                    // Audit-29 D#24: a non-http(s) or hostless
+                    // Location was stored verbatim as the repo.
+                    return@safeAsync upgradeToHttps(url).takeIf {
+                        it.startsWith("https://") &&
+                            it.removePrefix("https://")
+                                .substringBefore('/').isNotBlank()
+                    }
                 } else {
                     val response = app.get("https://cutt.ly/${fixedUrl}", allowRedirects = false)
                     val url = try {
@@ -255,7 +264,12 @@ object RepositoryManager {
                     if (url.startsWith("https://cutt.ly/404")) return@safeAsync null
                     if (url.removeSuffix("/") == "https://cutt.ly") return@safeAsync null
                     // Audit-4 #7: same upgrade as the py.md branch.
-                    return@safeAsync upgradeToHttps(url)
+                    // Audit-29 D#24: see py.md branch.
+                    return@safeAsync upgradeToHttps(url).takeIf {
+                        it.startsWith("https://") &&
+                            it.removePrefix("https://")
+                                .substringBefore('/').isNotBlank()
+                    }
                 }
             }
         } else null
@@ -486,7 +500,10 @@ object RepositoryManager {
         val schemeEnd = upgraded.indexOf("://")
         if (schemeEnd < 0) return upgraded.lowercase()
         val rest = upgraded.substring(schemeEnd + 3)
+        // Audit-29 D#24: explicit default port twin
+        // (https://host:443/...) did not dedupe.
         val host = rest.substringBefore('/').lowercase()
+            .removeSuffix(":443")
         val path = rest.substringAfter('/', "")
         return upgraded.substring(0, schemeEnd).lowercase() +
             "://" + host + if (path.isEmpty()) "" else "/$path"

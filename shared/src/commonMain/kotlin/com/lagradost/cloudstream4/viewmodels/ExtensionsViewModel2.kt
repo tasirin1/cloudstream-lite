@@ -857,6 +857,7 @@ class ExtensionsViewModel2(
         if (schemeEnd < 0) return upgraded.lowercase()
         val rest = upgraded.substring(schemeEnd + 3)
         val host = rest.substringBefore('/').lowercase()
+            .removeSuffix(":443")
         val path = rest.substringAfter('/', "")
         return upgraded.substring(0, schemeEnd).lowercase() +
             "://" + host + if (path.isEmpty()) "" else "/$path"
