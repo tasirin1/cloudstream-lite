@@ -127,10 +127,16 @@ class DownloadQueueService : Service() {
         val activeQueue =
             resources.getQuantityString(R.plurals.downloads_queued, queued).format(queued)
 
-        val newNotification = baseNotification
-            .setContentText(activeDownloads)
-            .setSubText(activeQueue)
-            .build()
+        // Audit-29 B#25: the shared builder is mutated from the
+        // IO collector and built from tryStartForeground on the
+        // main thread; NotificationCompat.Builder is not
+        // thread-safe. Serialize mutate+build.
+        val newNotification = synchronized(baseNotification) {
+            baseNotification
+                .setContentText(activeDownloads)
+                .setSubText(activeQueue)
+                .build()
+        }
 
         safe {
             NotificationManagerCompat.from(context)
@@ -459,16 +465,19 @@ class DownloadQueueService : Service() {
     // stays persisted for the next attempt.
     private fun tryStartForeground(): Boolean {
         return try {
+            val notification = synchronized(baseNotification) {
+                baseNotification.build()
+            }
             if (SDK_INT >= 29) {
                 startForeground(
                     DOWNLOAD_QUEUE_NOTIFICATION_ID,
-                    baseNotification.build(),
+                    notification,
                     FOREGROUND_SERVICE_TYPE_DATA_SYNC
                 )
             } else {
                 startForeground(
                     DOWNLOAD_QUEUE_NOTIFICATION_ID,
-                    baseNotification.build()
+                    notification
                 )
             }
             true
