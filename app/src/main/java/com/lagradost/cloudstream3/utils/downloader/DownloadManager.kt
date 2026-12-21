@@ -2172,10 +2172,24 @@ object VideoDownloadManager {
             try {
                 jobs.join()
             } finally {
+                // Audit-29 #B5: the writer jobs and the pause
+                // watcher were cancelled but never joined on
+                // the cancellation path — only the file
+                // checker was. A writer still inside a
+                // blocking fileStream.write (or holding
+                // fileMutex) then raced the outer finally's
+                // stream close and metadata.close() checkpoint
+                // persist: writes landed after close, or the
+                // persisted checkpoint described bytes the
+                // closed stream never flushed. Join them all,
+                // non-cancellably, before returning.
                 jobs.cancel()
                 pauseWatcher.cancel()
+                fileChecker.cancel()
                 withContext(kotlinx.coroutines.NonCancellable) {
-                    fileChecker.cancelAndJoin()
+                    jobs.join()
+                    pauseWatcher.join()
+                    fileChecker.join()
                 }
             }
 
@@ -2677,10 +2691,24 @@ object VideoDownloadManager {
             try {
                 jobs.join()
             } finally {
+                // Audit-29 #B5: the writer jobs and the pause
+                // watcher were cancelled but never joined on
+                // the cancellation path — only the file
+                // checker was. A writer still inside a
+                // blocking fileStream.write (or holding
+                // fileMutex) then raced the outer finally's
+                // stream close and metadata.close() checkpoint
+                // persist: writes landed after close, or the
+                // persisted checkpoint described bytes the
+                // closed stream never flushed. Join them all,
+                // non-cancellably, before returning.
                 jobs.cancel()
                 pauseWatcher.cancel()
+                fileChecker.cancel()
                 withContext(kotlinx.coroutines.NonCancellable) {
-                    fileChecker.cancelAndJoin()
+                    jobs.join()
+                    pauseWatcher.join()
+                    fileChecker.join()
                 }
             }
 
