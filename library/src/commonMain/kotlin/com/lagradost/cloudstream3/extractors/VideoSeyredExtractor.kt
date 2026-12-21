@@ -20,7 +20,6 @@ open class VideoSeyred : ExtractorApi() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ) {
-        val extRef = referer ?: ""
         val videoId = url.substringAfter("embed/").substringBefore("?")
         val videoUrl = "$mainUrl/playlist/$videoId.json"
         val responseRaw = app.get(videoUrl)

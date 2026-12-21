@@ -1225,7 +1225,6 @@ suspend fun loadExtractor(
 }
 
 val extractorApis: AtomicMutableList<ExtractorApi> = atomicListOf(
-    //AllProvider(),
     Mp4Upload(),
     StreamTape(),
     StreamTapeNet(),
@@ -1262,7 +1261,6 @@ val extractorApis: AtomicMutableList<ExtractorApi> = atomicListOf(
     StreamSB10(),
     StreamSB11(),
     SBfull(),
-    // Streamhub(), cause Streamhub2() works
     Streamhub2(),
     Ssbstream(),
     Sbthe(),
@@ -1287,7 +1285,6 @@ val extractorApis: AtomicMutableList<ExtractorApi> = atomicListOf(
     FEnet(),
     Kotakajair(),
     Cdnplayer(),
-    //  WatchSB(), 'cause StreamSB.kt works
     Uqload(),
     Uqload1(),
     Uqload2(),
@@ -1356,11 +1353,6 @@ val extractorApis: AtomicMutableList<ExtractorApi> = atomicListOf(
     Userload(),
     Supervideo(),
     Streamcash(),
-
-    // StreamSB.kt works
-    //  SBPlay(),
-    //  SBPlay1(),
-    //  SBPlay2(),
 
     PlayerVoxzer(),
 
@@ -1680,9 +1672,6 @@ abstract class ExtractorApi {
     /** Determines which plugin a given provider is from. This is the full path to the plugin. */
     var sourcePlugin: String? = null
 
-    //suspend fun getSafeUrl(url: String, referer: String? = null): List<ExtractorLink>? {
-    //    return safeAsync { getUrl(url, referer) }
-    //}
 
     // this is the new extractorapi, override to add subtitles and stuff
     @Throws

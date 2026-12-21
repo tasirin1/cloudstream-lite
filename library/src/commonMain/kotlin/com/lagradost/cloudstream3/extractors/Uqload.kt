@@ -9,8 +9,6 @@ import com.lagradost.cloudstream3.SubtitleFile
 private val hoistedRegex1 = Regex("""sources:[^"]{0,512}"(https?://[^"]+)""")
 
 
-// import android.util.Log
-
 class Uqload1 : Uqload() {
     override var mainUrl = "https://uqload.com"
 }

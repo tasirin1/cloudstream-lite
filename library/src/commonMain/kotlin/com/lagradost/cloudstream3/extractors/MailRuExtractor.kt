@@ -19,7 +19,6 @@ open class MailRu : ExtractorApi() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ) {
-        val extRef = referer ?: ""
         val vidId = url.substringAfter("video/embed/").trim()
         val videoReq = app.get("$mainUrl/+/video/meta/$vidId", referer = url)
         val videoKey = videoReq.cookies["video_key"].toString()

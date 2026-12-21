@@ -96,8 +96,6 @@ const val USER_AGENT =
 
 class ErrorLoadingException(message: String? = null) : Exception(message)
 
-//val baseHeader = mapOf("User-Agent" to USER_AGENT)
-
 val json = Json {
     encodeDefaults = true
     explicitNulls = false
@@ -1830,8 +1828,6 @@ data class TrailerData(
     val referer: String?,
     val raw: Boolean,
     val headers: Map<String, String> = mapOf(),
-    // var mirrors: List<ExtractorLink>,
-    // var subtitles: List<SubtitleFile> = emptyList(),
 )
 
 /** Abstract interface of LoadResponse responses

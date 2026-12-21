@@ -979,7 +979,6 @@ private class Parser(private val lex: Lexer) {
         lex.expect(TT.LPAREN)
         // for..in check
         if (lex.peek().type == TT.IDENT && (lex.peek().raw == "var" || lex.peek().raw == "let" || lex.peek().raw == "const")) {
-            val savedIdx = lex.peek()
             lex.consume()
             if (lex.peek().type == TT.LBRACE || lex.peek().type == TT.LBRACKET) {
                 val pattern = parseDestructPattern()
