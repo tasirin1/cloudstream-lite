@@ -924,8 +924,13 @@ private fun installRhinoDeadlineFactory() {
  * @see imdbUrlToIdNullable
  * */
 fun imdbUrlToId(url: String): String? {
-    return Regex("/title/(tt[0-9]*)").find(url)?.groupValues?.get(1)
-        ?: Regex("tt[0-9]{5,}").find(url)?.groupValues?.get(0)
+    // Audit-29 C#19 (bundel Rendah): "/title/tt" with no
+    // digits returned the bare "tt" as an id, and the
+    // fallback matched inside unrelated words.
+    return Regex("/title/(tt[0-9]{5,})(?![0-9])").find(url)
+        ?.groupValues?.get(1)
+        ?: Regex("(?<![a-zA-Z0-9])tt[0-9]{5,}(?![0-9])")
+            .find(url)?.groupValues?.get(0)
 }
 
 /** https://www.imdb.com/title/tt2861424/ -> tt2861424
@@ -2161,18 +2166,31 @@ fun getDurationFromString(input: String?): Int? {
 
     var seconds = 0L
     var matched = false
+    // Audit-29 C#19: "1h30" dropped the bare minutes.
+    Regex("^(\\d+)\\s*h\\s*(\\d{1,2})$", RegexOption.IGNORE_CASE)
+        .find(trimmed)?.let { m ->
+            val h = m.groupValues[1].toLongOrNull() ?: return null
+            val min = m.groupValues[2].toLong()
+            val total = h.coerceAtMost(1_000_000L) * 3600 + min * 60
+            return ((total + 30) / 60).coerceIn(1, 100_000).toInt()
+                .takeIf { total > 0 }
+        }
+    // Audit-29 C#19: "1.5 hours" read as 5 hours and
+    // "-5 min" as +5; decimals now parse and a leading
+    // minus disqualifies the match.
     val unitRegex = Regex(
-        "(\\d+)\\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])",
+        "(?<![0-9.\\-])(\\d+(?:\\.\\d+)?)\\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])",
         RegexOption.IGNORE_CASE
     )
     for (m in unitRegex.findAll(trimmed)) {
-        val value = m.groupValues[1].toLongOrNull() ?: continue
+        val value = m.groupValues[1].toDoubleOrNull() ?: continue
         val scale = when (m.groupValues[2].lowercase()) {
             "h", "hr", "hrs", "hour", "hours" -> 3600L
             "m", "min", "mins", "minute", "minutes" -> 60L
             else -> 1L
         }
-        seconds += value.coerceAtMost(1_000_000L) * scale
+        seconds += (value.coerceAtMost(1_000_000.0) * scale)
+            .toLong()
         matched = true
     }
     if (matched && seconds > 0) {
