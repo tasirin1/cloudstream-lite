@@ -2150,6 +2150,15 @@ class CS3IPlayer : IPlayer {
     ): Pair<List<SingleSampleMediaSource>, List<SubtitleData>> {
         val activeSubtitles = ArrayList<SubtitleData>()
         val subSources = subHelper.getAllSubtitles().mapNotNull { sub ->
+          // Audit-29 A#8: one malformed subtitle (blank/garbage
+          // URL from a provider) threw out of the whole load and
+          // killed a healthy video. Skip just that subtitle.
+          try {
+            if (sub.origin != SubtitleOrigin.EMBEDDED_IN_VIDEO &&
+                sub.getFixedUrl().isBlank()
+            ) {
+                return@mapNotNull null
+            }
             val subConfig = MediaItem.SubtitleConfiguration.Builder(sub.getFixedUrl().toUri())
                 .setMimeType(sub.mimeType)
                 .setLanguage("_${sub.name}")
@@ -2190,6 +2199,10 @@ class CS3IPlayer : IPlayer {
                         .createMediaSource(subConfig, TIME_UNSET)
                 }
             }
+          } catch (t: Throwable) {
+            logError(t)
+            null
+          }
         }
         return Pair(subSources, activeSubtitles)
     }
