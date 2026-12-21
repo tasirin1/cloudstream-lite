@@ -107,9 +107,9 @@ class CrossTmdbProvider : TmdbProvider() {
                                     ) {
                                         if (it is MovieSearchResponse)
                                             if (it.year != null && this.year != null && it.year != this.year) // if year exist then do a check
-                                                return@first false
+                                                return@firstOrNull false
 
-                                        return@first true
+                                        return@firstOrNull true
                                     }
                                     false
                                 }?.let { search ->
