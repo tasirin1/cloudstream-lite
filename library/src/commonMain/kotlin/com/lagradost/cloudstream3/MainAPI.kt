@@ -2184,6 +2184,7 @@ fun getDurationFromString(input: String?): Int? {
     )
     for (m in unitRegex.findAll(trimmed)) {
         val value = m.groupValues[1].toDoubleOrNull() ?: continue
+        if (value > 1_000_000.0) return null
         val scale = when (m.groupValues[2].lowercase()) {
             "h", "hr", "hrs", "hour", "hours" -> 3600L
             "m", "min", "mins", "minute", "minutes" -> 60L

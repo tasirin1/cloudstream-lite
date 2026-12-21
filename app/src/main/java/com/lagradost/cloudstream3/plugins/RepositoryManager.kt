@@ -378,7 +378,7 @@ object RepositoryManager {
                     it.url.isNotBlank() && it.internalName.isNotBlank() &&
                         it.apiVersion <= 1
                 }
-                .map {
+                ?.map {
                 // Audit-4 #6: upgrade the plugin file URL itself;
                 // it is fetched later by the download paths, which
                 // use it verbatim.
