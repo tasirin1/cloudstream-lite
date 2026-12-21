@@ -2549,12 +2549,22 @@ object VideoDownloadManager {
                             resolveHlsSegment(items, index) {
                                 metadata.type == DownloadType.IsPaused
                             }
+                        } catch (_: PausedDownloadException) {
+                            // Audit-29 #B1: see resolveHlsSegment.
+                            return@launch
                         } finally {
                             inFlightFetches.decrementAndGet()
                         } ?: run {
                             fileMutex.withLock {
+                                // Audit-29 #B1: a failure that
+                                // raced the pause abort (watcher
+                                // cancelled the fetch, library
+                                // surfaced it as a plain failure)
+                                // is a pause, even if Resume
+                                // already flipped the type back.
                                 if (metadata.type != DownloadType.IsStopped &&
-                                    metadata.type != DownloadType.IsPaused
+                                    metadata.type != DownloadType.IsPaused &&
+                                    !pausedAbort.get()
                                 ) {
                                     metadata.type = DownloadType.IsFailed
                                 }
@@ -2752,7 +2762,15 @@ object VideoDownloadManager {
         var rateLimitRetries = 0
         while (true) {
             // Audit-28 #4: no segment fetch/retry while paused.
-            if (isPaused()) return null
+            // Audit-29 #B1: signal the pause as a pause, not
+            // as a null segment. The null was indistinguishable
+            // from a genuine segment failure, and a Resume
+            // landing before the caller inspected it flipped
+            // metadata.type back to IsDownloading — the
+            // caller's "not paused, so Failed" check then
+            // marked the whole download Failed for what was
+            // only a pause.
+            if (isPaused()) throw PausedDownloadException()
             try {
                 return items.resolveLink(index)
             } catch (e: CancellationException) {
