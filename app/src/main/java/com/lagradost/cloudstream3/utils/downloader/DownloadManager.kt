@@ -3322,7 +3322,24 @@ object VideoDownloadManager {
         // could never be removed from inside the app — an orphan
         // entry the user could not delete. An unreachable file is
         // gone as far as the app is concerned.
-        val isFileDeleted = file == null || file.delete() == true || file.exists() == false
+        // Audit-29 B#20: delete()==false plus ONE transient
+        // exists()==false (SAF hiccup) was taken as deleted —
+        // info/resume were dropped while the partial stayed on
+        // disk as an orphan. Re-check before believing it.
+        var isFileDeleted = file == null || file.delete() == true
+        if (!isFileDeleted && file != null && file.exists() == false) {
+            // Gone only if every re-check agrees.
+            isFileDeleted = true
+            repeat(3) {
+                if (isFileDeleted) {
+                    Thread.sleep(300)
+                    if (file.exists() != false) isFileDeleted = false
+                }
+            }
+            if (!isFileDeleted) {
+                isFileDeleted = file.delete() == true
+            }
+        }
 
         if (isFileDeleted) {
             deleteMatchingSubtitles(context, info)
