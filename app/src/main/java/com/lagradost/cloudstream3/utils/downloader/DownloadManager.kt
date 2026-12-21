@@ -3715,7 +3715,20 @@ object VideoDownloadManager {
             }
 
             try {
-                for (index in (downloadResumePackage.linkIndex ?: 0) until item.links.size) {
+                // Audit-29 B#21: a corrupt persisted linkIndex
+                // (negative / past the end after links shrank)
+                // crashed on links[-1] or ran zero mirrors and
+                // failed — with the package kept, every restart
+                // repeated it. Clamp into range; an empty link
+                // list can never succeed, so drop the package.
+                if (item.links.isEmpty()) {
+                    context.removeKey(KEY_RESUME_PACKAGES, id.toString())
+                    isFailed = true
+                    return
+                }
+                val startIndex = (downloadResumePackage.linkIndex ?: 0)
+                    .coerceIn(0, item.links.lastIndex)
+                for (index in startIndex until item.links.size) {
                     // Audit-7 #2: a user stop is delivered as an
                     // event that only a live DownloadMetaData hears.
                     // A stop landing before the first metadata
@@ -3726,8 +3739,7 @@ object VideoDownloadManager {
                     // the stop survives those gaps.
                     if (isCancelled) break
                     val link = item.links[index]
-                    var attemptResume =
-                        downloadResumePackage.linkIndex == index
+                    var attemptResume = startIndex == index
                     var sameMirrorRetriesLeft = 1
                     var connectionResult: DownloadStatus
 
@@ -3866,7 +3878,13 @@ object VideoDownloadManager {
         ) {
             try {
                 if (info != null) {
-                    if (info.links.isEmpty()) return
+                    // Audit-29 B#21: returning without a terminal
+                    // flag left the instance holding its queue
+                    // slot as a zombie.
+                    if (info.links.isEmpty()) {
+                        isFailed = true
+                        return
+                    }
                     // Audit-29 #B3: fresh links were ignored
                     // whenever a resume package existed — the
                     // stored package's signed URLs, however
