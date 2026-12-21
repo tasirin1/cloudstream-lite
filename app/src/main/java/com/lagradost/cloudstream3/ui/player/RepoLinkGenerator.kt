@@ -138,7 +138,7 @@ class RepoLinkGenerator(
         }
 
         replayLinks.forEach { link ->
-            currentLinksUrls.add(link.url)
+            currentLinksUrls.add("${link.type}|${link.quality}|${link.url}")
             if (sourceTypes.contains(link.type)) {
                 callback(link to null)
             }
@@ -184,7 +184,9 @@ class RepoLinkGenerator(
             },
             callback = { link ->
                 Log.d(TAG, "Loaded ExtractorLink: ${link.name} (${link.type})")
-                if (link.url.isBlank() || !currentLinksUrls.add(link.url)) {
+                if (link.url.isBlank() ||
+                    !currentLinksUrls.add("${link.type}|${link.quality}|${link.url}")
+                ) {
                     return@loadLinks
                 }
 

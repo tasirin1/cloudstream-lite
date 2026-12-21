@@ -117,7 +117,7 @@ data class VideoState(
                 .map { it.key.lowercase() to it.value }
                 .sortedBy { it.first }
                 .joinToString("\u0001") { "${it.first}=${it.second}" }
-            return "link\u0000${link.url}\u0000${link.referer}\u0000$headers"
+            return "link\u0000${link.type}\u0000${link.quality}\u0000${link.url}\u0000${link.referer}\u0000$headers"
         }
         second?.let { return "uri\u0000${it.uri}" }
         return null
