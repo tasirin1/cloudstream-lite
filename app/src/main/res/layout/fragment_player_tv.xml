@@ -9,9 +9,6 @@
     android:orientation="horizontal"
     app:backgroundTint="@android:color/black"
     app:surface_type="texture_view">
-    <!--
-          app:fastforward_increment="10000"
-            app:rewind_increment="10000"-->
     <androidx.media3.ui.PlayerView
         android:id="@+id/player_view"
         android:layout_width="match_parent"
@@ -93,39 +90,4 @@
         </FrameLayout>
     </FrameLayout>
 
-    <!--<FrameLayout
-        android:id="@+id/player_torrent_info"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="20dp"
-        android:paddingEnd="20dp"
-        android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
-
-        <TextView
-            android:id="@+id/video_torrent_progress"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="15dp"
-            android:gravity="start"
-            android:textColor="@color/white"
-            android:textStyle="bold"
-            app:layout_constraintLeft_toLeftOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            tools:text="78% at 18kb/s" />
-
-        <TextView
-            android:id="@+id/video_torrent_seeders"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="0dp"
-            android:gravity="start"
-            android:textColor="@color/white"
-            app:layout_constraintLeft_toLeftOf="parent"
-            app:layout_constraintTop_toBottomOf="@+id/player_video_title"
-            tools:text="17 seeders" />
-    </FrameLayout>-->
 </androidx.constraintlayout.widget.ConstraintLayout>

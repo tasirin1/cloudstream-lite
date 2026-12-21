@@ -56,16 +56,6 @@
             android:textSize="17sp"
             android:textStyle="bold"
             tools:text="The Perfect Run" />
-        <!--<TextView
-            android:paddingStart="30dp"
-            android:paddingEnd="30dp"
-            android:id="@+id/home_season_tags"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:textColor="@color/white"
-            android:textSize="14sp"
-            tools:text="5 seasons 50 episodes" />-->
         <TextView
             android:id="@+id/home_scroll_preview_tags"
             android:layout_width="wrap_content"

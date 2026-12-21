@@ -89,40 +89,6 @@
     </ImageView>
 
 
-    <!--
-        <LinearLayout android:layout_width="match_parent"
-                      android:layout_height="wrap_content"
-                      android:gravity="end"
-                      android:id="@+id/video_lock_holder"
-        >
-
-            <FrameLayout
-                    android:layout_margin="5dp"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    tools:ignore="UselessParent">
-                <ImageView
-                        android:layout_width="30dp"
-                        android:layout_height="30dp"
-                        android:layout_margin="20dp"
-                        android:id="@+id/video_locked_img"
-                        android:layout_gravity="end|center_vertical"
-                        android:src="@drawable/video_locked">
-                </ImageView>
-                <ImageView
-                        android:id="@+id/video_lock"
-                        android:layout_width="70dp"
-                        android:layout_height="70dp"
-                        android:layout_gravity="end|center_vertical"
-                        android:focusable="true"
-                        android:clickable="true"
-                        android:background="@drawable/video_tap_button_always_white">
-                </ImageView>
-
-            </FrameLayout>
-
-    </LinearLayout>
--->
     <FrameLayout
         android:id="@+id/piphide"
         android:layout_width="match_parent"
@@ -262,10 +228,7 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-
-
-
-                <LinearLayout
+<LinearLayout
                     android:id="@+id/player_go_back_holder"
                     android:layout_width="70dp"
                     android:layout_height="70dp"
@@ -396,9 +359,7 @@
                 app:layout_constraintTop_toTopOf="parent"
                 tools:visibility="visible" />
 
-
-
-            <!-- This nested layout is necessary because of buffering and clicking-->
+<!-- This nested layout is necessary because of buffering and clicking-->
 
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/player_center_menu"
@@ -1027,10 +988,7 @@
             </RelativeLayout>
         </LinearLayout>
 
-
-
-
-    </FrameLayout>
+</FrameLayout>
 
     <FrameLayout
         android:id="@+id/subtitle_holder"

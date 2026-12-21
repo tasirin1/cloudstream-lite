@@ -103,13 +103,6 @@
                         tools:text="121min" />
                 </com.lagradost.cloudstream3.widget.FlowLayout>
 
-                <!-- <TextView
-                     android:id="@+id/resultview_preview_year"
-                     android:layout_width="wrap_content"
-                     android:layout_height="wrap_content"
-
-                     android:textColor="?attr/grayTextColor"
-                     tools:text="2023" />-->
 
                 <FrameLayout
                     android:layout_width="match_parent"
@@ -230,6 +223,4 @@
         </FrameLayout>
     </FrameLayout>
 </FrameLayout>
-
-
 

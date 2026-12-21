@@ -87,10 +87,6 @@
                             android:progressTint="@color/white">
 
                         </androidx.core.widget.ContentLoadingProgressBar>
-                        <!--app:queryHint="@string/search_hint"
-                        android:background="@color/grayBackground" @color/itemBackground
-                                    app:searchHintIcon="@drawable/search_white"
-                                    -->
                     </androidx.appcompat.widget.SearchView>
                 </FrameLayout>
 

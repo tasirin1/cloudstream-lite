@@ -21,8 +21,6 @@
             android:layout_weight="50"
             android:orientation="vertical">
 
-            <!--   android:id="@+id/subs_settings"                 android:foreground="?android:attr/selectableItemBackgroundBorderless"
--->
 <!--
 -->
             <LinearLayout
@@ -58,10 +56,6 @@
                             app:searchIcon="@drawable/search_icon"
                             tools:ignore="RtlSymmetry">
 
-                            <!--app:queryHint="@string/search_hint"
-                             android:background="@color/grayBackground" @color/itemBackground
-                                        app:searchHintIcon="@drawable/search_white"
-                                        -->
                         </androidx.appcompat.widget.SearchView>
                         <androidx.core.widget.ContentLoadingProgressBar
                             android:id="@+id/search_loading_bar"

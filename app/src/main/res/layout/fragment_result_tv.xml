@@ -135,19 +135,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
             android:text="@string/reload_error"
             app:icon="@drawable/ic_baseline_autorenew_24" />
 
-        <!--
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/result_reload_connection_open_in_browser"
-            style="@style/BlackButton"
-
-            android:layout_width="wrap_content"
-
-            android:layout_gravity="center"
-            android:layout_margin="5dp"
-            android:minWidth="200dp"
-            android:text="@string/result_open_in_browser"
-            app:icon="@drawable/ic_baseline_public_24" />
-            -->
 
         <TextView
             android:id="@+id/result_error_text"
@@ -253,25 +240,8 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                         tools:visibility="visible"
                         android:paddingEnd="10dp"/>
                     <!--https://github.com/material-components/material-components-android/blob/master/docs/components/ProgressIndicator.md-->
-<!--                    <com.google.android.material.progressindicator.LinearProgressIndicator-->
-<!--                        android:id="@+id/result_resume_series_progress"-->
 
-<!--                        style="@style/RoundProgressbar"-->
-
-<!--                        android:layout_width="100dp"-->
-<!--                        android:layout_height="20dp"-->
-<!--                        android:layout_gravity="end|center_vertical"-->
-<!--                        android:layout_weight="1"-->
-<!--                        android:indeterminate="false"-->
-<!--                        android:max="100"-->
-<!--                        android:paddingEnd="10dp"-->
-<!--                        android:progress="0"-->
-
-<!--                        android:scrollbarStyle="outsideInset"-->
-<!--                        tools:ignore="RtlSymmetry"-->
-<!--                        tools:progress="25"-->
-<!--                        tools:visibility="visible" />-->
-                    <FrameLayout
+<FrameLayout
                         android:id="@+id/watch_progress_container"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -747,16 +717,7 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                 tools:listitem="@layout/result_selection"
                 tools:visibility="visible" />
 
-
-            <!--<androidx.core.widget.ContentLoadingProgressBar
-                    android:id="@+id/result_episode_loading"
-
-                    style="@style/Widget.AppCompat.ProgressBar"
-                    android:layout_gravity="center"
-                    android:layout_width="50dp"
-                    android:layout_height="50dp" />-->
-
-            <androidx.recyclerview.widget.RecyclerView
+<androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/result_episodes"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -812,21 +773,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                         android:layout_marginBottom="10dp"
                         android:orientation="horizontal">
 
-                        <!--
-                        <ImageView
-                            android:id="@+id/result_back"
-                            android:layout_width="30dp"
-                            android:layout_height="30dp"
-                            android:layout_gravity="center_vertical"
-                            android:layout_marginEnd="10dp"
-                            android:background="?android:attr/selectableItemBackgroundBorderless"
-                            android:clickable="true"
-                            android:contentDescription="@string/go_back"
-                            android:focusable="true"
-                            android:gravity="center_vertical"
-                            android:nextFocusDown="@id/result_play_movie"
-                            android:src="@drawable/ic_baseline_arrow_back_24"
-                            app:tint="?attr/white" />-->
 
                     </LinearLayout>
 
@@ -854,66 +800,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                                 android:scaleType="centerCrop" />
                         </androidx.cardview.widget.CardView>
 
-                        <!--
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical">
-
-                            <com.lagradost.cloudstream3.widget.FlowLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                app:itemSpacing="10dp">
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/result_meta_site"
-                                    style="@style/SmallBlackButton"
-                                    android:layout_gravity="center_vertical"
-                                    tools:text="Gogoanime" />
-
-                                <TextView
-                                    android:id="@+id/result_meta_type"
-                                    style="@style/ResultInfoText"
-                                    tools:text="Movie" />
-
-                                <TextView
-                                    android:id="@+id/result_meta_year"
-                                    style="@style/ResultInfoText"
-                                    tools:text="2022" />
-
-                                <TextView
-                                    android:id="@+id/result_meta_rating"
-                                    style="@style/ResultInfoText"
-                                    tools:text="Rated: 8.5/10.0" />
-
-                                <TextView
-                                    android:id="@+id/result_meta_status"
-                                    style="@style/ResultInfoText"
-                                    tools:text="Ongoing" />
-
-                                <TextView
-                                    android:id="@+id/result_meta_duration"
-                                    style="@style/ResultInfoText"
-                                    tools:text="121min" />
-                            </com.lagradost.cloudstream3.widget.FlowLayout>
-
-                            <TextView
-                                android:id="@+id/result_description"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:ellipsize="end"
-                                android:fadingEdgeLength="30dp"
-                                android:foreground="@drawable/outline_drawable"
-                                android:maxLines="7"
-                                android:nextFocusUp="@id/result_back"
-                                android:nextFocusDown="@id/result_bookmark_Button"
-                                android:padding="5dp"
-                                android:requiresFadingEdge="vertical"
-                                android:textColor="?attr/textColor"
-                                android:textSize="15sp"
-                                tools:text="Ryan Quicksave Romano is an eccentric adventurer with a strange power: he can create a save-point in time and redo his life whenever he dies. Arriving in New Rome, the glitzy capital of sin of a rebuilding Europe, he finds the city torn between mega-corporations, sponsored heroes, superpowered criminals, and true monsters. It's a time of chaos, where potions can grant the power to rule the world and dangers lurk everywhere. " />
-                        </LinearLayout>
-                        -->
                         <!--
                                                     This has half margin and half padding to make TV focus on description look better.
                                                     The focus outline now settles between the poster and text.

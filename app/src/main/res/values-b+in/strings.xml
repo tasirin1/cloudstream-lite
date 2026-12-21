@@ -60,9 +60,7 @@
     <string name="home_info">Info</string>
     <string name="action_add_to_bookmarks">Atur status tontonan</string>
     <string name="sort_apply">Terapkan</string>
-    <string name="sort_close">Tutup</string>
     <string name="sort_clear">Bersihkan</string>
-    <string name="sort_save">Simpan</string>
     <string name="subtitles_settings">Pengaturan Subtitel</string>
     <string name="subs_text_color">Warna Teks</string>
     <string name="subs_outline_color">Warna Garis Luar</string>
@@ -419,9 +417,6 @@
     <string name="jsdelivr_proxy_summary">Lewati pemblokiran raw URL github menggunakan jsDelivr. Dapat menyebabkan pembaruan tertunda selama beberapa hari.</string>
     <string name="pref_category_bypass">Bypass ISP</string>
     <string name="revert">Pulihkan</string>
-    <string name="help">Bantuan</string>
-    <string name="use">Gunakan</string>
-    <string name="edit">Edit</string>
     <string name="unable_to_inflate">UI tidak dapat dibuat dengan benar, ini adalah BUG UTAMA dan harus segera dilaporkan %s</string>
     <string name="no_plugins_found_error">Tidak ada plugin yang ditemukan di repositori</string>
     <string name="no_repository_found_error">Repositori tidak ditemukan, periksa URL dan coba VPN</string>

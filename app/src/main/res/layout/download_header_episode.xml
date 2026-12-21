@@ -14,23 +14,12 @@
     app:cardBackgroundColor="?attr/boxItemBackground"
     app:cardCornerRadius="@dimen/rounded_image_radius">
 
-<!--    <androidx.core.widget.ContentLoadingProgressBar-->
-<!--        android:id="@+id/download_header_episode_progress"-->
-<!--        style="@android:style/Widget.Material.ProgressBar.Horizontal"-->
-<!--        android:layout_width="match_parent"-->
-<!--        android:layout_height="5dp"-->
-<!--        android:layout_gravity="bottom"-->
-<!--        android:layout_marginBottom="-1.5dp"-->
-<!--        android:progressBackgroundTint="?attr/white"-->
-<!--        android:progressTint="?attr/white"-->
-<!--        tools:progress="50" />-->
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:foreground="?android:attr/selectableItemBackgroundBorderless"
         android:orientation="horizontal">
-        <!--app:cardCornerRadius="@dimen/roundedImageRadius"-->
         <androidx.cardview.widget.CardView
             android:layout_width="70dp"
             android:layout_height="104dp">

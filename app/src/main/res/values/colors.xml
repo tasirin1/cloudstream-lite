@@ -5,15 +5,10 @@
     <color name="white">#FFF</color>
     <color name="black">#000</color>
     <color name="gray_200">#EEEEEE</color>
-    <color name="gray_400">#BDBDBD</color>
 
     <color name="whiteText">#FFF</color>
-    <color name="blackText">#000</color>
 
     <color name="progressBackgroundColor">#1AFFFFFF</color>
-
-
-    <color name="dubColorBg">#3B65F5</color>
 
     <color name="adultColor">#FF6F63</color> <!-- same as sub color -->
 
@@ -27,59 +22,10 @@
 
     <color name="iconColor">#9ba0a6</color>
 
-
-    <!--Light Mode -->
-    <color name="lightPrimaryGrayBackground">#f1f1f1</color>
-    <color name="lightBitDarkerGrayBackground">#fff</color>
-    <color name="lightGrayBackground">#eeeeee</color>
-    <color name="lightItemBackground">#eeeeee</color>
-    <color name="lightTextColor">#202125</color>
-    <color name="lightGrayTextColor">#5f6267</color>
-
-    <!--Dracula Theme-->
-    <color name="DraculaPrimaryGrayBackground">#414450</color>
-    <color name="DraculaBitDarkerGrayBackground">#282a36</color>
-    <color name="DraculaGrayBackground">#44475A</color>
-    <color name="DraculaItemBackground">#373844</color>
-    <color name="DraculaTextColor">#F8F8F2</color>
-    <color name="DraculaIconColor">#6272A4</color>
-
-    <!-- Lavender Dreams Theme -->
-    <color name="LavenderPrimaryGrayBackground">#f7eefc</color>
-    <color name="LavenderBitDarkerGrayBackground">#fdf0fb</color>
-    <color name="LavenderGrayBackground">#b794f6</color>
-    <color name="LavenderItemBackground">#f8f5ff</color>
-    <color name="LavenderTextColor">#2d1b47</color>
-    <color name="LavenderIconColor">#7c3aed</color>
-
-    <!--Silent Blue Theme-->
-    <color name="SilentBluePrimaryGrayBackground">#282f49</color>
-    <color name="SilentBlueBitDarkerGrayBackground">#151a30</color>
-    <color name="SilentBlueGrayBackground">#3A446A</color>
-    <color name="SilentBlueItemBackground">#3A446A</color>
-    <color name="SilentBlueTextColor">#E0E1F3</color>
-    <color name="SilentBlueIconColor">#7B83B0</color>
-
     <!--Other Colors -->
     <color name="colorPrimaryRed">#D50000</color>
-    <color name="colorPrimaryPurple">#6200EA</color> <!-- Burple-->
-    <color name="colorPrimaryGreen">#00BFA5</color>
-    <color name="colorPrimaryGreenApple">#48E484</color>
-    <color name="colorPrimaryBanana">#E4D448</color>
-    <color name="colorPrimaryParty">#ea596e</color>
-    <color name="colorPrimaryPink">#ff1493</color>
 
-    <color name="colorPrimaryCarnationPink">#BD5DA5</color>
-    <color name="colorPrimaryDarkGreen">#004500</color>
-    <color name="colorPrimaryMaroon">#451010</color>
-    <color name="colorPrimaryNavyBlue">#000080</color>
-    <color name="colorPrimaryGrey">#515151</color>
-    <color name="colorPrimaryWhite">#FFFFFF</color>
-    <color name="colorPrimaryBrown">#622C00</color>
     <color name="colorPrimaryOrange">#CE8500</color>
-    <color name="colorPrimaryDandelionYellow">#F5BB00</color>
-    <color name="colorPrimaryCoolBlue">#408cac</color>
-    <color name="colorPrimaryLavender">#6F55AF</color>
 
     <color name="playIconBackground">#B3000000</color>
     <color name="amoledModeLight">#121213</color>
@@ -91,7 +37,6 @@
     <color name="iconGrayBackground">#1C1C20</color>
     <color name="primaryBlackBackground">#111111</color>
     <color name="primaryGrayBackground">#2B2C30</color>
-    <color name="searchColorTransparent">#1AFFFFFF</color>
     <color name="textColor">#e9eaee</color>
     <color name="transparent">#00000000</color>
 </resources>
