@@ -15,6 +15,7 @@ import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.clear
 import com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter
 import com.lagradost.cloudstream3.ui.home.ParentItemAdapter
+import com.lagradost.cloudstream3.ui.library.PageAdapter
 import com.lagradost.cloudstream3.ui.search.SearchAdapter
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
@@ -184,6 +185,7 @@ object SettingsUIScreen : SearchableSettings {
                             HomeChildItemAdapter.sharedPool.clear()
                             ParentItemAdapter.sharedPool.clear()
                             SearchAdapter.sharedPool.clear()
+                            PageAdapter.sharedPool.clear()
                             activity?.let { HomeChildItemAdapter.updatePosterSize(it, newValue) }
                             settings.ui.posterSize.set(newValue)
                             return@SliderPreference false

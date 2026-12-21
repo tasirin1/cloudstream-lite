@@ -9,6 +9,7 @@ import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.ui.AutofitRecyclerView
 import com.lagradost.cloudstream3.ui.BaseDiffCallback
 import com.lagradost.cloudstream3.ui.NoStateAdapter
+import com.lagradost.cloudstream3.ui.newSharedPool
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
@@ -25,6 +26,21 @@ class PageAdapter(
             a.name == b.name && a.url == b.url
         }
     })) {
+    companion object {
+        // Slim #11: library pages are poster grids like
+        // search, but each ViewPager page had its own
+        // default pool (max 5) and its holders were thrown
+        // away with the page — re-inflating a screenful of
+        // poster cards on every page switch. Share one
+        // pool across pages, like SearchAdapter does. A
+        // separate pool from SearchAdapter's: this adapter
+        // always inflates the expanded card, search may
+        // inflate the compact one, and the pool is keyed
+        // by view type only.
+        val sharedPool =
+            newSharedPool { setMaxRecycledViews(CONTENT, 15) }
+    }
+
     private val coverHeight: Int get() = (resView.itemWidth / 0.68).roundToInt()
 
     override fun onCreateContent(parent: ViewGroup): ViewHolderState<Any> {

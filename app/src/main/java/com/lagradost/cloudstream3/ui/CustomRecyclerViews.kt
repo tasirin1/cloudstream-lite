@@ -143,6 +143,15 @@ class AutofitRecyclerView @JvmOverloads constructor(context: Context, attrs: Att
         }
 
         layoutManager = manager
+        // Slim #11: this view is only used for poster
+        // grids (search, quick search, library,
+        // recommendations, expanded home). The default
+        // item view cache (2) meant scrolling/focusing
+        // back even one row re-bound every card and
+        // re-ran its Coil load; cache a row-plus of bound
+        // poster holders instead. Bitmaps stay shared
+        // with Coil's memory cache.
+        setItemViewCacheSize(8)
     }
 }
 
