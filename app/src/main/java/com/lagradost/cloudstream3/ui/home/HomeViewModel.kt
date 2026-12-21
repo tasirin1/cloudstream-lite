@@ -378,7 +378,7 @@ class HomeViewModel : ViewModel() {
                 if (alreadyAdded.contains(searchResponse.url)) {
                     false
                 } else {
-                    previewResponsesAdded.add(searchResponse.url)
+                    alreadyAdded.add(searchResponse.url)
                     true
                 }
             }
@@ -390,9 +390,26 @@ class HomeViewModel : ViewModel() {
             }
         }
 
-        val add = addItems.amap { searchResponse ->
-            repo?.load(searchResponse.url)
-        }.mapNotNull { if (it != null && it is Resource.Success) it.value else null }
+        // Audit-29 E#3: URLs are claimed before loading, and
+        // loadMore cancels the previous job — a cancelled
+        // batch kept its claims without ever adding the
+        // responses, so those titles were skipped in the
+        // preview carousel for the rest of the home session.
+        // Release this batch's claims on cancellation so a
+        // later load-more can retry them. (A completed load
+        // that merely failed keeps its claim: retrying the
+        // same broken title on every scroll would wedge
+        // load-more on it.)
+        val add = try {
+            addItems.amap { searchResponse ->
+                repo?.load(searchResponse.url)
+            }.mapNotNull { if (it != null && it is Resource.Success) it.value else null }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            synchronized(alreadyAdded) {
+                addItems.forEach { alreadyAdded.remove(it.url) }
+            }
+            throw e
+        }
         current.addAll(add)
         return add.size
     }
