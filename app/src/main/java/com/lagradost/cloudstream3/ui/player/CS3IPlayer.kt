@@ -2079,6 +2079,10 @@ class CS3IPlayer : IPlayer {
     private fun loadOfflinePlayer(context: Context, data: ExtractorUri) {
         Log.i(TAG, "loadOfflinePlayer")
         try {
+            // Audit-29 A#1: reloadPlayer prefers currentLink, so an
+            // offline load after an online one reloaded the OLD
+            // online link instead of the downloaded file.
+            currentLink = null
             currentDownloadedFile = data
 
             val mediaItem = getMediaItem(MimeTypes.VIDEO_MP4, data.uri)
@@ -2212,6 +2216,11 @@ class CS3IPlayer : IPlayer {
     private fun loadOnlinePlayer(context: Context, link: ExtractorLink) {
         Log.i(TAG, "loadOnlinePlayer ${link.name} (${link.type})")
         try {
+            // Audit-29 A#1: claim the link before any early return
+            // (torrent/DRM rejection) so reload cannot resurrect
+            // the previous episode's link.
+            currentLink = link
+            currentDownloadedFile = null
             val mime = when (link.type) {
                 ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8
                 ExtractorLinkType.DASH -> MimeTypes.APPLICATION_MPD
@@ -2226,8 +2235,6 @@ class CS3IPlayer : IPlayer {
                     return
                 }
             }
-
-            currentLink = link
 
             // Audit-28 #2: a DRM license URL is POSTed to
             // by HttpMediaDrmCallback; from a public link
