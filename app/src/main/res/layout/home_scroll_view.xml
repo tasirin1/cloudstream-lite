@@ -12,7 +12,6 @@
         android:scaleType="centerCrop" />
 
     <View
-        android:id="@+id/title_shadow_top"
         android:layout_width="match_parent"
         android:layout_height="150dp"
         android:layout_gravity="top"

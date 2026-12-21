@@ -7,7 +7,6 @@
         android:layout_height="match_parent">
 
     <FrameLayout
-            android:id="@+id/result_top_bar"
             android:background="?attr/primaryGrayBackground"
             android:paddingStart="@dimen/result_padding"
             android:paddingEnd="@dimen/result_padding"
@@ -55,7 +54,6 @@
                 android:gravity="end"
                 android:layout_width="match_parent"
                 android:layout_height="50dp"
-                android:id="@+id/media_route_button_holder"
                 android:animateLayoutChanges="true"
                 android:layout_gravity="center_vertical|end">
 
@@ -152,7 +150,6 @@
     </FrameLayout>
 
     <FrameLayout
-            android:id="@+id/result_main_holder"
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
@@ -164,7 +161,6 @@
             <!-- Set layout_gravity on the start panel to "start" -->
             <FrameLayout
                     android:visibility="gone"
-                    android:id="@+id/start_panel"
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
                     android:layout_gravity="start">
@@ -173,7 +169,6 @@
             </FrameLayout>
 
             <FrameLayout
-                    android:id="@+id/center_panel"
                     android:layout_gravity="center"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent">
@@ -184,7 +179,6 @@
 
             <!-- Set layout_gravity on the end panel to "end" -->
             <FrameLayout
-                    android:id="@+id/end_panel"
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
                     android:layout_gravity="end">

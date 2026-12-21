@@ -14,7 +14,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/result_root"
     style="@style/DarkFragment"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -189,7 +188,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                     tools:visibility="visible" />
 
                 <LinearLayout
-                    android:id="@+id/result_next_airing_holder"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="start"
@@ -466,7 +464,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                 android:orientation="horizontal">
 
                 <LinearLayout
-                    android:id="@+id/right_layout"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -623,7 +620,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
          than the episode_holder_tv. This is required for creating a consistent shadow.
         -->
         <Space
-            android:id="@+id/shadow_space_1"
             android:layout_width="0dp"
             android:layout_height="0dp"
             app:layout_constraintBottom_toBottomOf="parent"
@@ -637,7 +633,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
         Bigger centerX => Larger fade distance.
          -->
         <Space
-            android:id="@+id/shadow_space_2"
             android:layout_width="0dp"
             android:layout_height="0dp"
             app:layout_constraintBottom_toBottomOf="parent"
@@ -782,7 +777,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                         android:orientation="horizontal">
 
                         <androidx.cardview.widget.CardView
-                            android:id="@+id/result_poster_holder"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="10dp"
@@ -856,7 +850,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                 android:orientation="vertical">
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/result_add_sync"
                     style="@style/WhiteButton"
                     android:layout_width="match_parent"
                     android:layout_gravity="center_vertical"
@@ -877,7 +870,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                 android:orientation="vertical">
 
                 <LinearLayout
-                    android:id="@+id/result_movie_parent"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="start"
@@ -886,7 +878,6 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                     tools:visibility="visible">
 
                     <LinearLayout
-                        android:id="@+id/series_holder"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:orientation="vertical">

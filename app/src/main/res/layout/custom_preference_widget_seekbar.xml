@@ -106,7 +106,6 @@
             seekbar width for smaller values. If the value is ~4 or more digits, it will expand
             into the seekbar width. -->
             <TextView
-                android:id="@+id/seekbar_value"
                 android:minWidth="@dimen/preference_seekbar_value_minWidth"
                 android:paddingStart="8dp"
                 android:paddingEnd="0dp"

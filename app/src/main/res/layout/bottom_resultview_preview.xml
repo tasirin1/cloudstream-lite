@@ -93,7 +93,6 @@
                         tools:text="Rated: 8.5/10.0" />
 
                     <TextView
-                        android:id="@+id/resultview_preview_meta_status"
                         style="@style/ResultInfoText"
                         tools:text="Ongoing" />
 
@@ -170,7 +169,6 @@
         tools:visibility="visible">
 
         <FrameLayout
-            android:id="@+id/resultview_preview_loading_shimmer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:layout_gravity="center"

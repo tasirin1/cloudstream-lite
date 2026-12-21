@@ -18,7 +18,6 @@
         app:layout_constraintBottom_toBottomOf="parent">
 
         <LinearLayout
-            android:id="@+id/player_metadata_overlay"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
@@ -90,7 +89,6 @@
 
 
     <FrameLayout
-        android:id="@+id/piphide"
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
@@ -123,7 +121,6 @@
 
         <!-- atm this is useless, however it might be used for PIP one day? -->
         <ImageView
-            android:id="@+id/player_fullscreen"
             android:layout_width="30dp"
             android:layout_height="30dp"
             android:layout_gravity="center_vertical"
@@ -134,7 +131,6 @@
             app:tint="@color/white" />
 
         <FrameLayout
-            android:id="@+id/player_intro_play"
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:visibility="gone" />
@@ -238,7 +234,6 @@
                     app:layout_constraintTop_toTopOf="parent">
 
                     <LinearLayout
-                        android:id="@+id/player_go_back_root"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:orientation="vertical">
@@ -270,7 +265,6 @@
                     </LinearLayout>
 
                     <LinearLayout
-                        android:id="@+id/player_restart_root"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="40dp"
@@ -531,14 +525,12 @@
                                     android:visibility="gone" />
 
                                 <TextView
-                                    android:id="@+id/downloaded_progress_text"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:textColor="@color/white"
                                     tools:text="10MB / 20MB" />
 
                                 <TextView
-                                    android:id="@+id/downloaded_progress_speed_text"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:textColor="@color/white"
