@@ -424,8 +424,12 @@ object DownloadQueueManager {
     }
 
     /** Add a new object to the queue. Will not queue completed downloads or current downloads. */
-    fun addToQueue(downloadQueueWrapper: DownloadQueueWrapper) = safe {
-        val context = CloudStreamApp.context ?: return@safe
+    fun addToQueue(downloadQueueWrapper: DownloadQueueWrapper) {
+        // Audit-29 B#32: safe {} swallowed every failure — the
+        // user tapped Download and nothing happened, no toast,
+        // no status. All callers are user taps; report it.
+        try {
+        val context = CloudStreamApp.context ?: return
         // Audit-18 #8: fresh read for the queue decision.
         val fileInfo = getDownloadFileInfo(context, downloadQueueWrapper.id, forceRefresh = true)
         // Audit-25 #3: isDownloadComplete requires the explicit
@@ -435,7 +439,7 @@ object DownloadQueueManager {
         // audit #17: 98% is not complete either.)
         val isComplete = fileInfo?.isDownloadComplete == true
         // Do not queue completed files!
-        if (isComplete) return@safe
+        if (isComplete) return
 
         if (add(downloadQueueWrapper)) {
             // Audit-28 #8: write the visual header/episode
@@ -449,6 +453,10 @@ object DownloadQueueManager {
             writePendingVisualCache(downloadQueueWrapper)
             setQueueStatus(downloadQueueWrapper.id, VideoDownloadManager.DownloadType.IsPending)
             startQueueService(context)
+        }
+        } catch (t: Throwable) {
+            com.lagradost.cloudstream3.mvvm.logError(t)
+            showToast(R.string.download_failed, Toast.LENGTH_LONG)
         }
     }
 
