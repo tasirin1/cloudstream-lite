@@ -178,6 +178,11 @@
     <string name="video_buffer_length_settings">Panjang buffer video</string>
     <string name="video_buffer_disk_settings">Cache video di disk</string>
     <string name="video_buffer_clear_settings">Membersihkan cache video dan gambar</string>
+    <string name="syslog_export_settings">Export syslog</string>
+    <string name="syslog_export_settings_des">Simpan log aplikasi ke Download untuk diagnosis (secret disaring)</string>
+    <string name="syslog_export_done">Syslog tersimpan di %s</string>
+    <string name="syslog_export_failed">Export syslog gagal</string>
+    <string name="syslog_export_permission">Butuh izin penyimpanan, ketuk Export syslog lagi sesudah diberikan</string>
     <string name="video_ram_description">Dapat menyebabkan crash jika disetel terlalu tinggi. Jangan diubah jika perangkat anda memiliki jumlah RAM yang rendah, seperti TV Android atau ponsel lama.</string>
     <string name="video_disk_description">Dapat bermasalah pada sistem dengan ruang penyimpanan rendah, seperti Android TV, jika diatur terlalu tinggi.</string>
     <string name="dns_pref">DNS over HTTPS</string>

@@ -255,6 +255,11 @@
     <string name="video_buffer_length_settings">Video buffer length</string>
     <string name="video_buffer_disk_settings">Video cache on disk</string>
     <string name="video_buffer_clear_settings">Clear video and image cache</string>
+    <string name="syslog_export_settings">Export syslog</string>
+    <string name="syslog_export_settings_des">Save the app log to Downloads for diagnostics (secrets redacted)</string>
+    <string name="syslog_export_done">Syslog saved to %s</string>
+    <string name="syslog_export_failed">Syslog export failed</string>
+    <string name="syslog_export_permission">Storage permission needed, tap Export syslog again after granting</string>
     <string name="android_tv_interface_on_seek_settings">Player Shown - Seek Amount</string>
     <string name="android_tv_interface_on_seek_settings_summary">The seek amount used when the player is visible</string>
     <string name="android_tv_interface_off_seek_settings">Player Hidden - Seek Amount</string>

@@ -17,6 +17,7 @@ import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.actions.VideoClickActionHolder
 import com.lagradost.cloudstream3.ui.settings.SettingsFragment.Companion.getFolderSize
+import com.lagradost.cloudstream3.ui.settings.utils.SyslogExport
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.ImageLoader.imageCacheDir
@@ -307,6 +308,14 @@ object SettingsPlayerScreen : SearchableSettings {
                                 imageCache?.deleteRecursively()
                                 cacheCleared += 1
                             }
+                        }),
+
+                    Preference.PreferenceItem.TextPreference(
+                        icon = painterResource(R.drawable.ic_outline_share_24),
+                        title = stringResource(R.string.syslog_export_settings),
+                        subtitle = stringResource(R.string.syslog_export_settings_des),
+                        onClick = {
+                            activity?.let { SyslogExport.export(it) }
                         })
                 )
             ),
