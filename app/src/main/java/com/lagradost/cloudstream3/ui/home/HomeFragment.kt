@@ -484,7 +484,11 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     val remainingApis = sortedApis.filterNot { pinnedphashset.contains(it.name) }
 
                     currentValidApis = mutableListOf<MainAPI>().apply {
-                        addAll(validAPIs.take(2))
+                        // Only noneApi is prepended; take(2) also prepended
+                        // the first provider, which pinned/remaining
+                        // then added again — identical duplicate row
+                        // (single-plugin installs showed it twice).
+                        addAll(validAPIs.take(1))
                         addAll(pinnedApis)
                         addAll(remainingApis)
                     }
@@ -500,7 +504,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 }
                 // pin provider on hold
                 listView?.setOnItemLongClickListener { _, _, i, _ ->
-                    if (currentValidApis.isNotEmpty() && i > 1) {
+                    if (currentValidApis.isNotEmpty() && i > 0) {
                         val pinnedp = DataStoreHelper.pinnedProviders.toMutableList()
                         val thisapi = currentValidApis[i].name
                         if (pinnedp.contains(thisapi)) {
