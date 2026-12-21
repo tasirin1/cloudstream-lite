@@ -43,10 +43,17 @@ class SearchHistoryAdaptor(
     override val footers = 1
     
     override fun submitList(list: Collection<SearchHistoryItem>?, commitCallback: Runnable?) {
-        super.submitList(list, commitCallback)
-        // Notify footer to rebind when list changes to update visibility
-        if (footers > 0) {
-            notifyItemChanged(itemCount - 1)
+        // Audit-29 E#6 (bundel Rendah): the footer rebind
+        // fired immediately, while the async diff still held
+        // the OLD list — the clear-history footer read the
+        // stale emptiness and stayed gone after the first
+        // entry arrived (or visible after a clear). Rebind
+        // from the commit callback, after the latch.
+        super.submitList(list) {
+            if (footers > 0 && itemCount > 0) {
+                notifyItemChanged(itemCount - 1)
+            }
+            commitCallback?.run()
         }
     }
     
