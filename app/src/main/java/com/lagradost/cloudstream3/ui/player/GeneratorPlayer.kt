@@ -1770,7 +1770,17 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     private fun getNextLink(): DisplayLink? {
         val links = viewModel.state.sortLinks()
+        // Audit-29 A#15: ExtractorLink has identity equality; after
+        // a link refresh the current link is a new object, the
+        // index came back -1 and "next mirror" was the first link
+        // — often the same failing URL just retried. Fall back to
+        // URL identity.
+        val currentUrl = currentSelectedLink?.first?.url
         val currentIndex = links.indexOfFirst { it.link == currentSelectedLink }
+            .takeIf { it != -1 }
+            ?: if (currentUrl != null) {
+                links.indexOfFirst { it.link.first?.url == currentUrl }
+            } else -1
         val nextPotentialLink =
             links.withIndex().firstOrNull { it.index > currentIndex }
         return nextPotentialLink?.value
