@@ -270,6 +270,11 @@ data class DerivedRepositoryState(
         if (downloadedAndDisabled != other.downloadedAndDisabled) return false
         if (notDownloaded != other.notDownloaded) return false
         if (!countOfTypes.contentEquals(other.countOfTypes)) return false
+        // Audit-29 D#13 (bundel state identity): languageCount
+        // was ignored, so a state whose only change was the
+        // language filter counts compared equal and the UI
+        // kept the stale filter.
+        if (languageCount != other.languageCount) return false
         return true
     }
 
@@ -278,6 +283,7 @@ data class DerivedRepositoryState(
         result = 31 * result + downloadedAndDisabled
         result = 31 * result + notDownloaded
         result = 31 * result + countOfTypes.contentHashCode()
+        result = 31 * result + languageCount.hashCode()
         return result
     }
 
@@ -835,12 +841,35 @@ class ExtensionsViewModel2(
         }
     }
 
+    // Audit-29 D#13: mirror of the app-side canonicalRepoUrl
+    // (shared cannot depend on app). Exact-string dedupe let
+    // trailing-slash and http/https twins in as a second
+    // repository state with duplicate plugins, even though
+    // storage deduped them.
+    private fun canonicalRepoUrl(url: String): String {
+        val trimmed = url.trim()
+        val upgraded = if (trimmed.startsWith("http://")) {
+            "https://" + trimmed.removePrefix("http://")
+        } else {
+            trimmed
+        }.trimEnd('/')
+        val schemeEnd = upgraded.indexOf("://")
+        if (schemeEnd < 0) return upgraded.lowercase()
+        val rest = upgraded.substring(schemeEnd + 3)
+        val host = rest.substringBefore('/').lowercase()
+        val path = rest.substringAfter('/', "")
+        return upgraded.substring(0, schemeEnd).lowercase() +
+            "://" + host + if (path.isEmpty()) "" else "/$path"
+    }
+
     private suspend fun downloadRepositoryWithDialog(action: ExtensionsAction.DownloadRepositoryWithDialog) {
         val trimmedUrl = action.url.trim()
         val uuid = Uuid.random()
 
         val found =
-            state.value.repositories.data.values.firstOrNull { it.info.url == trimmedUrl }
+            state.value.repositories.data.values.firstOrNull {
+                canonicalRepoUrl(it.info.url) == canonicalRepoUrl(trimmedUrl)
+            }
         if (found != null) {
             postEffect { RepositoryAdded(found.info, found.uuid) }
             updateState {
@@ -887,7 +916,10 @@ class ExtensionsViewModel2(
                 }
             }.onSuccess { (newRepositoryInfo, pluginsFetched) ->
                 val found =
-                    state.value.repositories.data.values.firstOrNull { it.info.url == newRepositoryInfo.url }
+                    state.value.repositories.data.values.firstOrNull {
+                        canonicalRepoUrl(it.info.url) ==
+                            canonicalRepoUrl(newRepositoryInfo.url)
+                    }
                 if (found != null) {
                     // Shortcodes can have a different url from the input
                     updateState {
