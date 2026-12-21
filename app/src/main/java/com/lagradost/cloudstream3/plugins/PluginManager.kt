@@ -1469,12 +1469,6 @@ object PluginManager {
                 pluginClass.getDeclaredConstructor().newInstance() as BasePlugin
             loadedInstance = pluginInstance
 
-            if (synchronized(plugins) { plugins.containsKey(filePath) }) {
-                Log.i(TAG, "Plugin with name $name already exists")
-                currentlyLoadingSet.remove(fileName)
-                return true
-            }
-
             // Duplicate-source fix: the load claim above is
             // keyed by file path only, so the same plugin
             // present at a second path (online + local copy,
@@ -1486,22 +1480,43 @@ object PluginManager {
             // same class wins, this copy is skipped before
             // load() can register anything. Updates unload
             // the old instance first, so they still load.
-            val duplicateClass = synchronized(plugins) {
-                plugins.values.any {
-                    it::class.qualifiedName ==
-                        pluginInstance::class.qualifiedName
+            //
+            // Audit-29 #D3/F1: the duplicate check and the
+            // registration were separate synchronized blocks
+            // with resource loading in between, so two
+            // parallel loads of the same class from different
+            // paths both passed the check before either
+            // registered, and both called load(). Check and
+            // claim (insert) are now one atomic step; the
+            // catch rollback below removes this instance if
+            // resource loading or load() then fails.
+            pluginInstance.filename = file.absolutePath
+            val claim = synchronized(plugins) {
+                when {
+                    plugins.containsKey(filePath) -> 1
+                    plugins.values.any {
+                        it::class.qualifiedName ==
+                            pluginInstance::class.qualifiedName
+                    } -> 2
+                    else -> {
+                        plugins[filePath] = pluginInstance
+                        0
+                    }
                 }
             }
-            if (duplicateClass) {
+            if (claim != 0) {
                 Log.i(
                     TAG,
-                    "Plugin class already loaded, skipping duplicate: $name"
+                    if (claim == 1) {
+                        "Plugin with name $name already exists"
+                    } else {
+                        "Plugin class already loaded, " +
+                            "skipping duplicate: $name"
+                    }
                 )
                 currentlyLoadingSet.remove(fileName)
                 return true
             }
-
-            pluginInstance.filename = file.absolutePath
             if (manifest.requiresResources) {
                 Log.d(TAG, "Loading resources for ${data.internalName}")
                 // based on https://stackoverflow.com/questions/7483568/dynamic-resource-loading-from-other-apk
@@ -1516,9 +1531,6 @@ object PluginManager {
                     context.resources.displayMetrics,
                     context.resources.configuration
                 )
-            }
-            synchronized(plugins) {
-                plugins[filePath] = pluginInstance
             }
             synchronized(classLoaders) {
                 classLoaders[loader] = pluginInstance
