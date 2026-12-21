@@ -1699,9 +1699,13 @@ object ExtensionsScreen : Screen {
         derivedState: DerivedRepositoryState?,
         onAction: (ExtensionsAction) -> Unit
     ) {
+        // Audit-29 #D2: the synthetic local repository
+        // (sortingOrder -1, see ExtensionsViewModel2) has
+        // no delete affordance; the viewmodel refuses too.
+        val isLocalRepository = repository.sortingOrder < 0
         var deleteDialog by remember { mutableStateOf(false) }
 
-        if (deleteDialog) {
+        if (deleteDialog && !isLocalRepository) {
             ActionDialog(
                 icon = painterResource(R.drawable.delete_24px),
                 title = stringResource(R.string.delete_repository),
@@ -1847,11 +1851,13 @@ object ExtensionsScreen : Screen {
                                         onAction(ReloadRepository(repository.uuid))
                                         errorDialog = false
                                     }
-                                    WhiteButton(
-                                        text = stringResource(R.string.delete_repository),
-                                        modifier = modifier
-                                    ) {
-                                        deleteDialog = true
+                                    if (!isLocalRepository) {
+                                        WhiteButton(
+                                            text = stringResource(R.string.delete_repository),
+                                            modifier = modifier
+                                        ) {
+                                            deleteDialog = true
+                                        }
                                     }
                                 },
                                 onDismissRequest = {
@@ -1861,7 +1867,7 @@ object ExtensionsScreen : Screen {
                     }
 
                     RepositoryStatus.Loading, RepositoryStatus.Success -> {
-                        WhiteIconButton(
+                        if (!isLocalRepository) WhiteIconButton(
                             onClick = {
                                 deleteDialog = true
                             },

@@ -778,6 +778,17 @@ class ExtensionsViewModel2(
     }
 
     private suspend fun deleteRepository(repository: Repository) {
+        // Audit-29 #D2: the synthetic "Local plugins"
+        // repository is not a stored repository — deleting
+        // it called manager.deleteRepository with its
+        // placeholder URL (the upstream GitHub page),
+        // which removed a real repository stored under
+        // that URL and deleted its plugin folder, and
+        // dropped every local plugin from state. It also
+        // rode along in DeleteAllRepositories. Local
+        // plugins are removed per plugin, never via the
+        // repository.
+        if (repository.uuid == localUuid) return
         /** Cancel repositoryDispatcher loading to prevent race */
         repositoryDispatcher.launch(repository.uuid) {
             updateState {
