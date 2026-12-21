@@ -6,7 +6,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.openSubtitlesApi
-import com.lagradost.cloudstream3.syncproviders.AccountManager.Companion.subDlApi
 import com.lagradost.cloudstream3.syncproviders.SubtitleRepo
 import com.lagradost.cloudstream3.ui.settings.SettingsAccount.Companion.addAccount
 import com.lagradost.cloudstream3.ui.settings.SettingsAccount.Companion.showLoginInfo
@@ -18,7 +17,6 @@ import kotlinx.collections.immutable.persistentListOf
 object SettingsAccountScreen : SearchableSettings {
     val syncApis = persistentListOf(
         SubtitleRepo(openSubtitlesApi),
-        SubtitleRepo(subDlApi),
     )
 
     @Composable

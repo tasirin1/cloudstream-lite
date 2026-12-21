@@ -6,7 +6,7 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.syncproviders.providers.LocalList
 import com.lagradost.cloudstream3.syncproviders.providers.OpenSubtitlesApi
-import com.lagradost.cloudstream3.syncproviders.providers.SubDlApi
+import com.lagradost.cloudstream3.syncproviders.providers.SubSourceApi
 import androidx.core.content.edit
 import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
@@ -21,7 +21,7 @@ abstract class AccountManager {
         val localListApi = LocalList()
 
         val openSubtitlesApi = OpenSubtitlesApi()
-        val subDlApi = SubDlApi()
+        val subSourceApi = SubSourceApi()
 
         // Fork fix (audit #37): these maps double as lock objects for
         // synchronized() blocks here and in AuthRepo. They must never
@@ -320,7 +320,7 @@ abstract class AccountManager {
         val allApis = arrayOf(
             SyncRepo(localListApi),
             SubtitleRepo(openSubtitlesApi),
-            SubtitleRepo(subDlApi)
+            SubtitleRepo(subSourceApi)
         )
 
         fun updateAccountIds() {
@@ -397,7 +397,7 @@ abstract class AccountManager {
 
         val subtitleProviders = arrayOf(
             SubtitleRepo(openSubtitlesApi),
-            SubtitleRepo(subDlApi)
+            SubtitleRepo(subSourceApi)
         )
         val syncApis = arrayOf(
             SyncRepo(localListApi)
