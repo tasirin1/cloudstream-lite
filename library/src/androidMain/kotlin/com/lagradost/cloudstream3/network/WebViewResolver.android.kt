@@ -7,6 +7,7 @@ import android.webkit.*
 import com.lagradost.api.Log
 import com.lagradost.api.getContext
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.extractors.helper.headersForTarget
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
 import com.lagradost.cloudstream3.mvvm.debugException
 import com.lagradost.cloudstream3.mvvm.logError
@@ -331,7 +332,15 @@ actual class WebViewResolver actual constructor(
                             })
                             Log.i(TAG, "Web-view request finished") // Audit-23 #61: URL may carry tokens
                             destroyWebView()
-                            return@runBlocking null
+                            // Audit-29 C#18: returning null let
+                            // the WebView fetch the intercepted
+                            // URL itself (a media file could
+                            // stream until destroy landed).
+                            return@runBlocking WebResourceResponse(
+                                "text/plain",
+                                null,
+                                java.io.ByteArrayInputStream(ByteArray(0))
+                            )
                         }
 
                         if (additionalUrls.any { it.containsMatchIn(webViewUrl) }) {
@@ -429,8 +438,17 @@ actual class WebViewResolver actual constructor(
                                     var response: okhttp3.Response? = null
                                     var hops = 0
                                     while (true) {
+                                        // Audit-29 C#18: only Cookie
+                                        // was re-scoped per hop; the
+                                        // page's other credential
+                                        // headers rode every redirect
+                                        // to any host.
                                         val requestHeaders =
-                                            request.requestHeaders.toMutableMap()
+                                            headersForTarget(
+                                                request.requestHeaders,
+                                                webViewUrl,
+                                                currentUrl
+                                            ).toMutableMap()
                                         requestHeaders.keys.removeAll {
                                             it.equals("Cookie", ignoreCase = true)
                                         }
