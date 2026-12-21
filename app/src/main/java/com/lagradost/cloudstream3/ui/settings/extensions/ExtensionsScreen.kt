@@ -1590,16 +1590,33 @@ object ExtensionsScreen : Screen {
     ) {
         val copiedText = clipboard.getPlainText()?.trim() ?: ""
 
+        // Audit-29 #D5: any short single-line clipboard
+        // text used to be prefilled as the repository URL.
+        // Whatever the user last copied — a password, a
+        // token, a shortcode-shaped secret — was shown in
+        // the dialog and one tap on Add sent it to the
+        // shortcode resolvers (cutt.ly/py.md) or fetched it
+        // as a URL. Prefill only explicit repository URL
+        // forms; a bare shortcode can still be pasted by
+        // hand into the empty field.
+        fun isExplicitRepoUrl(text: String): Boolean {
+            val lower = text.lowercase()
+            return text.length < 200 && !text.contains("\n") &&
+                !text.contains(" ") && (
+                lower.startsWith("https://") ||
+                    lower.startsWith("http://") ||
+                    lower.startsWith("cloudstreamrepo://")
+                )
+        }
+
         /** text is of format <repository name> : <repository url> */
         val url = if (copiedText.contains(SHAREABLE_REPO_SEPARATOR)) {
             val (_, url) = copiedText.split(
                 SHAREABLE_REPO_SEPARATOR,
                 limit = 2
             )
-            url.trim()
-        }
-        /** Can this realistically be an url? */
-        else if (copiedText.length < 200 && !copiedText.contains("\n")) {
+            url.trim().takeIf { isExplicitRepoUrl(it) } ?: ""
+        } else if (isExplicitRepoUrl(copiedText)) {
             copiedText
         }
         /** Otherwise we just do a clear */
