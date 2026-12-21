@@ -393,6 +393,9 @@ open class TmdbProvider : MainAPI() {
     }
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        // Audit-29 C#13: page 0/negative went to the API
+        // verbatim and errored every row.
+        val page = page.coerceAtLeast(1)
         var discoverMovies: List<MovieSearchResponse> = listOf()
         var discoverSeries: List<TvSeriesSearchResponse> = listOf()
         var topMovies: List<MovieSearchResponse> = listOf()
@@ -438,7 +441,13 @@ open class TmdbProvider : MainAPI() {
     override suspend fun load(url: String): LoadResponse? {
         // https://www.themoviedb.org/movie/7445-brothers
         // https://www.themoviedb.org/tv/71914-the-wheel-of-time
-        val idRegex = Regex("""themoviedb\.org/(.*)/(\d+)""")
+        // Audit-29 C#13: (.*) was greedy, so
+        // /tv/123/season/1 parsed as id 1, and any host
+        // containing the substring matched. Only tv/movie
+        // with the id directly after.
+        val idRegex = Regex(
+            """(?:^|//)(?:www\.)?themoviedb\.org/(tv|movie)/(\d+)(?:[-/?#]|$)"""
+        )
         val found = idRegex.find(url)
 
         val isTvSeries = found?.groupValues?.getOrNull(1).equals("tv", ignoreCase = true)
@@ -496,7 +505,7 @@ open class TmdbProvider : MainAPI() {
                 "/search/multi",
                 mapOf(
                     "query" to query,
-                    "page" to "$page",
+                    "page" to "${page.coerceAtLeast(1)}",
                     "language" to "en-US",
                     "include_adult" to "$includeAdult",
                 )
