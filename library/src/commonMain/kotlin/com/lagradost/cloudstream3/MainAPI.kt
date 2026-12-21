@@ -188,14 +188,27 @@ object APIHolder {
     fun getApiFromUrlNull(url: String?): MainAPI? {
         if (url == null) return null
         return allProviders.withLock {
-            allProviders.firstOrNull { api ->
-                // Require a boundary after the base url so a lookalike
-                // host (streamtape.com.evil.example) does not match
-                // (audit sesi 15 #8).
-                url.startsWith(api.mainUrl) &&
-                    (url.length == api.mainUrl.length || api.mainUrl.endsWith("/") ||
-                        url[api.mainUrl.length] in "/?#:")
-            }
+            // Audit-29 C#11: ':' as a boundary let
+            // https://example.com:443@evil.example match the
+            // example.com provider (userinfo, not a port);
+            // a ':' boundary now requires digits and then a
+            // real boundary. The longest mainUrl wins so a
+            // path-scoped provider beats its host parent, and
+            // an empty mainUrl matches nothing.
+            allProviders.filter { api ->
+                val base = api.mainUrl
+                base.isNotEmpty() &&
+                    url.startsWith(base, ignoreCase = true) &&
+                    (url.length == base.length || base.endsWith("/") ||
+                        url[base.length] in "/?#" ||
+                        (url[base.length] == ':' && run {
+                            val rest = url.substring(base.length + 1)
+                            val port = rest.takeWhile { it.isDigit() }
+                            port.isNotEmpty() &&
+                                (rest.length == port.length ||
+                                    rest[port.length] in "/?#")
+                        }))
+            }.maxByOrNull { it.mainUrl.length }
         }
     }
 
@@ -1451,9 +1464,27 @@ fun MainAPI.updateUrl(url: String): String {
 
         URLBuilder().apply {
             takeFrom(updated)
-            user = original.user
-            password = original.password
-            encodedPath = original.encodedPath
+            // Audit-29 C#11: userinfo minted for the old host
+            // rode to the new mainUrl host when a site was
+            // cloned/overridden to a different domain.
+            if (original.host.equals(updated.host, ignoreCase = true)) {
+                user = original.user
+                password = original.password
+            } else {
+                user = null
+                password = null
+            }
+            // A path prefix on mainUrl (example.com/app) was
+            // dropped; keep it unless already present.
+            val prefix = updated.encodedPath.trimEnd('/')
+            encodedPath = if (prefix.isNotEmpty() &&
+                original.encodedPath != prefix &&
+                !original.encodedPath.startsWith("$prefix/")
+            ) {
+                prefix + original.encodedPath
+            } else {
+                original.encodedPath
+            }
             fragment = original.fragment
 
             parameters.clear()
