@@ -49,7 +49,8 @@ class SubtitleRepo(override val api: SubtitleAPI) : AuthRepo(api) {
     }
 
     @WorkerThread
-    suspend fun resource(data: SubtitleEntity): Result<SubtitleResource> = runCatching {
+    suspend fun resource(data: SubtitleEntity): Result<SubtitleResource> =
+        runCatchingCancellable {
         // Audit-13 #27: these caches live in the companion and
         // are shared by every profile, but a cached resource
         // link is bought with the CURRENT profile's provider
@@ -71,7 +72,7 @@ class SubtitleRepo(override val api: SubtitleAPI) : AuthRepo(api) {
             }
             found
         }
-        if (cached != null) return@runCatching cached
+        if (cached != null) return@runCatchingCancellable cached
 
         val returnValue = api.resource(freshAuth(), data)
         resourceCache.withLock {
@@ -92,7 +93,7 @@ class SubtitleRepo(override val api: SubtitleAPI) : AuthRepo(api) {
 
     @WorkerThread
     suspend fun search(query: SubtitleSearch): Result<List<SubtitleEntity>> {
-        return runCatching {
+        return runCatchingCancellable {
             // Audit-13 #27: see resource().
             val account = currentAccount
             val userKey = authData()?.user?.let { "${it.id}:${it.name}" }
@@ -108,7 +109,7 @@ class SubtitleRepo(override val api: SubtitleAPI) : AuthRepo(api) {
                 found
             }
 
-            if (cached != null) return@runCatching cached
+            if (cached != null) return@runCatchingCancellable cached
             val returnValue = api.search(freshAuth(), query) ?: emptyList()
 
             // only cache valid return values

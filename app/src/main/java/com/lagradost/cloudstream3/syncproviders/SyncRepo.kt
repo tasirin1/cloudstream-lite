@@ -10,21 +10,27 @@ class SyncRepo(override val api: SyncAPI) : AuthRepo(api) {
         }
 
     suspend fun updateStatus(id: String, newStatus: SyncAPI.AbstractSyncStatus): Result<Boolean> =
-        runCatching {
-            val status = api.updateStatus(freshAuth() ?: return@runCatching false, id, newStatus)
+        runCatchingCancellable {
+            val status = api.updateStatus(
+                freshAuth() ?: return@runCatchingCancellable false,
+                id, newStatus
+            )
             requireLibraryRefresh = true
             status
         }
 
-    suspend fun status(id: String): Result<SyncAPI.AbstractSyncStatus?> = runCatching {
+    suspend fun status(id: String): Result<SyncAPI.AbstractSyncStatus?> =
+        runCatchingCancellable {
         api.status(freshAuth(), id)
     }
 
-    suspend fun load(id: String): Result<SyncAPI.SyncResult?> = runCatching {
+    suspend fun load(id: String): Result<SyncAPI.SyncResult?> =
+        runCatchingCancellable {
         api.load(freshAuth(), id)
     }
 
-    suspend fun library(): Result<SyncAPI.LibraryMetadata?> = runCatching {
+    suspend fun library(): Result<SyncAPI.LibraryMetadata?> =
+        runCatchingCancellable {
         api.library(freshAuth())
     }
 }

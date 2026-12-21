@@ -40,6 +40,20 @@ abstract class AuthRepo(open val api: AuthAPI) {
             }
     }
 
+    // Audit-29 D#6: runCatching in SyncRepo/SubtitleRepo
+    // swallowed CancellationException into Result.failure,
+    // so a cancelled caller kept working and reported a
+    // fake provider error. Cancellation always rethrows.
+    protected suspend inline fun <T> runCatchingCancellable(
+        block: suspend () -> T
+    ): Result<T> = try {
+        Result.success(block())
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Result.failure(t)
+    }
+
     @Throws
     protected suspend fun freshAuth(): AuthData? {
         // Audit-26 #14: bind the starting profile.
