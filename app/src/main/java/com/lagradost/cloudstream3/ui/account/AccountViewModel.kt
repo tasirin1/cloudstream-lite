@@ -37,6 +37,8 @@ class AccountViewModel : ViewModel() {
         account: DataStoreHelper.Account,
         context: Context
     ) {
+        // Audit-29 D#22: see AccountHelper — defence in depth.
+        if (account.keyIndex == 0) return
         removeKeys(account.keyIndex.toString())
         // Audit-10 #2: purge the profile's provider credentials
         // too (see AccountViewModel2) — they live outside the

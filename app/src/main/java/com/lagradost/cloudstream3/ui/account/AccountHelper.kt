@@ -66,7 +66,12 @@ object AccountHelper {
             currentEditAccount = currentEditAccount.copy(name = text?.toString() ?: "")
         }
 
-        binding.deleteBtt.isGone = isNewAccount
+        // Audit-29 D#22: the default profile (keyIndex 0)
+        // is undeletable in the Compose account screen, but
+        // this legacy dialog offered delete for it and
+        // purged its keys/tokens before re-adding an empty
+        // default.
+        binding.deleteBtt.isGone = isNewAccount || account.keyIndex == 0
         binding.deleteBtt.setOnClickListener {
             val dialogClickListener = DialogInterface.OnClickListener { _, which ->
                 when (which) {
