@@ -50,7 +50,11 @@ class CrossTmdbProvider : TmdbProvider() {
     ): Boolean {
         tryParseJson<CrossMetaData>(data)?.let { metaData ->
             if (!metaData.isSuccess) return false
-            metaData.movies?.amap { (apiName, data) ->
+            // Audit-29 C#20: this returned true even when
+            // every provider failed or the movie list was
+            // empty, so the player waited on links that
+            // would never arrive instead of erroring.
+            val results = metaData.movies?.amap { (apiName, data) ->
                 getApiFromNameNull(apiName)?.let {
                     try {
                         it.loadLinks(data, isCasting, subtitleCallback, callback)
@@ -64,11 +68,12 @@ class CrossTmdbProvider : TmdbProvider() {
                         throw e
                     } catch (e: Exception) {
                         logError(e)
+                        false
                     }
-                }
+                } ?: false
             }
 
-            return true
+            return results?.any { it } == true
         }
         return false
     }
@@ -91,7 +96,10 @@ class CrossTmdbProvider : TmdbProvider() {
                     val data = validApis.amap { api ->
                         try {
                             if (api.supportedTypes.contains(TvType.Movie)) { //|| api.supportedTypes.contains(TvType.AnimeMovie)
-                                return@amap api.search(this.name)?.first {
+                                // Audit-29 C#20: first{} threw
+                                // (and logged a fake error) for
+                                // every provider without a match.
+                                return@amap api.search(this.name)?.firstOrNull {
                                     if (filterName(it.name).equals(
                                             matchName,
                                             ignoreCase = true
