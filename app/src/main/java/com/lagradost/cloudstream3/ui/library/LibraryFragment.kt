@@ -253,8 +253,12 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                             .takeIf { it != -1 }
                             ?.plus(baseOptions.size) ?: 0
                     }
-                    // Else base option
+                    // Else base option. Audit-29 E#7 (bundel
+                    // Rendah): a stored Provider opener without
+                    // provider data is not in baseOptions, so
+                    // indexOf gave -1 as the preselection.
                     else -> baseOptions.indexOf(savedSelection.openType)
+                        .takeIf { it >= 0 } ?: 0
                 }
 
             this.showBottomDialog(
@@ -264,16 +268,20 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                 false,
                 {},
             ) {
-                val savedData = if (it < baseOptions.size) {
-                    LibraryOpener(
+                // Audit-29 E#7 (bundel Rendah): guard the
+                // dialog index like every other picker.
+                val savedData = when {
+                    it in baseOptions.indices -> LibraryOpener(
                         baseOptions[it],
                         null
                     )
-                } else {
-                    LibraryOpener(
+
+                    it in items.indices -> LibraryOpener(
                         LibraryOpenerType.Provider,
                         ProviderLibraryData(items[it])
                     )
+
+                    else -> return@showBottomDialog
                 }
 
                 setKey(
@@ -627,8 +635,12 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             false,
             {},
             {
-                val method = libraryViewModel.sortingMethods[it]
-                libraryViewModel.sort(method)
+                // Audit-29 E#7 (bundel Rendah): the method list
+                // can shrink (API switch) while the dialog is
+                // open; a stale index crashed the library.
+                libraryViewModel.sortingMethods.getOrNull(it)?.let { method ->
+                    libraryViewModel.sort(method)
+                }
             })
     }
 }
