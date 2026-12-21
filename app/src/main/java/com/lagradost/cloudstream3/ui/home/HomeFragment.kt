@@ -445,8 +445,12 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 listView?.choiceMode = AbsListView.CHOICE_MODE_SINGLE
 
                 listView?.setOnItemClickListener { _, _, i, _ ->
-                    if (currentValidApis.isNotEmpty()) {
-                        currentApiName = currentValidApis[i].name
+                    // Audit-29 E#5: the names adapter and this
+                    // list can desync when plugins (un)load
+                    // while the sheet is open (see getView);
+                    // indexing blindly crashed the picker.
+                    currentValidApis.getOrNull(i)?.let { api ->
+                        currentApiName = api.name
                         //to switch to apply simply remove this
                         currentApiName.let(callback)
                         dialog.dismissSafe()
@@ -504,9 +508,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 }
                 // pin provider on hold
                 listView?.setOnItemLongClickListener { _, _, i, _ ->
-                    if (currentValidApis.isNotEmpty() && i > 0) {
+                    val clickedApi = if (i > 0) currentValidApis.getOrNull(i) else null
+                    if (clickedApi != null) {
                         val pinnedp = DataStoreHelper.pinnedProviders.toMutableList()
-                        val thisapi = currentValidApis[i].name
+                        val thisapi = clickedApi.name
                         if (pinnedp.contains(thisapi)) {
                             pinnedp.remove(thisapi)
                         } else {

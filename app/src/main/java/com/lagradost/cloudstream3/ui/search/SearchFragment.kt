@@ -398,8 +398,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     listView?.choiceMode = AbsListView.CHOICE_MODE_MULTIPLE
 
                     listView?.setOnItemClickListener { _, _, i, _ ->
-                        if (currentValidApis.isNotEmpty()) {
-                            val api = currentValidApis[i].name
+                        // Audit-29 E#5: same adapter/list desync
+                        // guard as the home provider picker.
+                        currentValidApis.getOrNull(i)?.let { clicked ->
+                            val api = clicked.name
                             if (currentSelectedApis.contains(api)) {
                                 listView.setItemChecked(i, false)
                                 currentSelectedApis -= api
