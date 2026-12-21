@@ -298,17 +298,20 @@ object AndroidRepositoryManager : RepositoryManager {
     private suspend fun freshPluginList(
         repoUrl: String
     ): List<SitePlugin>? {
-        val now = System.currentTimeMillis()
+        // Audit-29 D#12: monotonic clock — a wall-clock jump
+        // backwards made the cache age negative and the
+        // entry effectively immortal until the clock caught up.
+        val now = System.nanoTime()
         synchronized(refreshCache) {
             refreshCache[repoUrl]?.let { (at, plugins) ->
-                if (now - at < 60_000) return plugins
+                if ((now - at) / 1_000_000 < 60_000) return plugins
             }
         }
         return refreshCacheMutex.withLock {
             // Re-check: a parallel download may have fetched.
             synchronized(refreshCache) {
                 refreshCache[repoUrl]?.let { (at, plugins) ->
-                    if (System.currentTimeMillis() - at < 60_000) {
+                    if ((System.nanoTime() - at) / 1_000_000 < 60_000) {
                         return@withLock plugins
                     }
                 }
@@ -320,8 +323,15 @@ object AndroidRepositoryManager : RepositoryManager {
                     ) ?: return@withLock null,
                 com.lagradost.cloudstream3.plugins.Repository::class
             )
+            // Audit-29 D#12: >10 lists was silently truncated
+            // (getPlugins refuses such a manifest), and a
+            // failed list read produced a partial list that
+            // was then cached for a minute — refreshSource
+            // picked a stale twin or fell back to a stale
+            // digest. Partial is failure, never cached.
+            if (repo.pluginLists.size > 10) return@withLock null
             val all = mutableListOf<SitePlugin>()
-            for (listUrl in repo.pluginLists.take(10)) {
+            for (listUrl in repo.pluginLists) {
                 val plugins = com.lagradost.cloudstream3.utils.AppUtils
                     .parseJson(
                         com.lagradost.cloudstream3.plugins.RepositoryManager
@@ -330,14 +340,14 @@ object AndroidRepositoryManager : RepositoryManager {
                                     url = upgradeToHttps(listUrl),
                                     cacheTime = 0
                                 )
-                            ) ?: continue,
+                            ) ?: return@withLock null,
                         Array<SitePlugin>::class
                     )
                 all += plugins
             }
             synchronized(refreshCache) {
                 refreshCache[repoUrl] =
-                    System.currentTimeMillis() to all
+                    System.nanoTime() to all
             }
             all
         }
