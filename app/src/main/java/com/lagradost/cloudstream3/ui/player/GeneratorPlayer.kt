@@ -2199,6 +2199,11 @@ class GeneratorPlayer : FullScreenPlayer() {
         if (timestamp != null) {
             playerBinding?.skipChapterButton?.setText(timestamp.uiText)
             displayTimeStamp(true)
+            // Audit-29 A#10: displayTimeStamp(true) is a no-op
+            // when already showing, so a second timestamp kept
+            // the first one's index and its delayed hide cut
+            // the new button short. Bump the generation here.
+            skipIndex++
             val currentIndex = skipIndex
             playerBinding?.skipChapterButton?.handler?.postDelayed({
                 if (skipIndex == currentIndex)
