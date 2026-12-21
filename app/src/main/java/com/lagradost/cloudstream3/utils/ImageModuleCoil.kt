@@ -38,6 +38,18 @@ import java.nio.ByteBuffer
 
 object ImageLoader {
     private const val TAG = "CoilImgLoader"
+
+    // Owner 2026-12-21: posters felt heavy after every
+    // "clean cache" because the disk cache lived in
+    // cacheDir, which that action wipes. The app-specific
+    // external files dir (Android/data/<pkg>/files)
+    // survives a cache clean, needs no permission, and is
+    // still deleted on uninstall, so nothing stale is
+    // left behind. Fall back to cacheDir when external
+    // storage is unavailable.
+    internal fun imageCacheDir(context: PlatformContext): File =
+        context.getExternalFilesDir(null)?.resolve("image_cache")
+            ?: context.cacheDir.resolve("image_cache")
     internal fun buildImageLoader(context: PlatformContext): ImageLoader {
         val isBrokenHardware = hasPotentialBrokenHardware()
         // Perf2 #2: resolve the layout here too, the singleton
@@ -60,7 +72,7 @@ object ImageLoader {
             }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(context.cacheDir.resolve("cs3_image_cache").toOkioPath())
+                    .directory(imageCacheDir(context).toOkioPath())
                     .maxSizeBytes(128L * 1024 * 1024) // 128 MB (Perf #2)
                     .maxSizePercent(0.02) // max 2% of storage for disk caching
                     .build()

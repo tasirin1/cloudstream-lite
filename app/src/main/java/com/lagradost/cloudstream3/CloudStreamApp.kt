@@ -25,6 +25,7 @@ import com.lagradost.cloudstream3.utils.DataStore.removeKey
 import com.lagradost.cloudstream3.utils.DataStore.removeKeys
 import com.lagradost.cloudstream3.utils.DataStore.setKey
 import com.lagradost.cloudstream3.utils.ImageLoader.buildImageLoader
+import com.lagradost.cloudstream3.utils.ImageLoader.imageCacheDir
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.PrintStream
@@ -117,7 +118,12 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
             try {
                 val legacy = File(cacheDir, "http_cache")
                 if (legacy.isDirectory) legacy.deleteRecursively()
-                val imageCache = File(cacheDir, "cs3_image_cache")
+                // Image cache moved to the external files dir
+                // (survives "clean cache"); drop the old
+                // cacheDir copy once so it cannot linger.
+                val oldImageCache = File(cacheDir, "cs3_image_cache")
+                if (oldImageCache.isDirectory) oldImageCache.deleteRecursively()
+                val imageCache = imageCacheDir(this)
                 val files = imageCache.listFiles()?.filter { it.isFile }
                     ?: return@Thread
                 var total = files.sumOf { it.length() }
