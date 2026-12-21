@@ -3670,17 +3670,38 @@ object VideoDownloadManager {
         ) {
             try {
                 if (info != null) {
-                    getDownloadResumePackage(context, info.ep.id)?.let { dpkg ->
-                        downloadFromResume(dpkg) { id, notification ->
-                            displayNotification(context, id, notification)
-                        }
-                    } ?: run {
-                        if (info.links.isEmpty()) return
-                        downloadFromResume(
-                            DownloadResumePackage(info, null)
-                        ) { id, notification ->
-                            displayNotification(context, id, notification)
-                        }
+                    if (info.links.isEmpty()) return
+                    // Audit-29 #B3: fresh links were ignored
+                    // whenever a resume package existed — the
+                    // stored package's signed URLs, however
+                    // old/expired, were retried forever, and
+                    // re-downloading from the episode page
+                    // (which regenerates links) could never
+                    // replace them. The fresh link list wins;
+                    // only the resume position carries over,
+                    // matched to the same mirror by identity
+                    // (source/name/quality/type — the URL is
+                    // exactly what went stale). No match means
+                    // the first fresh mirror resumes the
+                    // partial, which the HLS fingerprint /
+                    // plain validator checks still guard.
+                    val oldPackage =
+                        getDownloadResumePackage(context, info.ep.id)
+                    val oldLink = oldPackage?.let { dpkg ->
+                        dpkg.item.links.getOrNull(dpkg.linkIndex ?: 0)
+                    }
+                    val resumeIndex = oldLink?.let { old ->
+                        info.links.indexOfFirst { fresh ->
+                            fresh.source == old.source &&
+                                fresh.name == old.name &&
+                                fresh.quality == old.quality &&
+                                fresh.type == old.type
+                        }.takeIf { it >= 0 }
+                    } ?: if (oldPackage != null) 0 else null
+                    downloadFromResume(
+                        DownloadResumePackage(info, resumeIndex)
+                    ) { id, notification ->
+                        displayNotification(context, id, notification)
                     }
                 } else if (pkg != null) {
                     downloadFromResume(pkg) { id, notification ->
