@@ -41,20 +41,6 @@ fun OkHttpClient.Builder.addCloudFlareDns() = (
             )
         ))
 
-// Commented out as it doesn't work
-//fun OkHttpClient.Builder.addOpenDns() = (
-//        addGenericDns(
-//            "https://doh.opendns.com/dns-query",
-//            // https://support.opendns.com/hc/en-us/articles/360038086532-Using-DNS-over-HTTPS-DoH-with-OpenDNS
-//            listOf(
-//                "208.67.222.222",
-//                "208.67.220.220",
-//                "2620:119:35::35",
-//                "2620:119:53::53",
-//            )
-//        ))
-
-
 fun OkHttpClient.Builder.addAdGuardDns() = (
         addGenericDns(
             "https://dns.adguard.com/dns-query",

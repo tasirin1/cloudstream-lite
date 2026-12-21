@@ -2039,14 +2039,6 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
-    private fun getHeaderName(): String? {
-        return when (val meta = currentMeta) {
-            is ResultEpisode -> meta.headerName
-            is ExtractorUri -> meta.headerName
-            else -> null
-        }
-    }
-
     private fun getPlayerVideoTitle(): String {
         var headerName: String? = null
         var subName: String? = null

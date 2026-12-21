@@ -592,7 +592,6 @@ class HomeParentItemAdapterPreview(
                     } else {
                         previewViewpager.setCurrentItem(previewViewpager.currentItem - 1, animationsEnabled())
                         binding.homePreviewInfoBtt.requestFocus()
-                        //binding.homePreviewPlayBtt.requestFocus()
                     }
                 }
             }

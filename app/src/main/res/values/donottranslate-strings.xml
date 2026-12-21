@@ -2,7 +2,6 @@
 <resources>
     <!-- KEYS -->
     <string name="locale_key">app_locale</string>
-    <string name="search_types_list_key">search_type_list</string>
     <string name="auto_update_plugins_key">auto_update_plugins</string>
     <string name="quality_pref_key">quality_pref_key</string>
     <string name="quality_pref_mobile_data_key">quality_pref_mobile_data_key</string>

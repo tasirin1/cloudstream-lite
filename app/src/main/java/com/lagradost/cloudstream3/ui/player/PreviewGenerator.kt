@@ -606,8 +606,6 @@ private class Mp4PreviewGenerator(override var params: ImageParams) : IPreviewGe
                 ?: throw IllegalArgumentException("Bad video duration")
         this.durationMs = durationMs
         val durationUs = (durationMs * 1000L).toFloat()
-        //val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt() ?: throw IllegalArgumentException("Bad video width")
-        //val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: throw IllegalArgumentException("Bad video height")
 
         // log2 # 10s durations in the video ~= how many segments we have
         val maxLod = ceil(log2((durationMs / 10_000).toFloat())).toInt().coerceIn(MIN_LOD, MAX_LOD)

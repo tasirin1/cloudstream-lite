@@ -121,7 +121,6 @@ object SingleSelectionHelper {
             listView.setSelection(it)
         }
 
-        //  var lastSelectedIndex = if(selectedIndex.isNotEmpty()) selectedIndex.first() else -1
 
         dialog.setOnDismissListener {
             dismissCallback.invoke()

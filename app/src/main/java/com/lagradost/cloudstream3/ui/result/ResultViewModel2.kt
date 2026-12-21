@@ -1086,7 +1086,6 @@ class ResultViewModel2 : ViewModel() {
         // TODO Add skip loading here
         loadLinks(result, isVisible = true, sourceTypes) { links ->
             // Could not find a better way to do this
-            //val context = CloudStreamApp.context
             postPopup(
                 text,
                 links.links.map { txt("${it.name} ${Qualities.getStringByInt(it.quality)}") }
@@ -1549,7 +1548,6 @@ class ResultViewModel2 : ViewModel() {
         meta: SyncAPI.SyncResult?,
         syncs: Map<String, String>? = null
     ): Pair<LoadResponse, Boolean> {
-        //if (meta == null) return resp to false
         var updateEpisodes = false
         val out = resp.apply {
             Log.i(TAG, "applyMeta")

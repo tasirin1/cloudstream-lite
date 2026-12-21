@@ -171,7 +171,6 @@ object AppContextUtils {
         ) ?: return hashSet
 
         val names = DubStatus.values().map { it.name }.toHashSet()
-        //if(realSet.isEmpty()) return hashSet
 
         return list.filter { names.contains(it) }.map { DubStatus.valueOf(it) }.toHashSet()
     }

@@ -54,7 +54,6 @@ class SyncViewModel : ViewModel() {
         synchronized(syncs) { syncs.toList() }
     //private val _syncIds: MutableLiveData<MutableMap<String, String>> =
     //    MutableLiveData(mutableMapOf())
-    //val syncIds: LiveData<MutableMap<String, String>> get() = _syncIds
 
     fun getSyncs(): Map<String, String> {
         // Audit-11 #4: this used to return the LIVE map.

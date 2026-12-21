@@ -133,12 +133,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
         }
     }
 
-//    private fun hasNoFocus(): Boolean {
-//        val focus = activity?.currentFocus
-//        if (focus == null || !focus.isVisible) return true
-//        return focus == binding?.resultRoot
-//    }
-
     /**
      * Force focus any play button.
      * Note that this will steal any focus if the episode loading is too slow (unlikely).
@@ -400,11 +394,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 nextDown = FOCUS_SELF,
             )
 
-            /*.layoutManager =
-                LinearListLayout(resultEpisodes.context, resultEpisodes.isRtl()).apply {
-                    setVertical()
-                }*/
-
             resultReloadConnectionerror.setOnClickListener {
                 viewModel.load(
                     activity,
@@ -428,9 +417,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 // Always escape focus
                 if (hasFocus) binding.resultBookmarkButton.requestFocus()
             }
-            //resultBack.setOnClickListener {
-            //    activity?.popCurrentPage()
-            //}
 
             resultRecommendationsList.spanCount = 8
             resultRecommendationsList.setRecycledViewPool(SearchAdapter.sharedPool)
@@ -784,7 +770,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             binding.apply {
                 if (comingSoon && !hasValidFocus()) resultBookmarkButton.requestFocus()
 
-                //    resultEpisodeLoading.isVisible = episodes is Resource.Loading
                 if (episodes is Resource.Success) {
                     // Audit-23 #29: ask the ViewModel, which sees
                     // every season/range in episode order.
@@ -950,7 +935,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 resultLoading.isVisible = data is Resource.Loading
 
                 resultLoadingError.isVisible = data is Resource.Failure
-                //resultReloadConnectionOpenInBrowser.isVisible = data is Resource.Failure
             }
         }
     }

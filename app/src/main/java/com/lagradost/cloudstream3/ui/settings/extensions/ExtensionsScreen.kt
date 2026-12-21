@@ -200,12 +200,6 @@ fun Preview() {
         val uuid3 = Uuid.random()
         ExtensionsScreen.Content(
             state = ExtensionsState(
-                //addDialog = AddRepositoryDialog(error = Throwable()),
-                /*updateAllPluginsDialog = PluginsUpdatingDialog(
-                    total = 5,
-                    downloaded = 4,
-                    failed = 0
-                ),*/
                 repositories = SearchableData.from(
                     data = persistentMapOf(
                         uuid1 to Repository(

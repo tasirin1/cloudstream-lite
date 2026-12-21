@@ -270,10 +270,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 } ?: run {
                 false
             }
-        //result_trailer_thumbnail?.setImageBitmap(result_poster_background?.drawable?.toBitmap())
 
 
-        // result_trailer_loading?.isVisible = isSuccess
         val turnVis = !isSuccess && !isFullScreenPlayer
         resultBinding?.apply {
             // If we load a trailer, then cancel the big logo and only show the small title
@@ -1293,7 +1291,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             }
         }
 
-//        val preferDub = context?.getApiDubstatusSettings()?.all { it == DubStatus.Dubbed } == true
 
         observe(viewModel.dubSubSelections) { range ->
             resultBinding?.resultDubSelect?.setOnClickListener { view ->

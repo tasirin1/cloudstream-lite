@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3.ui.subtitles
 
 import android.app.Activity
 import android.content.Context
-import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -11,7 +10,6 @@ import android.text.Spannable
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.style.StyleSpan
-import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.View
 import android.widget.TextView
@@ -398,11 +396,6 @@ class SubtitlesFragment : BaseDialogFragment<SubtitleSettingsBinding>(
                     File(fontDir.absolutePath + "/" + it)
                 } else null
             } ?: listOf()
-        }
-
-        private fun getPixels(unit: Int, size: Float): Int {
-            val metrics: DisplayMetrics = Resources.getSystem().displayMetrics
-            return TypedValue.applyDimension(unit, size, metrics).toInt()
         }
 
         fun getDownloadSubsLanguageTagIETF(): List<String> {

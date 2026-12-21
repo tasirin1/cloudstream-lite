@@ -29,7 +29,6 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
-import com.lagradost.api.Log
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.AllLanguagesName
@@ -368,7 +367,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
             validAPIs.add(0, randomApi)
             validAPIs.add(0, noneApi)
-            //val builder: AlertDialog.Builder = AlertDialog.Builder(this)
             //builder.setView(R.layout.home_select_mainpage)
             val builder =
                 BottomSheetDialog(this)
@@ -931,7 +929,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         homeLoadingError.isVisible = false
                         homeMasterRecycler.isVisible = true
 
-                        //home_loaded?.isVisible = true
                         if (toggleRandomButton) {
                             val distinct = d.values
                                 .flatMap { it.list.list }
@@ -1014,7 +1011,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             submitList(null)
                             clearState()
                         }
-                        //home_loaded?.isVisible = false
                     }
                 }
             }
@@ -1047,7 +1043,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         //loadHomePage(false)
 
         // nice profile pic on homepage
-        //home_profile_picture_holder?.isVisible = false
         // just in case
 
         //TODO READD THIS

@@ -15,11 +15,6 @@
 
     <color name="dubColorBg">#3B65F5</color>
 
-    <!--
-    <color name="ratingColor">#4C3115</color>
-    <color name="ratingColorBg">#FFA662</color>
-    -->
-
     <color name="adultColor">#FF6F63</color> <!-- same as sub color -->
 
     <color name="video_ripple">#80FFFFFF</color>
@@ -29,12 +24,9 @@
     <color name="skipOpTransparent">#4D121212</color>
     <color name="darkBar">#121212</color>
     <color name="videoProgress">#66B5B5B5</color> <!--66B5B5B5-->
-    <!--<color name="videoCache">#663D50FA</color>--> <!--66B5B5B5-->
 
     <color name="iconColor">#9ba0a6</color>
 
-    <!-- <color name="usedStorageColor">?attr/white</color>#fff-->
-    <!-- <color name="freeStorageColor">?attr/grayTextColor</color> #676767-->
 
     <!--Light Mode -->
     <color name="lightPrimaryGrayBackground">#f1f1f1</color>

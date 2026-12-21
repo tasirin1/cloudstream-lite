@@ -448,8 +448,6 @@ class EpisodeAdapter(
                         return@setOnLongClickListener true
                     }
 
-                    //binding.resultEpisodeDownload.isVisible = hasDownloadSupport
-                    //binding.resultEpisodeProgressDownloaded.isVisible = hasDownloadSupport
                 }
             }
         }

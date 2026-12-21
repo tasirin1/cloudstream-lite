@@ -42,7 +42,6 @@
     <string name="reload_error">Coba ulang koneksi…</string>
     <string name="go_back">Kembali</string>
     <string name="play_episode">Putar Episode</string>
-    <!--<string name="need_storage">Allow to download episodes</string>-->
     <string name="download">Unduh</string>
     <string name="downloaded">Terunduh</string>
     <string name="downloading">Mengunduh</string>
@@ -134,7 +133,6 @@
     <string name="cancel">Batalkan</string>
     <string name="pause">Jeda</string>
     <string name="resume">Lanjutkan</string>
-    <string name="go_forward_30">+30</string>
     <string name="delete_message" formatted="true">Ini akan secara permanen menghapus %s \nApakah anda yakin?</string>
     <string name="status_ongoing">Masih Berlanjut</string>
     <string name="status_completed">Tamat</string>
@@ -390,7 +388,6 @@
     <string name="pref_category_actions">Aksi</string>
     <string name="referer">Memberi referensi (opsional)</string>
     <string name="yes">Ya</string>
-    <string name="extension_install_first">Install ekstensi terlebih dahulu</string>
     <string name="all_languages_preference">Semua Bahasa</string>
     <string name="skip_type_format" formatted="true">Lewati %s</string>
     <string name="skip_type_op">Pembuka</string>

@@ -74,15 +74,7 @@ open class LinearListLayout(context: Context?) :
             }
         }
         return null
-        //return recyclerView.children.firstOrNull { child -> (child.layoutParams as? RecyclerView.LayoutParams?)?.absoluteAdapterPosition == pos) }
     }
-
-    /*
-    private fun scrollTo(position: Int) {
-        val linearSmoothScroller = LinearSmoothScroller(recyclerView.context)
-        linearSmoothScroller.targetPosition = position
-        startSmoothScroll(linearSmoothScroller)
-    }*/
 
     /** from the current focus go to a direction */
     private fun getNextDirection(focused: View?, direction: FocusDirection): View? {
@@ -168,7 +160,6 @@ open class LinearListLayout(context: Context?) :
                 return null
             }
 
-            //if (direction == View.FOCUS_RIGHT || direction == View.FOCUS_LEFT) return null
             if (direction == View.FOCUS_DOWN) 1 else -1
         }
 
@@ -233,6 +224,5 @@ open class LinearListLayout(context: Context?) :
 
     
 
-    //return super.onRequestChildFocus(parent, state, child, focused)
     
 }

@@ -98,7 +98,6 @@ object SettingsGeneralScreen : SearchableSettings {
             }
 
         val downloadPathVisual by settings.general.downloadPathVisual.collectAsState()
-        //val downloadPath by settings.general.downloadPath.collectAsState()
 
         var isBatteryShown by remember { mutableStateOf(false) }
         val context = LocalContext.current

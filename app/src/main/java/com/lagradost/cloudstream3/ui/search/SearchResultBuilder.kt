@@ -181,10 +181,6 @@ object SearchResultBuilder {
                 return@setOnLongClickListener true
             }
         }
-        //
-        //
-        //
-
         itemView.setOnClickListener {
             click(it)
         }
@@ -201,23 +197,14 @@ object SearchResultBuilder {
         
 
         if (isLayout(TV)) {
-            // bg.isFocusable = true
-            // bg.isFocusableInTouchMode = true
-            // bg.touchscreenBlocksFocus = false
             itemView.isFocusableInTouchMode = true
             itemView.isFocusable = true
         }
-
-        /**/
 
         itemView.setOnLongClickListener {
             longClick(it)
             return@setOnLongClickListener true
         }
-
-        /*bg.setOnFocusChangeListener { view, b ->
-            focus(view, b)
-        }*/
 
         itemView.setOnFocusChangeListener { view, b ->
             focus(view, b)
