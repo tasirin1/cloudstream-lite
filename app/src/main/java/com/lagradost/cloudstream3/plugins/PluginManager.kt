@@ -206,7 +206,12 @@ object PluginManager {
     ): T {
         val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
             ?: return block()
-        val jobs = inFlightDownloads.getOrPut(filePath) {
+        // Audit-29 D#8: ConcurrentHashMap.getOrPut is not
+        // atomic — two downloads of one path could each
+        // create a set, one overwriting the other, so
+        // cancelDownloadsUnder missed a job and repo
+        // removal was undone by the surviving download.
+        val jobs = inFlightDownloads.computeIfAbsent(filePath) {
             java.util.Collections.synchronizedSet(mutableSetOf())
         }
         jobs.add(job)
