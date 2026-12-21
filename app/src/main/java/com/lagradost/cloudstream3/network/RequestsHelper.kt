@@ -141,6 +141,17 @@ private fun buildClientLocked(
         .apply {
             if (ignoreSSL) {
                 ignoreAllSSLErrors()
+            } else {
+                // STB Android 6 root store predates current
+                // GitHub/jsdelivr chains (Trust anchor not
+                // found, 2026-12-21). Trust system roots PLUS
+                // the bundled Mozilla roots; verification and
+                // hostname checks stay fully on.
+                runCatching {
+                    val (factory, trustManager) =
+                        bundledTrustManager(context)
+                    sslSocketFactory(factory, trustManager)
+                }
             }
         }
         .cache(cache)
@@ -162,3 +173,59 @@ private fun buildClientLocked(
     return baseClient
 }
 
+// Composite trust manager: platform roots + bundled Mozilla
+// roots (res/raw/cacert.pem). A chain is accepted when either
+// store validates it; nothing is accepted blindly.
+private fun bundledTrustManager(
+    context: Context
+): Pair<javax.net.ssl.SSLSocketFactory, javax.net.ssl.X509TrustManager> {
+    fun defaultTrustManager(): javax.net.ssl.X509TrustManager {
+        val factory = javax.net.ssl.TrustManagerFactory.getInstance(
+            javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()
+        )
+        factory.init(null as java.security.KeyStore?)
+        return factory.trustManagers
+            .filterIsInstance<javax.net.ssl.X509TrustManager>().first()
+    }
+    val system = defaultTrustManager()
+    val keyStore = java.security.KeyStore.getInstance(
+        java.security.KeyStore.getDefaultType()
+    ).apply { load(null, null) }
+    val certFactory =
+        java.security.cert.CertificateFactory.getInstance("X.509")
+    context.resources.openRawResource(R.raw.cacert).use { input ->
+        certFactory.generateCertificates(input)
+            .forEachIndexed { index, cert ->
+                keyStore.setCertificateEntry("bundled-$index", cert)
+            }
+    }
+    val bundledFactory = javax.net.ssl.TrustManagerFactory.getInstance(
+        javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()
+    ).apply { init(keyStore) }
+    val bundled = bundledFactory.trustManagers
+        .filterIsInstance<javax.net.ssl.X509TrustManager>().first()
+    val composite = object : javax.net.ssl.X509TrustManager {
+        override fun checkClientTrusted(
+            chain: Array<java.security.cert.X509Certificate>,
+            authType: String
+        ) = system.checkClientTrusted(chain, authType)
+
+        override fun checkServerTrusted(
+            chain: Array<java.security.cert.X509Certificate>,
+            authType: String
+        ) {
+            try {
+                system.checkServerTrusted(chain, authType)
+            } catch (e: java.security.cert.CertificateException) {
+                bundled.checkServerTrusted(chain, authType)
+            }
+        }
+
+        override fun getAcceptedIssuers():
+            Array<java.security.cert.X509Certificate> =
+            system.acceptedIssuers + bundled.acceptedIssuers
+    }
+    val sslContext = javax.net.ssl.SSLContext.getInstance("TLS")
+    sslContext.init(null, arrayOf(composite), null)
+    return sslContext.socketFactory to composite
+}
