@@ -37,7 +37,14 @@ class RepoLinkGenerator(
         // used to both miss the saturated cache and both hit the
         // provider. The second caller now waits, then replays
         // the filled cache.
-        private val inFlight = ConcurrentHashMap<Pair<String, Int>, Mutex>()
+        // Audit-29 A#6: refcounted — the plain mutex map was
+        // never cleaned, leaking one entry per episode ever
+        // opened for the process lifetime. Removing on unlock
+        // alone would race a queued waiter (a new caller could
+        // mint a second mutex and run concurrently), so the
+        // entry dies only when the last user leaves.
+        private class InFlight(val mutex: Mutex = Mutex(), var refs: Int = 0)
+        private val inFlight = ConcurrentHashMap<Pair<String, Int>, InFlight>()
     }
 
     override val hasCache = true
@@ -56,10 +63,17 @@ class RepoLinkGenerator(
     ): Boolean {
         val current = videos.getOrNull(offset) ?: return false
         val key = current.apiName to current.id
-        val mutex = inFlight[key] ?: Mutex().also { inFlight.putIfAbsent(key, it) }
-        val actualMutex = inFlight[key] ?: mutex
-        return actualMutex.withLock {
-            generateLinksLocked(clearCache, sourceTypes, callback, subtitleCallback, current)
+        val holder = synchronized(inFlight) {
+            inFlight.getOrPut(key) { InFlight() }.also { it.refs++ }
+        }
+        try {
+            return holder.mutex.withLock {
+                generateLinksLocked(clearCache, sourceTypes, callback, subtitleCallback, current)
+            }
+        } finally {
+            synchronized(inFlight) {
+                if (--holder.refs <= 0) inFlight.remove(key, holder)
+            }
         }
     }
 
