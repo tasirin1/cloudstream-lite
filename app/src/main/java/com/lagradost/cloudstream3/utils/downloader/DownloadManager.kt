@@ -1543,8 +1543,12 @@ object VideoDownloadManager {
                     delay(backoffMs)
                 } catch (_: IllegalStateException) {
                     return false
-                } catch (_: CancellationException) {
-                    return false
+                } catch (e: CancellationException) {
+                    // Audit-29 B#14: cancellation is the caller's
+                    // stop signal, not a chunk failure — returning
+                    // false let the mirror loop treat a stop as a
+                    // failed chunk and keep working.
+                    throw e
                 } catch (e: ChunkReadException) {
                     if (isPaused()) throw PausedDownloadException()
                     // Audit-23 #14: resume the retry from where
