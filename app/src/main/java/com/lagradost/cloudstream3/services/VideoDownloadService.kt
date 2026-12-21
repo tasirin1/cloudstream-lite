@@ -26,9 +26,12 @@ class VideoDownloadService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent != null) {
+            // Audit-29 B#23: episode ids are hashes — -1 is a
+            // legitimate id, and the sentinel check made its
+            // notification pause/resume/stop silently do nothing.
             val id = intent.getIntExtra("id", -1)
             val type = intent.getStringExtra("type")
-            if (id != -1 && type != null) {
+            if (intent.hasExtra("id") && type != null) {
                 val state = when (type) {
                     "resume" -> VideoDownloadManager.DownloadActionType.Resume
                     "pause" -> VideoDownloadManager.DownloadActionType.Pause
