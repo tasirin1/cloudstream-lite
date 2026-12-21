@@ -139,10 +139,27 @@ abstract class SyncAPI : AuthAPI() {
                 ListSorting.RatingLow -> items.sortedBy { (it.personalRating?.toInt(100) ?: 0) }
                 ListSorting.AlphabeticalA -> items.sortedBy { it.name }
                 ListSorting.AlphabeticalZ -> items.sortedBy { it.name }.reversed()
-                ListSorting.UpdatedNew -> items.sortedBy { it.lastUpdatedUnixTime?.times(-1) }
-                ListSorting.UpdatedOld -> items.sortedBy { it.lastUpdatedUnixTime }
-                ListSorting.ReleaseDateNew -> items.sortedByDescending { it.releaseDate }
-                ListSorting.ReleaseDateOld -> items.sortedBy { it.releaseDate }
+                // Audit-29 D#23 (bundel Rendah): null dates
+                // sorted FIRST in both directions (and
+                // times(-1) overflowed on Long.MIN_VALUE);
+                // unknown dates belong last either way.
+                ListSorting.UpdatedNew -> items.sortedWith(
+                    compareByDescending<LibraryItem> {
+                        it.lastUpdatedUnixTime
+                    }
+                )
+                ListSorting.UpdatedOld -> items.sortedWith(
+                    compareBy<LibraryItem> {
+                        it.lastUpdatedUnixTime == null
+                    }.thenBy { it.lastUpdatedUnixTime }
+                )
+                ListSorting.ReleaseDateNew -> items.sortedWith(
+                    compareByDescending<LibraryItem> { it.releaseDate }
+                )
+                ListSorting.ReleaseDateOld -> items.sortedWith(
+                    compareBy<LibraryItem> { it.releaseDate == null }
+                        .thenBy { it.releaseDate }
+                )
                 else -> items
             }
         }
