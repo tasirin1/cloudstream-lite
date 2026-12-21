@@ -324,7 +324,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
      * Syncs [currentRequestedVolume] with the current system stream volume.
      *
      * This is here to make returning to the player less jarring, if we change the volume outside
-     * the app. Note that this will make it a bit wierd when using loudness in PiP, then returning
+     * the app. Note that this will make it a bit wierd when returning
      * however that is the cost of correctness.
      */
     fun verifyVolume() {
@@ -883,7 +883,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
     /**
      * Attaches a persistent layout-change listener to the ExoPlayer view so
      * [updateBrightnessOverlayBounds] is called on every layout pass (orientation change,
-     * aspect-ratio change, zoom, PiP transition, etc.).
+     * aspect-ratio change, zoom, etc.).
      */
     fun requestUpdateBrightnessOverlayOnNextLayout() {
         val exoView = playerView.exoPlayerView ?: return

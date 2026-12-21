@@ -95,10 +95,6 @@ abstract class AbstractPlayerFragment<T : ViewBinding>(
         throw NotImplementedError()
     }
 
-    override fun exitedPipMode() {
-        throw NotImplementedError()
-    }
-
     override fun hasNextMirror(): Boolean {
         throw NotImplementedError()
     }
@@ -120,7 +116,7 @@ abstract class AbstractPlayerFragment<T : ViewBinding>(
         // Audit-14 #20: release the previous host before
         // replacing it — a fragment sitting in the back stack
         // gets onBindingCreated again for its new view, and the
-        // old host (ExoPlayer, media session, PiP receiver) was
+        // old host (ExoPlayer, media session) was
         // never released anywhere: onDestroy only releases the
         // LAST host.
         playerHostView?.release()
@@ -131,14 +127,9 @@ abstract class AbstractPlayerFragment<T : ViewBinding>(
         playerHostView?.initialize()
     }
 
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode)
-        playerHostView?.onPictureInPictureModeChanged(isInPictureInPictureMode, activity)
-    }
-
     // Audit-26 #38: view recreation (back stack) never released
-    // the host — its callbacks, subtitle-style listener and PiP
-    // receiver stayed live against the dead view until the next
+    // the host — its callbacks and subtitle-style listener
+    // stayed live against the dead view until the next
     // onBindingCreated replaced it. Release with the view.
     override fun onDestroyView() {
         playerHostView?.release()

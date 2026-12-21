@@ -101,13 +101,6 @@ object SettingsPlayerScreen : SearchableSettings {
                         }),
 
                     Preference.PreferenceItem.SwitchPreference(
-                        preference = settings.player.pipEnabled,
-                        title = stringResource(R.string.picture_in_picture),
-                        subtitle = stringResource(R.string.picture_in_picture_des),
-                        icon = painterResource(R.drawable.pip_24px),
-                    ),
-
-                    Preference.PreferenceItem.SwitchPreference(
                         preference = settings.player.resizeEnabled,
                         title = stringResource(R.string.player_size_settings),
                         subtitle = stringResource(R.string.player_size_settings_des),

@@ -26,11 +26,6 @@ class DownloadedPlayerActivity : AppCompatActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean =
         CommonActivity.onKeyDown(this, keyCode, event) ?: super.onKeyDown(keyCode, event)
 
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        CommonActivity.onUserLeaveHint(this)
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // Ignore same intent so the player doesnt totally

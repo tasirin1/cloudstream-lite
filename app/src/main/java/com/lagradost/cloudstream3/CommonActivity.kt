@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Resources
@@ -37,7 +36,6 @@ import com.lagradost.cloudstream3.actions.VideoClickActionHolder
 import com.lagradost.cloudstream3.databinding.ToastBinding
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.syncproviders.AccountManager
-import com.lagradost.cloudstream3.ui.player.PlayerPipHelper.isPIPPossible
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.updateTv
@@ -96,9 +94,6 @@ object CommonActivity {
         get() {
             return displayMetrics.heightPixels
         }
-
-    var isPipDesired: Boolean = false
-    var isInPIPMode: Boolean = false
 
     val onColorSelectedEvent = Event<Pair<Int, Int>>()
     val onDialogDismissedEvent = Event<Int>()
@@ -287,36 +282,6 @@ object CommonActivity {
                 Manifest.permission.POST_NOTIFICATIONS
             )
         }
-    }
-
-    /** Enters pip mode if it is both possible and desired to do so*/
-    private fun Activity.enterPIPMode() {
-        if (!isPipDesired || !this.isPIPPossible()) return
-
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                try {
-                    enterPictureInPictureMode(PictureInPictureParams.Builder().build())
-                } catch (_: Exception) {
-                    // Use fallback just in case
-                    @Suppress("DEPRECATION")
-                    enterPictureInPictureMode()
-                }
-            } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    @Suppress("DEPRECATION")
-                    enterPictureInPictureMode()
-                }
-            }
-        } catch (e: Exception) {
-            logError(e)
-        }
-    }
-
-    fun onUserLeaveHint(act: Activity) {
-        // On Android 12 and later we use setAutoEnterEnabled() instead.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
-        act.enterPIPMode()
     }
 
     fun updateTheme(act: Activity) {

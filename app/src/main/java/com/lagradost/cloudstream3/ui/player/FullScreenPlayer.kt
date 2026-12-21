@@ -280,10 +280,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         return false
     }
 
-    override fun exitedPipMode() {
-        animateLayoutChanges()
-    }
-
     private fun animateLayoutChangesForSubtitles() =
         // Post here as bottomPlayerBar is gone the first frame => bottomPlayerBar.height = 0
         playerBinding?.bottomPlayerBar?.post {

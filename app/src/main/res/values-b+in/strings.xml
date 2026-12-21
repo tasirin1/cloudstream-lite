@@ -90,8 +90,6 @@
     <string name="torrent_plot">Deskripsi</string>
     <string name="normal_no_plot">Plot Tidak Ditemukan</string>
     <string name="torrent_no_plot">Deskripsi Tidak Ditemukan</string>
-    <string name="picture_in_picture">Gambar-dalam-gambar</string>
-    <string name="picture_in_picture_des">Lanjutkan pemutaran di pemutar mini di atas aplikasi lain</string>
     <string name="player_size_settings">Tombol ubah ukuran pemutar</string>
     <string name="player_size_settings_des">Hapus garis tepi hitam</string>
     <string name="player_subtitles_settings">Subtitel</string>

@@ -2,10 +2,7 @@ package com.lagradost.cloudstream3.ui.player
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.graphics.drawable.Animatable2
 import android.graphics.drawable.AnimatedImageDrawable
@@ -46,7 +43,6 @@ import androidx.vectordrawable.graphics.drawable.Animatable2Compat
 import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
 import com.github.rubensousa.previewseekbar.PreviewBar
 import com.github.rubensousa.previewseekbar.media3.PreviewTimeBar
-import com.lagradost.cloudstream3.CommonActivity.isInPIPMode
 import com.lagradost.cloudstream3.CommonActivity.screenWidth
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.ErrorLoadingException
@@ -63,7 +59,6 @@ import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment
 import com.lagradost.cloudstream3.utils.AppContextUtils
 import com.lagradost.cloudstream3.utils.AppContextUtils.requestLocalAudioFocus
 import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
 import com.lagradost.cloudstream3.utils.UIHelper.hideSystemUI
 import com.lagradost.cloudstream3.utils.UIHelper.popCurrentPage
 import com.lagradost.cloudstream3.utils.UIHelper.showSystemUI
@@ -125,7 +120,6 @@ class PlayerView @JvmOverloads constructor(
         fun onTracksInfoChanged() {}
         fun onTimestamp(timestamp: VideoSkipStamp?) {}
         fun onTimestampSkipped(timestamp: VideoSkipStamp) {}
-        fun exitedPipMode() {}
         fun hasNextMirror(): Boolean = false
         fun nextMirror() {}
         fun playerError(exception: Throwable) {}
@@ -167,10 +161,8 @@ class PlayerView @JvmOverloads constructor(
 
     var player: IPlayer = CS3IPlayer()
     var resizeMode: Int = 0
-    var hasPipModeSupport: Boolean = true
     var currentPlayerStatus: CSPlayerLoading = CSPlayerLoading.IsBuffering
     var mMediaSession: MediaSession? = null
-    private var pipReceiver: BroadcastReceiver? = null
 
     /** Auto-hide */
     private var autoHideToken = 0
@@ -184,7 +176,6 @@ class PlayerView @JvmOverloads constructor(
     var playerBuffering: ProgressBar? = null
     /** The Media3/ExoPlayer [androidx.media3.ui.PlayerView] widget. */
     var exoPlayerView: androidx.media3.ui.PlayerView? = null
-    var piphide: FrameLayout? = null
     var subtitleHolder: FrameLayout? = null
     internal var playerRew: View? = null
     internal var playerFfwd: View? = null
@@ -237,7 +228,6 @@ class PlayerView @JvmOverloads constructor(
         exoPlayerView = root.findViewById(R.id.player_view)
         exoPosition = root.findViewById(R.id.exo_position)
         exoRewText = root.findViewById(R.id.exo_rew_text)
-        piphide = root.findViewById(R.id.piphide)
         playerBuffering = root.findViewById(R.id.player_buffering)
         playerCenterMenu = root.findViewById(R.id.player_center_menu)
         playerFfwd = root.findViewById(R.id.player_ffwd)
@@ -465,14 +455,6 @@ class PlayerView @JvmOverloads constructor(
 
     /** Releases all player resources. */
     fun release() {
-        // Audit sesi 15 #20: the PiP receiver was only unregistered on
-        // a PiP-mode change; releasing without that event left it
-        // registered on the Activity, answering media controls into a
-        // dead player.
-        pipReceiver?.let {
-            safe { (context as? Activity)?.unregisterReceiver(it) }
-            pipReceiver = null
-        }
         callbacks = null
         player.release()
         player.releaseCallbacks()
@@ -480,13 +462,6 @@ class PlayerView @JvmOverloads constructor(
 
         // keyEventListener is deregistered in onPause so that the incoming player's
         // onResume can register its own listener without racing against release().
-
-        PlayerPipHelper.updatePIPModeActions(
-            context as? Activity,
-            CSPlayerLoading.IsPaused,
-            false,
-            null
-        )
 
         mMediaSession?.release()
         mMediaSession = null
@@ -498,66 +473,6 @@ class PlayerView @JvmOverloads constructor(
         autoHideHandler.removeCallbacksAndMessages(null)
 
         keepScreenOn(false)
-    }
-
-    fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        activity: Activity?
-    ) {
-        try {
-            isInPIPMode = isInPictureInPictureMode
-            if (isInPictureInPictureMode) {
-                // Hide the full-screen UI (controls, etc.) while in picture-in-picture mode.
-                piphide?.isVisible = false
-                // Fork fix (audit #44): never overwrite a live receiver;
-                // unregister the previous instance first so it cannot
-                // leak and keep firing into a stale player.
-                pipReceiver?.let {
-                    safe { activity?.unregisterReceiver(it) }
-                    pipReceiver = null
-                }
-                pipReceiver = object : BroadcastReceiver() {
-                    override fun onReceive(context: Context, intent: Intent) {
-                        if (ACTION_MEDIA_CONTROL != intent.action) return
-                        // Fork fix (audit #42): an out-of-range extra must
-                        // never crash the player; ignore unknown controls.
-                        val event = CSPlayerEvent.entries.getOrNull(
-                            intent.getIntExtra(EXTRA_CONTROL_TYPE, 0)
-                        ) ?: return
-                        player.handleEvent(
-                            event,
-                            source = PlayerEventSource.UI
-                        )
-                    }
-                }
-                val filter = IntentFilter().apply { addAction(ACTION_MEDIA_CONTROL) }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    // Fork fix (audit #42): the only sender is our own PiP
-                    // RemoteAction PendingIntent, so the receiver does not
-                    // need to be exported to other apps.
-                    activity?.registerReceiver(pipReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-                } else {
-                    @SuppressLint("UnspecifiedRegisterReceiverFlag")
-                    activity?.registerReceiver(pipReceiver, filter)
-                }
-                val isPlaying = player.getIsPlaying()
-                val status = if (isPlaying) CSPlayerLoading.IsPlaying else CSPlayerLoading.IsPaused
-                updateIsPlaying(status, status)
-            } else {
-                // Restore the full-screen UI.
-                piphide?.isVisible = true
-                callbacks?.exitedPipMode()
-                pipReceiver?.let {
-                    // Prevents java.lang.IllegalArgumentException: Receiver not registered
-                    safe { activity?.unregisterReceiver(it) }
-                    pipReceiver = null
-                }
-                activity?.hideSystemUI()
-                hideKeyboard(this)
-            }
-        } catch (e: Exception) {
-            logError(e)
-        }
     }
 
     /** Player UI helpers */
@@ -641,13 +556,6 @@ class PlayerView @JvmOverloads constructor(
                 )
             }
         }
-
-        PlayerPipHelper.updatePIPModeActions(
-            context as? Activity,
-            isPlaying,
-            hasPipModeSupport,
-            player.getAspectRatio()
-        )
     }
 
     private fun requestAudioFocus() {

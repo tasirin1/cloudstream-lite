@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.Looper
 import android.text.SpannableStringBuilder
 import android.util.Log
-import android.util.Rational
 import android.widget.FrameLayout
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
@@ -695,15 +694,6 @@ class CS3IPlayer : IPlayer {
             playerSelectedSubtitleTracks.any { (id, isSelected) ->
                 isSelected && sub.getId() == id
             }
-        }
-    }
-
-    override fun getAspectRatio(): Rational? {
-        return exoPlayer?.videoFormat?.let { format ->
-            // Audit-26 #89: width/height can be 0/NO_VALUE before
-            // the first frame; Rational(w, 0) is NaN downstream.
-            if (format.width <= 0 || format.height <= 0) null
-            else Rational(format.width, format.height)
         }
     }
 

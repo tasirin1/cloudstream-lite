@@ -15,7 +15,6 @@
     <string name="playback_speed_enabled_key">playback_speed_enabled_key</string>
     <string name="compressor_enabled_key">compressor_enabled_key</string>
     <string name="player_resize_enabled_key">player_resize_enabled_key</string>
-    <string name="pip_enabled_key">pip_enabled_key</string>
     <string name="double_tap_enabled_key">double_tap_enabled_key</string>
     <string name="double_tap_pause_enabled_key">double_tap_pause_enabled_key</string>
     <string name="double_tap_seek_time_key">double_tap_seek_time_key2</string>

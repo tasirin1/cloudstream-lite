@@ -188,7 +188,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     protected var syncBinding: ResultSyncBinding? = null
 
     var player: IPlayer = CS3IPlayer()
-    protected open var hasPipModeSupport: Boolean = false
     protected open var isFullScreenPlayer: Boolean = true
     protected open var lockRotation: Boolean = true
     protected var playerBinding: TrailerCustomLayoutBinding? = null
@@ -460,7 +459,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         val ctx = context ?: return
         playerHostView = PlayerView(ctx)
         playerHostView?.player = player
-        playerHostView?.hasPipModeSupport = hasPipModeSupport
         playerHostView?.callbacks = this
         playerHostView?.bindViews(binding.root)
         playerBinding = binding.root.findViewById<View?>(R.id.player_holder)?.let {

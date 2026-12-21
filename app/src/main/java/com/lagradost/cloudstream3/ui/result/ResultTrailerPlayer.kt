@@ -27,7 +27,6 @@ class ResultTrailerPlayer : ResultFragmentPhone() {
 
     override var lockRotation = false
     override var isFullScreenPlayer = false
-    override var hasPipModeSupport = false
 
     companion object {
         const val TAG = "ResultTrailerPlayer"
@@ -168,7 +167,6 @@ class ResultTrailerPlayer : ResultFragmentPhone() {
     override fun subtitlesChanged() {}
     override fun embeddedSubtitlesFetched(subtitles: List<SubtitleData>) {}
     override fun onTracksInfoChanged() {}
-    override fun exitedPipMode() {}
 
     override fun onSeekPreviewText(text: String?) {
         playerBinding?.playerTimeText?.apply {

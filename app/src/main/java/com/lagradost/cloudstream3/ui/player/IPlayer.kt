@@ -2,7 +2,6 @@ package com.lagradost.cloudstream3.ui.player
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.util.Rational
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import com.lagradost.cloudstream3.ui.subtitles.SaveCaptionStyle
@@ -192,11 +191,6 @@ data class CurrentTracks(
 )
 
 //http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4
-// Fork fix (audit #42): namespaced action so other apps cannot
-// collide with (or spoof) the PiP media-control broadcasts.
-const val ACTION_MEDIA_CONTROL = "com.lagradost.cloudstream3.action.MEDIA_CONTROL"
-const val EXTRA_CONTROL_TYPE = "control_type"
-
 /** Abstract Exoplayer logic, can be expanded to other players */
 interface IPlayer {
     fun getPlaybackSpeed(): Float
@@ -261,19 +255,6 @@ interface IPlayer {
     fun isActive(): Boolean
 
     fun getVideoTracks(): CurrentTracks
-
-    /**
-     * Original video aspect ratio used for PiP mode
-     *
-     * Set using: Width, Height.
-     * Example: Rational(16, 9)
-     *
-     * If null will default to set no aspect ratio.
-     *
-     * PiP functions calling this needs to coerce this value between 0.418410 and 2.390000
-     * to prevent crashes.
-     */
-    fun getAspectRatio(): Rational?
 
     /** If no parameters are set it'll default to no set size, Specifying the id allows for track overrides to force the player to pick the quality. */
     fun setMaxVideoSize(width: Int = Int.MAX_VALUE, height: Int = Int.MAX_VALUE, id: String? = null)
