@@ -1019,6 +1019,13 @@ suspend fun loadExtractor(
         } else {
             resolvePublicHttpUrl(subtitle.url, currentUrl)?.let { resolved ->
                 subtitle.url = resolved
+                // Audit-29 C#7 (bundel se-mekanisme): subtitle
+                // headers were the one header set not scoped
+                // to the target host — link/audio/DRM headers
+                // already strip cross-host, these rode along.
+                subtitle.headers = subtitle.headers?.let {
+                    headersForTarget(it, currentUrl, resolved)
+                }
                 subtitleCallback(subtitle)
             }
         }

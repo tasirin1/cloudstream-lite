@@ -274,9 +274,16 @@ internal fun headersForTarget(
             authority.substringBefore(':')
         }
     }
-    val origin = hostOf(originUrl) ?: return headers
-    val target = hostOf(targetUrl) ?: return headers
-    if (origin == target) return headers
+    val origin = hostOf(originUrl)
+    val target = hostOf(targetUrl)
+    // Audit-29 C#7: an https -> http hop to the SAME host
+    // still puts credentials on the wire in plaintext, and
+    // an unparseable origin/target used to fail open with
+    // every header intact. Both now strip like a cross-host
+    // hop; only same-host without downgrade keeps headers.
+    val downgrade = originUrl.startsWith("https://", ignoreCase = true) &&
+        targetUrl.startsWith("http://", ignoreCase = true)
+    if (origin != null && origin == target && !downgrade) return headers
     // Audit-27 (Sedang): the sensitive list named only
     // four headers; session/CSRF/API-token spellings rode
     // cross-host. Match the known names plus any header
@@ -297,7 +304,15 @@ internal fun headersForTarget(
             !lower.contains("secret") &&
             !lower.contains("password") &&
             !lower.contains("api-key") &&
-            !lower.contains("apikey")
+            !lower.contains("apikey") &&
+            // Audit-29 C#7: X-Session, SessionId, Auth,
+            // X-Cookie and CSRF spellings rode cross-host.
+            !lower.contains("auth") &&
+            !lower.contains("session") &&
+            !lower.contains("cookie") &&
+            !lower.contains("csrf") &&
+            !lower.contains("xsrf") &&
+            !lower.contains("credential")
     }
 }
 
