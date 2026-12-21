@@ -15,20 +15,10 @@ import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.actions.temp.CopyClipboardAction
-import com.lagradost.cloudstream3.actions.temp.JustPlayerPackage
-import com.lagradost.cloudstream3.actions.temp.KodiPackage
-import com.lagradost.cloudstream3.actions.temp.MpvExPackage
-import com.lagradost.cloudstream3.actions.temp.MpvKtPackage
-import com.lagradost.cloudstream3.actions.temp.MpvKtPreviewPackage
 import com.lagradost.cloudstream3.actions.temp.MpvPackage
-import com.lagradost.cloudstream3.actions.temp.MpvRxPackage
-import com.lagradost.cloudstream3.actions.temp.MpvYTDLPackage
-import com.lagradost.cloudstream3.actions.temp.NextPlayerPackage
-import com.lagradost.cloudstream3.actions.temp.OnlyPlayer
 import com.lagradost.cloudstream3.actions.temp.PlayInBrowserAction
 import com.lagradost.cloudstream3.actions.temp.PlayMirrorAction
 import com.lagradost.cloudstream3.actions.temp.ViewM3U8Action
-import com.lagradost.cloudstream3.actions.temp.VlcNightlyPackage
 import com.lagradost.cloudstream3.actions.temp.VlcPackage
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.result.LinkLoadingResult
@@ -69,62 +59,6 @@ object VideoClickActionHolder {
          * Date: Apr 20, 2016
          */
         MpvPackage(),
-        /**
-         * Source: https://github.com/xbmc/xbmc/
-         * Stars: 21.5k
-         * Date: Oct 1, 2013
-         */
-        KodiPackage,
-        /**
-         * Source: https://github.com/marlboro-advance/mpvEx/
-         * Stars: 2.8k
-         * Date: Nov 12, 2025
-         */
-        MpvExPackage(),
-        /**
-         * Source: https://github.com/anilbeesetti/nextplayer/
-         * Stars: 4.7k
-         * Date: May 19, 2023
-         */
-        NextPlayerPackage(),
-        /**
-         * Source: https://github.com/moneytoo/Player/
-         * Stars: 2.8k
-         * Date: Nov 16, 2020
-         */
-        JustPlayerPackage(),
-        // forks/backup apps
-        /**
-         * See VLC
-         */
-        VlcNightlyPackage(),
-        /**
-         * Source: https://github.com/mpv-android/mpv-android/pull/58/
-         * See MPV
-         */
-        MpvYTDLPackage(),
-        /**
-         * Source: https://github.com/abdallahmehiz/mpvKt/
-         * Stars: 1.3k
-         * Date: Aug 18, 2024
-         */
-        MpvKtPackage(),
-        /**
-         * See MPV KT
-         */
-        MpvKtPreviewPackage(),
-        /**
-         * Source: https://github.com/Kindness-Kismet/only_player/
-         * Stars: 500
-         * Date: Mar 8, 2026
-         */
-        OnlyPlayer(),
-        /**
-         * Source: https://github.com/Riteshp2001/mpvRx/
-         * Stars: 900
-         * Date: Apr 29, 2026
-         */
-        MpvRxPackage(),
         // Always Ask option
         AlwaysAskAction(),
         // added by plugins
