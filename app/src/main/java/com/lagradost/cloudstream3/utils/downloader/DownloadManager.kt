@@ -1768,10 +1768,14 @@ object VideoDownloadManager {
             isResumed = startByte > 0 && hasRangeSupport,
             // Audit-7 #3: ETag is the strong validator; fall back
             // to Last-Modified when the server sends no ETag.
-            contentValidator = if (headOk) {
+            // Audit-29 B#30: when HEAD succeeded but carried no
+            // validator, the GET probe's validator was discarded
+            // and the resume content check never fired. The
+            // probe is the actual ranged response — prefer it.
+            contentValidator = probeValidator ?: if (headOk) {
                 headRequest.headers["ETag"]
                     ?: headRequest.headers["Last-Modified"]
-            } else null ?: probeValidator,
+            } else null,
             contentType = if (headOk) {
                 headRequest.headers["Content-Type"] ?: probeContentType
             } else probeContentType
