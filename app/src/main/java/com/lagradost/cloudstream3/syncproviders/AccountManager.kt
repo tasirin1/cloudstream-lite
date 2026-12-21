@@ -294,16 +294,19 @@ abstract class AccountManager {
             profileGenerations[profile] ?: 0
 
         fun removeAccountData(accountIndex: Int) {
-            val context = CloudStreamApp.context ?: return
             // Audit-27: purge under the write lock and bump the
             // generation first, so an in-flight login either
             // lands before the purge (and is deleted) or sees
             // the new generation and refuses to write.
+            // Audit-29 D#15: a null context returned BEFORE the
+            // generation bump, so an in-flight login for the
+            // deleted profile could still write afterwards.
+            val context = CloudStreamApp.context
             synchronized(accountsWriteLock) {
             profileGenerations.merge(accountIndex.toString(), 1) { a, b -> a + b }
             for (api in allApis) {
                 val prefix = api.idPrefix
-                context.getSharedPrefs().edit {
+                context?.getSharedPrefs()?.edit {
                     remove("${ACCOUNT_TOKEN}/${prefix}/${accountIndex}")
                 }
                 removeKey(ACCOUNT_IDS, "${prefix}/${accountIndex}")
