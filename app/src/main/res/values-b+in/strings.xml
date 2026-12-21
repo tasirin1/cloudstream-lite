@@ -306,7 +306,6 @@
     <string name="example_ip">127.0.0.1</string>
     <string name="example_site_name">NamaSitusBaru</string>
     <string name="example_site_url">https://contoh.com</string>
-    <string name="preferred_media_subtext">Apa yang ingin anda lihat</string>
     <string name="plugin_deleted">Plugin terhapus</string>
     <string name="plugins_updated" formatted="true">%d plugin diperbarui</string>
     <string name="blank_repo_message">CloudStream tidak memiliki situs yang terinstal secara default. Anda perlu menginstal situs-situs dari repositori. \n \nBergabunglah dengan Discord kami atau cari secara online.</string>
@@ -343,7 +342,6 @@
     <string name="safe_mode_description">Semua fitur tambahkan dimatikan karena crash, untuk memudahkanmu mencari penyebab crash.</string>
     <string name="example_lang_name">Kode bahasa (en)</string>
     <string name="player_load_subtitles_online">Ambil dari internet</string>
-    <string name="provider_languages_tip">Putar video di bahasa ini</string>
     <string name="add_repository">Tambah repositori</string>
     <string name="delete_repository_plugins">Pilih ini untuk menghapus semua repositori plugin</string>
     <string name="skip_setup">Lewati pengaturan</string>

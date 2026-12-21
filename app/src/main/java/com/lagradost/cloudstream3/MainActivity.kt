@@ -1450,8 +1450,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
             if (!navDestination.matchDestination(R.id.navigation_home) &&
                 !navDestination.matchDestination(R.id.navigation_setup_language) &&
                 !navDestination.matchDestination(R.id.navigation_setup_extensions) &&
-                !navDestination.matchDestination(R.id.navigation_setup_provider_languages) &&
-                !navDestination.matchDestination(R.id.navigation_setup_media) &&
                 !navDestination.matchDestination(R.id.navigation_setup_layout)
             ) {
                 PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_requestDeferredPluginsLoaded()
