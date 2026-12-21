@@ -33,7 +33,6 @@ kotlin {
         }
 
         commonMain.dependencies {
-            implementation(libs.coil.network.ktor3)
             implementation(libs.bundles.compose)
             implementation(libs.kotlinx.collections.immutable)
             implementation(libs.kotlinx.atomicfu)
@@ -43,11 +42,6 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.activity.compose)
             implementation(libs.preference.ktx)
-            implementation(libs.ktor.client.android)
-        }
-
-        jvmMain.dependencies {
-            implementation(libs.ktor.client.java)
         }
     }
 }
