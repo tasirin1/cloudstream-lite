@@ -34,10 +34,13 @@ abstract class NonEmptySerializer<T : Any>(tSerializer: KSerializer<T>) :
         if (element !is JsonObject) return element
         return JsonObject(element.filterValues { value ->
             when (value) {
+                // Audit-29 C#15 (bundel se-mekanisme): JsonNull
+                // is a JsonPrimitive with content "null", so
+                // null fields survived the NON_EMPTY strip.
+                JsonNull -> false
                 is JsonPrimitive -> value.content.isNotEmpty()
                 is JsonArray -> value.isNotEmpty()
                 is JsonObject -> value.isNotEmpty()
-                JsonNull -> false
             }
         })
     }

@@ -34,8 +34,11 @@ object NullableStringSerializer : KSerializer<String?> {
     override fun deserialize(decoder: Decoder): String? {
         val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeString()
         return when (val element = jsonDecoder.decodeJsonElement()) {
-            is JsonPrimitive -> element.content.ifEmpty { null }
+            // Audit-29 C#15: JsonNull IS a JsonPrimitive with
+            // content "null", so the old order decoded JSON
+            // null as the literal string "null".
             JsonNull -> null
+            is JsonPrimitive -> element.content.ifEmpty { null }
             else -> jsonDecoder.json.decodeFromJsonElement(String.serializer(), element)
         }
     }
