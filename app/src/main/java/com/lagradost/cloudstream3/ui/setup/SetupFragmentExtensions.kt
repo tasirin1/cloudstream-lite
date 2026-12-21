@@ -82,14 +82,10 @@ class SetupFragmentExtensions : BaseFragment<FragmentSetupExtensionsBinding>(
                 nextBtt.setOnClickListener {
                     // Continue setup
                     if (isSetup)
-                        if (
-                        // If any available languages
-                            apis.distinctBy { it.lang }.size > 1
-                        ) {
-                            findNavController().navigate(R.id.action_navigation_setup_extensions_to_navigation_setup_provider_languages, null, com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions())
-                        } else {
-                            findNavController().navigate(R.id.action_navigation_setup_extensions_to_navigation_setup_media, null, com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions())
-                        }
+                        // Slim #22: 3-step wizard (language,
+                        // extensions, layout); provider-language
+                        // and media steps use defaults.
+                        findNavController().navigate(R.id.action_navigation_setup_extensions_to_navigation_setup_layout, null, com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions())
                     else
                         findNavController().navigate(R.id.navigation_home, null, com.lagradost.cloudstream3.ui.settings.Globals.noAnimNavOptions())
                 }
