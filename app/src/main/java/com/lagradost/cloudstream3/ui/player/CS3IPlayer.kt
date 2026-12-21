@@ -6,7 +6,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Handler
 import android.os.Looper
 import android.text.SpannableStringBuilder
 import android.util.Log
@@ -39,7 +38,6 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
-import androidx.media3.datasource.cronet.CronetDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DecoderReuseEvaluation
@@ -110,13 +108,11 @@ import com.lagradost.cloudstream3.utils.WIDEVINE_DRM_UUID
 import com.lagradost.cloudstream3.utils.videoskip.VideoSkipStamp
 import com.lagradost.cloudstream4.AppSettings
 import okhttp3.Interceptor
-import org.chromium.net.CronetEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.UUID
-import java.util.concurrent.Executors
 import kotlin.uuid.toJavaUuid
 
 const val TAG = "CS3ExoPlayer"
@@ -243,8 +239,8 @@ class CS3IPlayer : IPlayer {
 
     // Audit-3 #3: the process-wide HttpsURLConnection TLS
     // relaxation that used to live here is GONE. Online playback
-    // never used it (OkHttp baseClient is verified; Cronet has its
-    // own stack); the only consumer was the offline source's HTTP
+    // never used it (OkHttp baseClient is verified); the only
+    // consumer was the offline source's HTTP
     // fallback, which now gets its own scoped insecure client in
     // createOfflineSource(). Nothing process-wide is trust-all
     // anymore, during playback or otherwise.
@@ -341,22 +337,8 @@ class CS3IPlayer : IPlayer {
         }
     }
 
-    /**
-     * As initCallbacks and releaseCallbacks must always be done,
-     * we use this to say that the player is in use.
-     * */
-    // Audit-27: CAS, not check-then-set — initCallbacks is
-    // @AnyThread, so two threads could both count this
-    // player (or both release it) and skew activePlayers.
-    private val isPlayerActive =
-        java.util.concurrent.atomic.AtomicBoolean(false)
-
     override fun releaseCallbacks() {
         eventHandler = null
-        if (isPlayerActive.compareAndSet(true, false)) {
-            activePlayers.decrementAndGet()
-            releaseCronetEngine()
-        }
     }
 
     @AnyThread
@@ -366,9 +348,6 @@ class CS3IPlayer : IPlayer {
     ) {
         this.requestedListeningPercentages = requestedListeningPercentages
         this.eventHandler = eventHandler
-        if (isPlayerActive.compareAndSet(false, true)) {
-            activePlayers.incrementAndGet()
-        }
     }
 
     fun String.stripTrackId(): String {
@@ -838,7 +817,6 @@ class CS3IPlayer : IPlayer {
     }
 
     companion object {
-        private const val CRONET_TIMEOUT_MS = 15_000
         // Audit-27: subtitle cue caps (see customTextOutput).
         private const val MAX_CUES_PER_FRAME = 64
         private const val MAX_CUE_LINES_PER_GROUP = 8
@@ -850,95 +828,6 @@ class CS3IPlayer : IPlayer {
 
         // Audit-4 #23: see stripTrackId.
         private val TRACK_ID_PREFIX_REGEX = Regex("""^\d+:""")
-
-        /**
-         * Single shared engine, to minimize the overhead of maintaining many as:
-         * 1. Cpu time/Startup time
-         * 2. Mem consumption/GC
-         * 3. Disk usage, as we simply use the same folder
-         * */
-        // Audit-4 #50: @Volatile + cronetLock below — creation
-        // used to be an unlocked check-then-build, so two
-        // concurrent loads could build two engines on the same
-        // cache directory (one leaked) or two executors (one
-        // leaked, the exact leak Audit-3 #18 removed).
-        @Volatile
-        private var cronetEngine: CronetEngine? = null
-
-        // Audit-3 #18: createVideoSource used to hand every
-        // CronetDataSource a brand new single-thread executor that
-        // was never shut down, leaking one thread per video load.
-        // The executor is shared with the engine's lifetime instead.
-        @Volatile
-        private var cronetExecutor: java.util.concurrent.ExecutorService? = null
-
-        // Audit-4 #50: guards engine/executor creation + shutdown.
-        private val cronetLock = Any()
-
-        /**
-         * How many active sessions we have.
-         *
-         * However in reality it should never go negative or be more than 1,
-         * but this makes more sense architecturally.
-         * */
-        // Audit-27: atomic counters — @Volatile ++/-- is a
-        // read-modify-write race across player threads.
-        private val activePlayers =
-            java.util.concurrent.atomic.AtomicInteger(0)
-
-        /** Unique monotonically increasing id to keep track of the last release call */
-        private val cronetReleasedId =
-            java.util.concurrent.atomic.AtomicInteger(0)
-
-        fun releaseCronetEngine() {
-            if (cronetEngine == null) return
-
-            // Delayed release, as we do not want to restart it when opening trailers ect
-            val id = cronetReleasedId.incrementAndGet()
-            val posted = Handler(Looper.getMainLooper()).postDelayed({
-                // This might get dropped, but that should be very rare
-                // and should not affect it.
-                releaseCronetEngineInstantly(id)
-            }, 60_000) // 1min timeout before release
-
-            // If not posted, then run instantly
-            if (!posted) {
-                releaseCronetEngineInstantly(id)
-            }
-        }
-
-        private fun releaseCronetEngineInstantly(id: Int) {
-            // We should release if and only if this was the last call, and
-            // there is no active players
-            if (activePlayers.get() == 0 && id == cronetReleasedId.get()) {
-                // Audit-4 #50: under the same lock as creation, so
-                // a shutdown cannot interleave with a build.
-                synchronized(cronetLock) {
-                    try {
-                        cronetEngine?.shutdown()
-                        cronetExecutor?.shutdown()
-                        cronetExecutor = null
-                    } catch (t: Throwable) {
-                        logError(t)
-                    } finally {
-                        Log.d(TAG, "CronetEngine shutdown")
-                        // Even if it fails to shutdown, the GC should take care of it
-                        cronetEngine = null
-                    }
-                }
-            }
-        }
-
-        // Audit-4 #50: double-checked get-or-create for the
-        // shared executor (see cronetLock).
-        private fun sharedCronetExecutor(): java.util.concurrent.ExecutorService {
-            cronetExecutor?.let { return it }
-            return synchronized(cronetLock) {
-                cronetExecutor ?: Executors.newSingleThreadExecutor().also {
-                    cronetExecutor = it
-                }
-            }
-        }
 
         /**
          * Setting this variable is permanent across app sessions.
@@ -1034,7 +923,7 @@ class CS3IPlayer : IPlayer {
                 java.util.WeakHashMap<Interceptor, okhttp3.OkHttpClient>()
             )
 
-        /// Create a small factory for small things, no cache, no cronet
+        /// Create a small factory for small things, no cache
         private fun createOnlineSource(
             headers: Map<String, String>?,
             interceptor: Interceptor?,
@@ -1072,115 +961,24 @@ class CS3IPlayer : IPlayer {
             return urls.any { isPublicHttpUrlInternal(it) }
         }
 
-        fun tryCreateEngine(context: Context, diskCacheSize: Long): CronetEngine? {
-            // Fast case, no need to recreate it
-            cronetEngine?.let {
-                return it
-            }
-
-            // Audit-4 #50: double-checked under cronetLock (see
-            // the field declaration); the build itself is the
-            // unchanged body in createCronetEngine below.
-            return synchronized(cronetLock) {
-                cronetEngine?.let {
-                    return@synchronized it
-                }
-                createCronetEngine(context, diskCacheSize)
-            }
-        }
-
-        private fun createCronetEngine(context: Context, diskCacheSize: Long): CronetEngine? {
-            // https://gist.github.com/ShivamKumarJha/3c8398b47053ae05112d2a8f8b5de531
-            return try {
-                val cacheDirectory = File(context.cacheDir, "CronetEngine")
-                // Audit-5 #26: sweep trash dirs left behind by
-                // Audit-4 #22 renames whose background delete never
-                // finished (process death) — nothing ever revisited
-                // "CronetEngine.old-*" and each engine recreation
-                // could orphan another full cache copy on disk.
-                context.cacheDir.listFiles()?.filter {
-                    it.isDirectory && it.name.startsWith("CronetEngine.old-")
-                }?.takeIf { it.isNotEmpty() }?.let { stale ->
-                    Thread { stale.forEach { it.deleteRecursively() } }.start()
-                }
-                // Audit-4 #22: deleteRecursively() here ran
-                // synchronously on the caller's thread (the main
-                // thread on the load path) and could jank on a
-                // large cache. Renaming is atomic and fast; the
-                // old tree is deleted on a background thread.
-                if (cacheDirectory.exists()) {
-                    val trash = File(
-                        context.cacheDir,
-                        "CronetEngine.old-${System.currentTimeMillis()}"
-                    )
-                    if (cacheDirectory.renameTo(trash)) {
-                        Thread { trash.deleteRecursively() }.start()
-                    } else {
-                        cacheDirectory.deleteRecursively()
-                    }
-                }
-                if (!cacheDirectory.exists()) {
-                    cacheDirectory.mkdirs()
-                }
-                CronetEngine.Builder(context)
-                    .enableBrotli(true)
-                    .enableHttp2(true)
-                    .enableQuic(true)
-                    .setStoragePath(cacheDirectory.absolutePath)
-                    .setLibraryLoader(null)
-                    .enableHttpCache(CronetEngine.Builder.HTTP_CACHE_DISK, diskCacheSize)
-                    .build().also { buildEngine ->
-                        Log.d(
-                            TAG,
-                            "Created CronetEngine with cache at ${cacheDirectory.absolutePath}"
-                        )
-                        cronetEngine = buildEngine
-                    }
-            } catch (t: Throwable) {
-                logError(t)
-                // Something went wrong, so we use the backup okhttp
-                null
-            }
-        }
-
         private fun createVideoSource(
             link: ExtractorLink,
-            engine: CronetEngine?,
             interceptor: Interceptor?,
         ): HttpDataSource.Factory {
             val userAgent = link.headers.entries.find {
                 it.key.equals("User-Agent", ignoreCase = true)
             }?.value ?: USER_AGENT
 
-            // Audit-28 #2: Cronet follows redirects inside
-            // the engine, where no interceptor can veto a
-            // public-to-LAN hop (the OkHttp client carries
-            // PublicRedirectGuardInterceptor for exactly
-            // that). Public links therefore play through
-            // OkHttp; Cronet remains for deliberately
-            // LAN-hosted links, whose redirects may stay
-            // on the LAN.
+            // Slim #5: every path plays through OkHttp, whose
+            // client carries PublicRedirectGuardInterceptor —
+            // a public link cannot be redirected into the LAN,
+            // and guardedForPublicOrigin below covers the
+            // second-order requests (Audit-28 #2).
             val originPublic = linkOriginIsPublic(link)
+            Log.d(TAG, "Using OkHttpDataSource for ${link.name} (${link.type})")
             val source = if (interceptor == null) {
-                if (engine == null || originPublic) {
-                    Log.d(TAG, "Using DefaultHttpDataSource for ${link.name} (${link.type})")
-                    OkHttpDataSource.Factory(app.baseClient).setUserAgent(userAgent)
-                } else {
-                    Log.d(TAG, "Using CronetDataSource for ${link.name} (${link.type})")
-                    CronetDataSource.Factory(
-                        engine,
-                        // Audit-4 #50: was an unlocked
-                        // check-then-create here.
-                        sharedCronetExecutor()
-                    )
-                        .setUserAgent(userAgent)
-                        .setConnectionTimeoutMs(CRONET_TIMEOUT_MS)
-                        .setReadTimeoutMs(CRONET_TIMEOUT_MS)
-                        .setResetTimeoutOnRedirects(true)
-                        .setHandleSetCookieRequests(true)
-                }
+                OkHttpDataSource.Factory(app.baseClient).setUserAgent(userAgent)
             } else {
-                Log.d(TAG, "Using OkHttpDataSource for ${link.name} (${link.type})")
                 // Audit-27: reuse one client per interceptor
                 // (mirror), like createOnlineSource — a fresh
                 // client per load leaked pools/dispatchers.
@@ -1269,8 +1067,7 @@ class CS3IPlayer : IPlayer {
                     // The cache is shared process-wide
                     // (companion) and bounded by the evictor below;
                     // it is deliberately not release()d from any
-                    // one player's lifecycle, exactly like the
-                    // shared Cronet engine.
+                    // one player's lifecycle.
                     File(context.cacheDir, "exoplayer"),
                     LeastRecentlyUsedCacheEvictor(cacheSize),
                     databaseProvider
@@ -2589,10 +2386,6 @@ class CS3IPlayer : IPlayer {
             val onlineSourceFactory =
                 createVideoSource(
                     link = link,
-                    // Audit-28 #2: no Cronet engine needed
-                    // for a public link (see createVideoSource).
-                    engine = if (originPublic) null else
-                        tryCreateEngine(context, simpleCacheSize),
                     interceptor = interceptor
                 )
 
