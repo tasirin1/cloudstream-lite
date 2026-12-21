@@ -1,4 +1,3 @@
-import com.android.build.gradle.internal.cxx.configure.gradleLocalProperties
 import org.jetbrains.dokka.gradle.engine.parameters.KotlinPlatform
 import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
 import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
@@ -125,14 +124,7 @@ android {
         // removed — grep showed zero readers in app/shared/
         // library, so CI/local secrets were baked into every
         // APK for nothing. Re-add a field only with its reader.
-        // Audit-27: TMDB key comes from CI/local config, never
-        // source. Empty (the default) disables suggestions.
-        val localProperties = gradleLocalProperties(rootDir, project.providers)
-        buildConfigField(
-            "String",
-            "TMDB_API_KEY",
-            "\"" + (System.getenv("TMDB_API_KEY") ?: localProperties["tmdb.key"] ?: "") + "\""
-        )
+        // Dead2 #4: TMDB_API_KEY removed, zero readers.
         buildConfigField(
             "long",
             "BUILD_DATE",
