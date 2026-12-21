@@ -982,6 +982,8 @@ object VideoDownloadManager {
             stopListener = null
         }
 
+        private val typeLock = Any()
+
         var type
             get() = internalType
             set(value) {
@@ -991,17 +993,28 @@ object VideoDownloadManager {
                 // Done (or Failed overwrite Stopped) when the
                 // file checker, a job failure and the finish
                 // path raced.
-                val current = internalType
-                if (current != value &&
-                    (current == DownloadType.IsDone ||
-                        current == DownloadType.IsFailed ||
-                        current == DownloadType.IsStopped)
-                ) return
-                // Audit-25 #3: IsDone is only assigned after
-                // the completeness checks pass.
-                if (value == DownloadType.IsDone) downloadCompleted = true
-                internalType = value
-                notify()
+                // Audit-29 B#12: the guard itself was
+                // check-then-act — Done and Failed racing could
+                // both read a non-terminal current and both
+                // write, last writer winning. Transition under
+                // a lock; notify outside it.
+                val accepted = synchronized(typeLock) {
+                    val current = internalType
+                    if (current != value &&
+                        (current == DownloadType.IsDone ||
+                            current == DownloadType.IsFailed ||
+                            current == DownloadType.IsStopped)
+                    ) {
+                        false
+                    } else {
+                        // Audit-25 #3: IsDone is only assigned after
+                        // the completeness checks pass.
+                        if (value == DownloadType.IsDone) downloadCompleted = true
+                        internalType = value
+                        true
+                    }
+                }
+                if (accepted) notify()
             }
 
         fun onDelete() {
