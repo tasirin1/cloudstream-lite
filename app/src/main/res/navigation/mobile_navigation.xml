@@ -131,13 +131,6 @@
         app:exitAnim="@anim/exit_anim"
         app:popEnterAnim="@anim/enter_anim"
         app:popExitAnim="@anim/exit_anim">
-        <action
-            android:id="@+id/action_navigation_settings_player_to_navigation_subtitles"
-            app:destination="@id/navigation_subtitles"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
     </fragment>
 
     <fragment
@@ -286,13 +279,6 @@
                 android:name="folder"
                 app:argType="string" />
         </action>
-        <action
-            android:id="@+id/action_navigation_downloads_to_navigation_player"
-            app:destination="@id/navigation_player"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
     </fragment>
     <fragment
         android:id="@+id/navigation_settings"
@@ -366,13 +352,6 @@
         app:popEnterAnim="@anim/enter_anim"
         app:popExitAnim="@anim/exit_anim"
         tools:layout="@layout/fragment_child_downloads">
-        <action
-            android:id="@+id/action_navigation_download_child_to_navigation_player"
-            app:destination="@id/navigation_player"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
     </fragment>
 
     <fragment
@@ -403,13 +382,6 @@
         app:popEnterAnim="@anim/enter_anim"
         app:popExitAnim="@anim/exit_anim"
         tools:layout="@layout/fragment_result_swipe">
-        <action
-            android:id="@+id/action_navigation_results_phone_to_navigation_player"
-            app:destination="@id/navigation_player"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
     </fragment>
 
     <fragment
@@ -421,13 +393,6 @@
         app:popEnterAnim="@anim/enter_anim"
         app:popExitAnim="@anim/exit_anim"
         tools:layout="@layout/fragment_result_swipe">
-        <action
-            android:id="@+id/action_navigation_results_tv_to_navigation_player"
-            app:destination="@id/navigation_player"
-            app:enterAnim="@anim/enter_anim"
-            app:exitAnim="@anim/exit_anim"
-            app:popEnterAnim="@anim/enter_anim"
-            app:popExitAnim="@anim/exit_anim" />
     </fragment>
 
 
