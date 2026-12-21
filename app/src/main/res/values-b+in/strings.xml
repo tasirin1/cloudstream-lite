@@ -72,8 +72,6 @@
     <string name="subs_font_size">Ukuran Fonta</string>
     <string name="subs_auto_select_language">Pilih Bahasa Otomatis</string>
     <string name="subs_download_languages">Unduh Bahasa</string>
-    <string name="subs_hold_to_reset_to_default">Tahan untuk mengatur ulang ke bawaan</string>
-    <string name="subs_import_text" formatted="true">Impor fonta dengan meletakkan mereka di %s</string>
     <string name="continue_watching">Lanjutkan Menonton</string>
     <string name="action_remove_watching">Hapus</string>
     <string name="action_open_watching">Lebih banyak info</string>
@@ -268,7 +266,6 @@
     <string name="live_singular">Siaran langsung</string>
     <string name="nsfw_singular">NSFW</string>
     <string name="example_password">password123</string>
-    <string name="category_providers">Penyedia</string>
     <string name="pref_category_cache">Cache</string>
     <string name="pref_category_player_features">Fitur Pemutar</string>
     <string name="pref_category_subtitles">Bahasa</string>

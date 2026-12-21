@@ -42,10 +42,6 @@
     native <methods>;
 }
 
-# Media3 optional extractors the player factory probes reflectively.
--keep class androidx.media3.decoder.midi.** { *; }
--keep class androidx.media3.decoder.flac.** { *; }
-
 # Parcelable creators, in case any library model rides a Bundle.
 -keep class * implements android.os.Parcelable {
     public static final android.os.Parcelable$Creator *;
