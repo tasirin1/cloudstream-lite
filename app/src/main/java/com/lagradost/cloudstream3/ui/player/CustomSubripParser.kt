@@ -86,7 +86,7 @@ class CustomSubripParser : SubtitleParser {
                 try {
                     currentLine.trim().toInt()
                 } catch (_: NumberFormatException) {
-                    Log.w(TAG, "Skipping invalid index: $currentLine")
+                    Log.w(TAG, "Skipping invalid subtitle line")
                     continue
                 }
 
@@ -116,11 +116,11 @@ class CustomSubripParser : SubtitleParser {
                     // tools) produced negative-duration cues.
                     if (endTimeUs <= startTimeUs) endTimeUs = startTimeUs + 1_000_000L
                 } catch (_: NumberFormatException) {
-                    Log.w(TAG, "Skipping invalid timing: $currentLine")
+                    Log.w(TAG, "Skipping invalid subtitle line")
                     continue
                 }
             } else {
-                Log.w(TAG, "Skipping invalid timing: $currentLine")
+                Log.w(TAG, "Skipping invalid subtitle line")
                 continue
             }
 
@@ -129,10 +129,18 @@ class CustomSubripParser : SubtitleParser {
             tags.clear()
             currentLine = parsableByteArray.readLine(charset)
             while (!TextUtils.isEmpty(currentLine)) {
-                if (textBuilder.isNotEmpty()) {
-                    textBuilder.append("<br>")
+                // Audit-30 A#23: a cue with no blank line
+                // accumulated the whole file into one cue
+                // (and one Html.fromHtml). Cap cue text;
+                // lines are still consumed.
+                if (textBuilder.length < 8192) {
+                    if (textBuilder.isNotEmpty()) {
+                        textBuilder.append("<br>")
+                    }
+                    textBuilder.append(
+                        processLine(currentLine!!, tags).take(8192)
+                    )
                 }
-                textBuilder.append(processLine(currentLine!!, tags))
                 currentLine = parsableByteArray.readLine(charset)
             }
 
@@ -196,7 +204,8 @@ class CustomSubripParser : SubtitleParser {
         val matcher = SUBRIP_TAG_PATTERN.matcher(line)
         while (matcher.find()) {
             val tag = matcher.group()
-            tags.add(tag)
+            // Audit-30 A#23: tag list per cue unbounded.
+            if (tags.size < 64) tags.add(tag)
             val start = matcher.start() - removedCharacterCount
             val tagLength = tag.length
             processedLine.replace(start,  /* end= */start + tagLength,  /* str= */"")
