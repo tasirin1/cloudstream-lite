@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3.subtitles
 import androidx.core.net.toUri
 import com.lagradost.cloudstream3.MainActivity.Companion.deleteFileOnExit
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.network.isPublicHttpUrlInternal
 import com.lagradost.cloudstream3.ui.player.SubtitleOrigin
 import okio.BufferedSource
 import okio.buffer
@@ -129,7 +130,8 @@ class SubtitleResource {
     }
 
     fun addUrl(url: String?, name: String? = null) {
-        if (url == null) return
+        // Audit-30 A#24: resource list unbounded.
+        if (url == null || resources.size >= 256) return
         this.resources.add(
             SingleSubtitleResource(name, url, SubtitleOrigin.URL)
         )
@@ -146,7 +148,22 @@ class SubtitleResource {
         url: String,
         nameGenerator: (String, File) -> String? = { _, _ -> null }
     ) {
-        val source = app.get(url).okhttpResponse.body.source()
+        // Audit-30 A#24: the zip URL is second-order
+        // (provider search result) but was fetched
+        // unguarded with no status check — a LAN URL was
+        // fetched, and a 404 HTML page was downloaded and
+        // silently unzipped to nothing.
+        if (!isPublicHttpUrlInternal(url)) {
+            throw java.io.IOException("Subtitle zip URL is not public")
+        }
+        val response = app.get(url)
+        if (response.code !in 200..299) {
+            response.okhttpResponse.body.close()
+            throw java.io.IOException(
+                "Subtitle zip answered HTTP ${response.code}"
+            )
+        }
+        val source = response.okhttpResponse.body.source()
         val zip = downloadFile(source)
         // Audit-7 #15: the downloaded archive was only deleted
         // on the success path — every unzip failure (corrupt
