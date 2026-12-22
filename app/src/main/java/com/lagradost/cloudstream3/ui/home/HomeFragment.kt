@@ -699,6 +699,11 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 h = h * 31 + item.url.hashCode()
                 h = h * 31 + item.name.hashCode()
                 h = h * 31 + (item.posterUrl?.hashCode() ?: 0)
+                // Audit-30 #12 (bundel Rendah): quality/
+                // type/provider relabels were invisible.
+                h = h * 31 + item.apiName.hashCode()
+                h = h * 31 + (item.type?.hashCode() ?: 0)
+                h = h * 31 + (item.quality?.hashCode() ?: 0)
             }
             h
         }
