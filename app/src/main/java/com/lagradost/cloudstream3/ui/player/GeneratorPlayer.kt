@@ -1536,6 +1536,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 } ?: currentVideoTracks.indexOfFirst {
                     tracks.currentVideoTrack?.id == it.id
                 }).coerceAtLeast(0)
+                val videoIndexInitial = videoIndex
 
                 videosList.setSelection(videoIndex)
                 videosList.setItemChecked(videoIndex, true)
@@ -1639,11 +1640,23 @@ class GeneratorPlayer : FullScreenPlayer() {
                         )
                     }
 
-                    val currentVideo = currentVideoTracks.getOrNull(videoIndex)
-                    val width = currentVideo?.width ?: NO_VALUE
-                    val height = currentVideo?.height ?: NO_VALUE
-                    if (width != NO_VALUE && height != NO_VALUE) {
-                        player.setMaxVideoSize(width, height, currentVideo?.id)
+                    // Audit-30 A#4: same trap as the audio
+                    // side (Audit-29 A#12) — Apply always
+                    // pinned the currently-playing rendition
+                    // as the max size, so opening the dialog
+                    // to change audio capped ABR at whatever
+                    // quality happened to be playing (and at
+                    // the first track when none was resolved).
+                    if (videoIndex != videoIndexInitial) {
+                        val currentVideo =
+                            currentVideoTracks.getOrNull(videoIndex)
+                        val width = currentVideo?.width ?: NO_VALUE
+                        val height = currentVideo?.height ?: NO_VALUE
+                        if (width != NO_VALUE && height != NO_VALUE) {
+                            player.setMaxVideoSize(
+                                width, height, currentVideo?.id
+                            )
+                        }
                     }
                     trackDialog.dismissSafe(activity)
                     this.selectTrackDialog = null
