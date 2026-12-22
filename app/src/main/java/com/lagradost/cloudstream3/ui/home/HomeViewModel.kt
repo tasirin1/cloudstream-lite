@@ -450,6 +450,15 @@ class HomeViewModel : ViewModel() {
 
         _apiName.postValue(repo?.name)
         expandable.clear()
+        // Audit-30 #7: clear the previous provider's
+        // categories/active shelf up front. They used to
+        // survive the whole Loading phase (and, for
+        // single-entry providers, until success), so the
+        // old chips stayed tappable against the new repo
+        // and the fragment could keep the old grid when
+        // the new first shelf name differed.
+        _categoryNames.postValue(emptyList())
+        _activeCategory.postValue(null)
 
         if (repo?.hasMainPage != true) {
             _categoryNames.postValue(emptyList())
@@ -470,69 +479,101 @@ class HomeViewModel : ViewModel() {
         val declaredCategories = repo?.mainPage
             ?.map { it.name }?.filter { it.isNotBlank() }?.distinct()
             ?: emptyList()
-        if (declaredCategories.size > 1) {
-            _categoryNames.postValue(declaredCategories)
+        // Audit-30 #7: an empty first declared category
+        // used to land on a blank grid with no active
+        // chip. Try the next declared categories (bounded,
+        // so an all-empty provider cannot serial-fetch
+        // every chip at startup); chips post only with
+        // the result, so no chip is tappable mid-load.
+        val attemptIndices: List<Int?> = if (declaredCategories.size > 1) {
+            declaredCategories.take(4).map { name ->
+                repo?.mainPage?.indexOfFirst { it.name == name }
+            }
+        } else {
+            listOf(null)
         }
-        val firstCategoryIndex = if (declaredCategories.size > 1) {
-            repo?.mainPage?.indexOfFirst { it.name == declaredCategories.first() }
-        } else null
-        val data = repo?.getMainPage(1, firstCategoryIndex)
-        // Audit-27: a newer load claimed the generation while
-        // this fetch was in flight — drop the stale result
-        // instead of clearing/posting over the new home.
-        if (generation != homeLoadIndex) return@ioSafe
-        when (data) {
-            is Resource.Success -> {
-                try {
-                    // Generation advanced + map cleared at the top
-                    // of load() (Audit-9 #3); this clear only drops
-                    // anything a same-generation expand added while
-                    // the homepage fetch was in flight.
-                    expandable.clear()
-                    data.value.forEach { home ->
-                        home?.items?.forEach { list ->
-                            val filteredList =
-                                context?.filterHomePageListByFilmQuality(list) ?: list
-                            // Bug nyata 2026-12-20: provider
-                            // sections with no items (MovieBoxHD
-                            // Series/Fantasy/DC) rendered as bare
-                            // headers. Hide empty sections.
-                            if (filteredList.list.isEmpty()) return@forEach
-                            expandable[list.name] =
-                                ExpandableHomepageList(
-                                    filteredList.copy(
-                                        list = CopyOnWriteArrayList(
-                                            filteredList.list
-                                        )
-                                    ), 1, home.hasNext
-                                )
+        var lastFailure: Resource.Failure? = null
+        var sawSuccess = false
+        for ((attempt, categoryIndex) in attemptIndices.withIndex()) {
+            val data = repo?.getMainPage(1, categoryIndex)
+            // Audit-27: a newer load claimed the generation
+            // while this fetch was in flight — drop the
+            // stale result instead of posting over the
+            // new home.
+            if (generation != homeLoadIndex) return@ioSafe
+            when (data) {
+                is Resource.Success -> {
+                    sawSuccess = true
+                    try {
+                        if (attempt == 0) {
+                            // Generation advanced + map cleared
+                            // at the top of load() (Audit-9 #3);
+                            // this clear only drops anything a
+                            // same-generation expand added while
+                            // the homepage fetch was in flight.
+                            expandable.clear()
+                        }
+                        data.value.forEach { home ->
+                            home?.items?.forEach { list ->
+                                val filteredList =
+                                    context?.filterHomePageListByFilmQuality(list) ?: list
+                                // Bug nyata 2026-12-20: provider
+                                // sections with no items
+                                // rendered as bare headers.
+                                // Hide empty sections.
+                                if (filteredList.list.isEmpty()) return@forEach
+                                expandable[list.name] =
+                                    ExpandableHomepageList(
+                                        filteredList.copy(
+                                            list = CopyOnWriteArrayList(
+                                                filteredList.list
+                                            )
+                                        ), 1, home.hasNext
+                                    )
+                            }
+                        }
+                    } catch (e: Exception) {
+                        logError(e)
+                        // Audit-30 #11: a processing failure
+                        // used to leave the page in Loading
+                        // forever; surface it as a failure.
+                        if (expandable.isEmpty()) {
+                            lastFailure = Resource.Failure(
+                                false, e.message ?: "Failed to load"
+                            )
                         }
                     }
-
-                    // Active category = first non-empty
-                    // shelf; chips = declared categories, or
-                    // the response shelves for single-entry
-                    // providers.
-                    val activeName = expandable.keys.firstOrNull()
-                    _activeCategory.postValue(activeName)
-                    if (declaredCategories.size <= 1) {
-                        _categoryNames.postValue(expandable.keys.toList())
-                    }
-
-                    _page.postValue(Resource.Success(expandableSnapshot()))
-                } catch (e: Exception) {
-                    logError(e)
+                    if (expandable.isNotEmpty()) break
                 }
-            }
 
-            is Resource.Failure -> {
-                _categoryNames.postValue(emptyList())
-                _activeCategory.postValue(null)
-                @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
-                _page.postValue(data!!)
-            }
+                is Resource.Failure -> {
+                    lastFailure = data
+                    // A first-fetch failure is a provider
+                    // failure; after an empty success, keep
+                    // trying the next declared category.
+                    if (!sawSuccess) break
+                }
 
-            else -> Unit
+                else -> Unit
+            }
+        }
+        if (generation != homeLoadIndex) return@ioSafe
+        if (expandable.isNotEmpty() || sawSuccess) {
+            // Active category = first non-empty shelf;
+            // chips = declared categories, or the response
+            // shelves for single-entry providers. All-empty
+            // still posts chips so another category can be
+            // tapped instead of a dead blank grid.
+            _activeCategory.postValue(expandable.keys.firstOrNull())
+            _categoryNames.postValue(
+                if (declaredCategories.size > 1) declaredCategories
+                else expandable.keys.toList()
+            )
+            _page.postValue(Resource.Success(expandableSnapshot()))
+        } else if (lastFailure != null) {
+            _categoryNames.postValue(emptyList())
+            _activeCategory.postValue(null)
+            _page.postValue(lastFailure)
         }
         if (generation == homeLoadIndex) {
             isCurrentlyLoadingName = null
