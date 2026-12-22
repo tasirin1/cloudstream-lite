@@ -840,7 +840,11 @@ class ResultViewModel2 : ViewModel() {
              * and one provider has the title with an extra whitespace. This is minor enough that
              * it should still match in this case.
              */
+            // Audit-30 A#16: providers disagree on title
+            // casing; case-sensitive compare missed the
+            // duplicate entirely.
             return input.trim().replace(whitespaceRegex, " ")
+                .lowercase()
         }
 
         val syncData = checkDuplicateData.syncData
@@ -1318,18 +1322,23 @@ class ResultViewModel2 : ViewModel() {
             }
 
             ACTION_RELOAD_EPISODE -> {
+                // Audit-30 A#16: "links reloaded" toasted
+                // immediately, before (and regardless of)
+                // the reload actually succeeding.
                 ioSafe {
-                    loadLinks(
+                    val reloaded = loadLinks(
                         click.data,
                         isVisible = false,
                         LOADTYPE_INAPP,
                         clearCache = true
                     )
+                    if (reloaded.links.isNotEmpty()) {
+                        showToast(
+                            R.string.links_reloaded_toast,
+                            Toast.LENGTH_SHORT
+                        )
+                    }
                 }
-                showToast(
-                    R.string.links_reloaded_toast,
-                    Toast.LENGTH_SHORT
-                )
             }
 
             ACTION_PLAY_EPISODE_IN_PLAYER -> {
@@ -1593,6 +1602,10 @@ class ResultViewModel2 : ViewModel() {
         return out to updateEpisodes
     }
 
+    // Audit-30 A#16: see setMeta.
+    private val metaGeneration =
+        java.util.concurrent.atomic.AtomicInteger(0)
+
     fun setMeta(meta: SyncAPI.SyncResult, syncs: Map<String, String>?) {
         // I dont want to update everything if the metadata is not relevant
         if (currentMeta == meta && currentSync == syncs) {
@@ -1600,6 +1613,10 @@ class ResultViewModel2 : ViewModel() {
             return
         }
         Log.i(TAG, "setMeta")
+        // Audit-30 A#16: two setMeta calls raced — the
+        // slower applyMeta could finish last and post its
+        // stale metadata over the newer call's.
+        val generation = metaGeneration.incrementAndGet()
         viewModelScope.launchSafe {
             currentMeta = meta
             currentSync = syncs
@@ -1608,6 +1625,9 @@ class ResultViewModel2 : ViewModel() {
                     return@ioWork applyMeta(resp, meta, syncs)
                 }
                 return@ioWork null to null
+            }
+            if (generation != metaGeneration.get()) {
+                return@launchSafe
             }
 
             postSuccessful(
