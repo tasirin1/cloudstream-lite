@@ -815,6 +815,15 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 // place and loads on first tap.
                 homeViewModel.selectCategory(category)
             }
+            // Sticky chips (owner request): the master
+            // list itself never scrolls, so the provider/
+            // category chips (and the top navigation
+            // overlay) stay pinned; only the active
+            // category grid scrolls internally.
+            homeMasterRecycler.layoutManager =
+                object : LinearLayoutManager(context) {
+                    override fun canScrollVertically(): Boolean = false
+                }
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             homeMasterRecycler.adapter = homeMasterAdapter
             if (isLayout(TV)) {

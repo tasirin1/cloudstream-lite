@@ -192,9 +192,12 @@ open class ParentItemAdapter(
                 // title) and let it scroll internally:
                 // only visible posters bind, holders
                 // recycle, and the scroll listener below
-                // pages near the end. Nested scrolling
-                // stays on so the header still scrolls
-                // away first on touch.
+                // pages near the end. Sticky chips
+                // (owner request): the grid fills only
+                // the space below the header, nested
+                // scrolling is off and the master list
+                // cannot scroll, so chips/navigation
+                // stay pinned and only posters move.
                 val posterWidth = if (info.isHorizontalImages) {
                     HomeChildItemAdapter.maxPosterSize
                 } else HomeChildItemAdapter.minPosterSize
@@ -210,18 +213,51 @@ open class ParentItemAdapter(
                     homeChildRecyclerview.layoutManager =
                         GridLayoutManager(homeChildRecyclerview.context, gridSpan)
                 }
+                val parentRecycler = binding.root.parent as? RecyclerView
                 val viewportHeight =
-                    ((binding.root.parent as? RecyclerView)?.height ?: 0)
-                        .takeIf { it > 0 }
+                    (parentRecycler?.height ?: 0).takeIf { it > 0 }
                         ?: homeChildRecyclerview.resources.displayMetrics.heightPixels
+                val density = homeChildRecyclerview.resources.displayMetrics.density
                 val titleHeight = homeChildMoreInfo.height.takeIf { it > 0 }
-                    ?: (48 * homeChildRecyclerview.resources.displayMetrics.density).toInt()
-                val gridHeight = (viewportHeight - titleHeight).coerceAtLeast(1)
-                if (homeChildRecyclerview.layoutParams.height != gridHeight) {
-                    homeChildRecyclerview.layoutParams =
-                        homeChildRecyclerview.layoutParams.apply { height = gridHeight }
+                    ?: (48 * density).toInt()
+                // Header (chips + optional watch/bookmark
+                // rows) is item 0; subtract its real height
+                // so header + title + grid fit one screen.
+                // Fallback estimate covers the first bind
+                // before the header is laid out; the post
+                // below re-fits once it is.
+                fun fitGrid() {
+                    val headerHeight = parentRecycler
+                        ?.findViewHolderForAdapterPosition(0)?.itemView?.height
+                        ?.takeIf { it > 0 }
+                        ?: ((if (isLayout(TV)) 172 else 112) * density).toInt()
+                    val gridHeight =
+                        (viewportHeight - headerHeight - titleHeight)
+                            .coerceAtLeast((120 * density).toInt())
+                    if (homeChildRecyclerview.layoutParams.height != gridHeight) {
+                        homeChildRecyclerview.layoutParams =
+                            homeChildRecyclerview.layoutParams.apply {
+                                height = gridHeight
+                            }
+                    }
                 }
-                homeChildRecyclerview.isNestedScrollingEnabled = true
+                fitGrid()
+                homeChildRecyclerview.post {
+                    fitGrid()
+                    // Watch/bookmark rows load async and
+                    // grow the header after first layout;
+                    // re-fit the grid when that happens so
+                    // its bottom never slides off-screen.
+                    val headerView = parentRecycler
+                        ?.findViewHolderForAdapterPosition(0)?.itemView
+                    if (headerView != null && headerView.tag != "stickyFit") {
+                        headerView.tag = "stickyFit"
+                        headerView.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                            if (bottom - top != oldBottom - oldTop) fitGrid()
+                        }
+                    }
+                }
+                homeChildRecyclerview.isNestedScrollingEnabled = false
                 homeChildRecyclerview.nextFocusLeftId = startFocus
                 (homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.let { child ->
                     if (child.gridSpan != gridSpan) {
