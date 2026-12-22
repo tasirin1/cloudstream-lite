@@ -735,6 +735,10 @@ object VideoDownloadManager {
         @Volatile
         var bytesWritten: Long = 0,
 
+        // Audit-30 B7 (bundel Rendah): written on the
+        // download thread, read by notify()/updateFileInfo()
+        // on others — @Volatile like the counters above.
+        @Volatile
         var totalBytes: Long? = null,
 
         // notification metadata
@@ -757,6 +761,7 @@ object VideoDownloadManager {
         @Volatile
         var hlsProgress: Int = 0,
         // how many segments that exist
+        @Volatile
         var hlsTotal: Int? = null,
         // this is how many segments that has been written to the file
         // will always be <= hlsProgress as we may keep some in a buffer
@@ -764,6 +769,7 @@ object VideoDownloadManager {
         var hlsWrittenProgress: Int = 0,
 
         // this is used for copy with metadata on how much we have downloaded for setKey
+        @Volatile
         private var downloadFileInfoTemplate: DownloadedFileInfo? = null
     ) : Closeable {
         // Audit-4 #1: the HLS resume checkpoint pairs the written
@@ -838,6 +844,7 @@ object VideoDownloadManager {
                 }
             } ?: 0L
 
+        @Volatile
         private var stopListener: (() -> Unit)? = null
 
         /** on cancel button pressed or failed invoke this once and only once */
@@ -1021,6 +1028,13 @@ object VideoDownloadManager {
 
         fun onDelete() {
             bytesDownloaded = 0
+            // Audit-30 B7 (bundel Rendah): the rate pair kept
+            // the pre-delete byte count, so notify() below
+            // reported a negative bytes/sec.
+            synchronized(counterLock) {
+                lastDownloadedBytes = 0
+                lastUpdatedMs = System.currentTimeMillis()
+            }
             // Audit-29 B#13: bytesWritten/checkpoint survived
             // delete, so a later close() persisted the deleted
             // file's checkpoint as if it still existed.
