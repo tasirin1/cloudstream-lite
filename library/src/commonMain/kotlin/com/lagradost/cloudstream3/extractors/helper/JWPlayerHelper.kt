@@ -94,6 +94,7 @@ private fun findKeyArrays(script: String, key: String): List<String> {
 
 object JwPlayerHelper {
     private val m3u8Regex = hoistedRegex3
+    private val addMarksRegexes = HashMap<String, Regex>()
 
     /**
      * Get stream links the "sources" attribute inside a JWPlayer script, e.g.
@@ -230,7 +231,9 @@ object JwPlayerHelper {
 
         extractedLinks = extractedLinks.distinctBy { it.url to it.quality }
         extractedLinks.forEach { callback.invoke(it) }
-        subtitleFiles.distinctBy { it.url }
+        // Audit-30 (Rendah): same URL under two language
+        // labels is two subtitles, not a duplicate.
+        subtitleFiles.distinctBy { it.url to it.lang }
             .forEach { subtitleCallback.invoke(it) }
         // Audit-23 #45: report what was actually emitted, not
         // whether a sources array existed — callers skip their
@@ -253,9 +256,12 @@ object JwPlayerHelper {
         // text, including inside string values — a video URL
         // containing /file/ or /label/ was rewritten to
         // /"file"/ and the whole source list failed to parse.
+        // Audit-30 (Rendah): patterns compiled per call.
         return strings.fold(this) { accumulator, str ->
             accumulator.replace(
-                Regex("([{,]\\s*)\"?$str\"?(\\s*:)"),
+                addMarksRegexes.getOrPut(str) {
+                    Regex("([{,]\\s*)\"?$str\"?(\\s*:)")
+                },
                 "$1\"$str\"$2"
             )
         }
