@@ -779,9 +779,14 @@ class GeneratorPlayer : FullScreenPlayer() {
                         SubtitleSearch(
                             query = query ?: return@ioSafe,
                             imdbId = loadResponse?.getImdbId(),
-                            tmdbId = loadResponse?.getTMDbId()?.toInt(),
-                            malId = loadResponse?.getMalId()?.toInt(),
-                            aniListId = loadResponse?.getAniListId()?.toInt(),
+                            // Audit-30 A#3: sync ids are
+                            // extension-supplied strings;
+                            // toInt() threw on a non-numeric
+                            // or oversized id and killed the
+                            // subtitle search outright.
+                            tmdbId = loadResponse?.getTMDbId()?.toIntOrNull(),
+                            malId = loadResponse?.getMalId()?.toIntOrNull(),
+                            aniListId = loadResponse?.getAniListId()?.toIntOrNull(),
                             epNumber = currentTempMeta.episode,
                             seasonNumber = currentTempMeta.season,
                             lang = currentLanguageTagIETF.ifBlank { null },
@@ -1193,9 +1198,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                                 SubtitleSearch(
                                     query = queryName,
                                     imdbId = currentLoadResponse?.getImdbId(),
-                                    tmdbId = currentLoadResponse?.getTMDbId()?.toInt(),
-                                    malId = currentLoadResponse?.getMalId()?.toInt(),
-                                    aniListId = currentLoadResponse?.getAniListId()?.toInt(),
+                                    tmdbId = currentLoadResponse?.getTMDbId()?.toIntOrNull(),
+                                    malId = currentLoadResponse?.getMalId()?.toIntOrNull(),
+                                    aniListId = currentLoadResponse?.getAniListId()?.toIntOrNull(),
                                     epNumber = metadata.episode,
                                     seasonNumber = metadata.season,
                                     lang = currentLanguageTagIETF.ifBlank { null },
