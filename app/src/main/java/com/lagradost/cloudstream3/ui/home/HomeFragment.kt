@@ -113,6 +113,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             deleteCallback: (() -> Unit)? = null,
             expandCallback: (suspend (String) -> HomeViewModel.ExpandableHomepageList?)? = null,
             dismissCallback: (() -> Unit),
+            // Category chips open the shelf as a full page
+            // instead of a peek-height bottom sheet.
+            fullScreen: Boolean = false,
         ): BottomSheetDialog {
             val context = this
             val bottomSheetDialogBuilder = BottomSheetDialog(context)
@@ -122,6 +125,18 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 false
             )
             bottomSheetDialogBuilder.setContentView(binding.root)
+            if (fullScreen) {
+                // Stretch root + grid to the whole window so
+                // the category reads as its own page; the
+                // sheet behaviour is pinned expanded below.
+                binding.root.layoutParams?.height =
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                binding.homeExpandedRecycler.layoutParams =
+                    (binding.homeExpandedRecycler.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+                        height = 0
+                        weight = 1f
+                    }
+            }
             val item = expand.list
             binding.homeExpandedText.text = item.name
             binding.homeExpandedDelete.isGone = deleteCallback == null
@@ -178,17 +193,33 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             binding.homeExpandedRecycler.addOnScrollListener(object :
                 RecyclerView.OnScrollListener() {
                 var expandCount = 0
+                var lastExpandAttempt = 0L
                 val name = expand.list.name
+
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    super.onScrolled(recyclerView, dx, dy)
+                    // D-pad focus moves scroll without a
+                    // scroll-state change on TV.
+                    maybeExpand(recyclerView)
+                }
 
                 override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                     super.onScrollStateChanged(recyclerView, newState)
+                    maybeExpand(recyclerView)
+                }
+
+                fun maybeExpand(recyclerView: RecyclerView) {
 
                     val adapter = recyclerView.adapter
                     if (adapter !is SearchAdapter) return
 
                     val count = adapter.itemCount
                     val currentHasNext = adapter.hasNext
-                    if (!recyclerView.isRecyclerScrollable() && currentHasNext && expandCount != count) {
+                    val now = System.currentTimeMillis()
+                    if (!recyclerView.isRecyclerScrollable() && currentHasNext && expandCount != count &&
+                        now - lastExpandAttempt > 2_000
+                    ) {
+                        lastExpandAttempt = now
                         expandCount = count
                         ioSafe {
                             val newExpand = expandCallback?.invoke(name)
@@ -228,6 +259,39 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
 
             bottomSheetDialogBuilder.show()
+            if (fullScreen) {
+                bottomSheetDialogBuilder.behavior.apply {
+                    isFitToContents = false
+                    skipCollapsed = true
+                    expandedOffset = 0
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                }
+                bottomSheetDialogBuilder.window?.setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                // Land D-pad focus in the grid, and fetch the
+                // next page right away when the first page
+                // does not fill the screen.
+                binding.homeExpandedRecycler.post {
+                    (binding.homeExpandedRecycler
+                        .findViewHolderForAdapterPosition(0)?.itemView
+                        ?: binding.homeExpandedRecycler).requestFocus()
+                    val adapter = binding.homeExpandedRecycler.adapter
+                    if (adapter is SearchAdapter && adapter.hasNext &&
+                        !binding.homeExpandedRecycler.isRecyclerScrollable()
+                    ) {
+                        ioSafe {
+                            expandCallback?.invoke(item.name)?.let {
+                                (binding.homeExpandedRecycler.adapter as? SearchAdapter?)?.apply {
+                                    hasNext = it.hasNext
+                                    submitList(it.list.list)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             return bottomSheetDialogBuilder
         }
 
@@ -723,17 +787,19 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             homeMasterAdapter = HomeParentItemAdapterPreview(
                 homeViewModel, accountViewModel
             ) { category ->
-                // Category chip: reveal every shelf, then
-                // scroll to it (+1 for the hero header).
-                val index = homeRowsFull.indexOfFirst {
+                // Category chip: open the shelf as a full
+                // grid page (paging via expandAndReturn),
+                // not just a scroll to the row.
+                val shelf = homeRowsFull.firstOrNull {
                     it.list.name == category
                 }
-                if (index >= 0) {
-                    homeRowsRevealed = homeRowsFull.size
-                    submitRevealedHomeRows(homeMasterRecycler)
-                    homeMasterRecycler.post {
-                        homeMasterRecycler.scrollToPosition(index + 1)
-                    }
+                if (shelf != null && bottomSheetDialog == null) {
+                    bottomSheetDialog = activity?.loadHomepageList(
+                        shelf,
+                        expandCallback = { homeViewModel.expandAndReturn(it) },
+                        dismissCallback = { bottomSheetDialog = null },
+                        fullScreen = true
+                    )
                 }
             }
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
