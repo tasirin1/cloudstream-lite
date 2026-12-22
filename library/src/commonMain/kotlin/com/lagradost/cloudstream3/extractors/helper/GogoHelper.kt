@@ -17,6 +17,7 @@ import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
 import dev.whyoleg.cryptography.algorithms.AES
 import io.ktor.http.Url
+import io.ktor.http.encodeURLParameter
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.jsoup.nodes.Document
@@ -94,31 +95,53 @@ object GogoHelper {
         // crashed with an NPE instead of yielding no links.
         val id = hoistedRegex1.find(iframeUrl)?.value?.removePrefix("id=") ?: return@safeApiCall
 
+        // Audit-30 C#7: the iframe URL is second-order
+        // (scraped from a provider page) but was fetched
+        // unguarded, redirects included — a LAN iframe was
+        // fetched and its encrypt-ajax endpoint called.
+        if (!isPublicHttpUrl(iframeUrl)) return@safeApiCall
         var document: Document? = iframeDocument
-        val foundIv = iv ?: (document ?: app.get(iframeUrl).document.also { document = it })
+        val foundIv = iv ?: (document ?: (getPublic(iframeUrl)
+            ?: return@safeApiCall).document.also { document = it })
             .select("""div.wrapper[class*=container]""")
             .attr("class").split("-").lastOrNull() ?: return@safeApiCall
         val foundKey = secretKey ?: getEncryptionKey(base64Decode(id) + foundIv) ?: return@safeApiCall
         val foundDecryptKey = secretDecryptKey ?: foundKey
 
         val url = Url(iframeUrl)
-        val mainUrl = "https://${url.host}"
+        // Audit-30 C#7: scheme and port were dropped, so an
+        // iframe on :8443 (or plain http) sent encrypt-ajax
+        // to https://host:443 — a different origin.
+        val mainUrl = buildString {
+            append(url.protocol.name).append("://").append(url.host)
+            if (url.specifiedPort != 0 &&
+                url.specifiedPort != url.protocol.defaultPort
+            ) append(':').append(url.specifiedPort)
+        }
 
         val encryptedId = cryptoHandler(id, foundIv, foundKey)
         val encryptRequestData = if (isUsingAdaptiveData) {
             // Only fetch the document if necessary
-            val realDocument = document ?: app.get(iframeUrl).document
+            val realDocument = document ?: (getPublic(iframeUrl)
+                ?: return@safeApiCall).document
             val dataEncrypted = realDocument.select("script[data-name='episode']").attr("data-value")
             val headers = cryptoHandler(dataEncrypted, foundIv, foundKey, false)
-            "id=$encryptedId&alias=$id&" + headers.substringAfter("&")
+            // Audit-30 C#7: encryptedId is base64; raw in a
+            // query, '+' decodes as space server-side and
+            // '/'/'=' corrupt the parameter — intermittent
+            // decrypt failures depending on the id bytes.
+            "id=${encryptedId.encodeURLParameter()}" +
+                "&alias=${id.encodeURLParameter()}&" +
+                headers.substringAfter("&")
         } else {
-            "id=$encryptedId&alias=$id"
+            "id=${encryptedId.encodeURLParameter()}" +
+                "&alias=${id.encodeURLParameter()}"
         }
 
-        val jsonResponse = app.get(
+        val jsonResponse = getPublic(
             "$mainUrl/encrypt-ajax.php?$encryptRequestData",
             headers = mapOf("X-Requested-With" to "XMLHttpRequest")
-        )
+        ) ?: return@safeApiCall
         val dataencrypted = jsonResponse.parsedSafe<GogoJsonData>()?.data ?: return@safeApiCall
         val datadecrypted = cryptoHandler(dataencrypted, foundIv, foundDecryptKey, false)
         val sources = AppUtils.tryParseJson<GogoSources>(datadecrypted) ?: return@safeApiCall
