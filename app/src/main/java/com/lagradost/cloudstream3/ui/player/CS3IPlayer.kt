@@ -2158,27 +2158,36 @@ class CS3IPlayer : IPlayer {
     // third-party subtitle/audio hosts.
     private fun scopedInterceptor(
         interceptor: Interceptor?,
-        originHost: String?,
+        originUrl: String?,
         trackUrl: String,
     ): Interceptor? {
-        if (interceptor == null || originHost == null) return null
-        val host = try {
-            Uri.parse(trackUrl).host
-        } catch (_: Exception) {
-            null
+        if (interceptor == null || originUrl == null) return null
+        // Audit-30 A#11: host alone was not enough — the
+        // same host on another port (or downgraded to http)
+        // is a different service and must not receive the
+        // video's auth interceptor. Compare the full
+        // origin: scheme, host and effective port.
+        fun originOf(url: String): String? {
+            val uri = try {
+                Uri.parse(url)
+            } catch (_: Exception) {
+                return null
+            }
+            val scheme = uri.scheme?.lowercase() ?: return null
+            val host = uri.host?.lowercase() ?: return null
+            val port = if (uri.port != -1) uri.port
+            else if (scheme == "https") 443 else 80
+            return "$scheme://$host:$port"
         }
-        return if (host != null && host.equals(originHost, ignoreCase = true)) {
-            interceptor
-        } else {
-            null
-        }
+        val origin = originOf(originUrl) ?: return null
+        return if (originOf(trackUrl) == origin) interceptor else null
     }
 
     private fun getSubSources(
         offlineSourceFactory: DataSource.Factory?,
         subHelper: PlayerSubtitleHelper,
         interceptor: Interceptor?,
-        originHost: String? = null,
+        originUrl: String? = null,
         originPublic: Boolean = false,
     ): Pair<List<SingleSampleMediaSource>, List<SubtitleData>> {
         val activeSubtitles = ArrayList<SubtitleData>()
@@ -2224,7 +2233,7 @@ class CS3IPlayer : IPlayer {
                 SubtitleOrigin.URL -> {
                     val dataSourceFactory = createOnlineSource(
                         sub.headers,
-                        scopedInterceptor(interceptor, originHost, sub.getFixedUrl()),
+                        scopedInterceptor(interceptor, originUrl, sub.getFixedUrl()),
                         originPublic,
                     )
                     activeSubtitles.add(sub)
@@ -2248,7 +2257,7 @@ class CS3IPlayer : IPlayer {
     private fun getAudioSources(
         audioTracks: List<AudioFile>,
         interceptor: Interceptor?,
-        originHost: String? = null,
+        originUrl: String? = null,
         originPublic: Boolean = false,
     ): List<MediaSource> {
         return audioTracks.mapNotNull { audio ->
@@ -2256,7 +2265,7 @@ class CS3IPlayer : IPlayer {
                 val mediaItem = getMediaItem(MimeTypes.AUDIO_UNKNOWN, audio.url)
                 val dataSourceFactory = createOnlineSource(
                     audio.headers,
-                    scopedInterceptor(interceptor, originHost, audio.url),
+                    scopedInterceptor(interceptor, originUrl, audio.url),
                     originPublic,
                 )
                 DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(mediaItem)
@@ -2387,16 +2396,12 @@ class CS3IPlayer : IPlayer {
 
             val offlineSourceFactory = context.createOfflineSource()
 
-            val originHost = try {
-                Uri.parse(link.url).host
-            } catch (_: Exception) {
-                null
-            }
+            val originUrl = link.url
             val (subSources, activeSubtitles) = getSubSources(
                 offlineSourceFactory = offlineSourceFactory,
                 subHelper = subtitleHelper,
                 interceptor = interceptor,
-                originHost = originHost,
+                originUrl = originUrl,
                 originPublic = originPublic,
             )
 
@@ -2404,7 +2409,7 @@ class CS3IPlayer : IPlayer {
             val audioSources = getAudioSources(
                 audioTracks = link.audioTracks,
                 interceptor = interceptor,
-                originHost = originHost,
+                originUrl = originUrl,
                 originPublic = originPublic,
             )
 
