@@ -330,8 +330,13 @@ object M3u8Helper2 {
      */
     private fun parseEncryptionIv(raw: String?): ByteArray {
         if (raw.isNullOrBlank()) return byteArrayOf()
+        // Audit-30 C#4: only the low 16 bytes survive
+        // below, so keep at most the last 32 hex digits —
+        // a megabyte IV attribute otherwise decoded into
+        // a megabyte array one substring at a time.
         val hex = raw.trim().removePrefix("0x").removePrefix("0X")
             .takeWhile { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
+            .takeLast(32)
         if (hex.isEmpty()) return byteArrayOf()
         val padded = if (hex.length % 2 == 1) "0$hex" else hex
         val decoded = ByteArray(padded.length / 2) {
@@ -463,7 +468,14 @@ object M3u8Helper2 {
                 if (candidate.startsWith("data:", ignoreCase = true)) {
                     continue
                 }
-                val resolved = resolveUrl(playlistUrl, candidate)
+                // Audit-30 C#4: a candidate the resolver
+                // cannot parse is blocked, not an exception
+                // that kills the whole generation.
+                val resolved = try {
+                    resolveUrl(playlistUrl, candidate)
+                } catch (_: Exception) {
+                    return true
+                }
                 if (!isPublicHttpUrl(resolved)) return true
             }
         }
@@ -521,7 +533,10 @@ object M3u8Helper2 {
     ): Int? {
         if (format.height > 0) return format.height
         if (format.width > 0) {
-            val estimated = format.width * 9 / 16
+            // Audit-30 C#4: width is playlist-supplied;
+            // width * 9 overflowed for absurd values.
+            val estimated = (format.width.toLong() * 9 / 16)
+                .coerceAtMost(4320).toInt()
             val rungs = listOf(
                 144, 240, 360, 480, 540, 720, 1080, 1440, 2160
             )
