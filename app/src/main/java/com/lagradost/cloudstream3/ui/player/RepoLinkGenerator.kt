@@ -44,6 +44,27 @@ class RepoLinkGenerator(
         // mint a second mutex and run concurrently), so the
         // entry dies only when the last user leaves.
         private class InFlight(val mutex: Mutex = Mutex(), var refs: Int = 0)
+
+        // Audit-30 A#6: dedup keys used to be type|quality|url
+        // for links and bare url for subtitles, so a second
+        // mirror of the same URL carrying the auth headers /
+        // referer that make it play — or the same subtitle
+        // URL in another language — was silently dropped.
+        // PlayerGeneratorViewModel's dedup already keys on
+        // headers+referer; match it here.
+        private fun headersKey(headers: Map<String, String>): String =
+            headers.entries
+                .map { it.key.lowercase() to it.value }
+                .sortedBy { it.first }
+                .joinToString("\u0001") { "${it.first}=${it.second}" }
+
+        private fun linkKey(link: ExtractorLink): String =
+            "${link.type}|${link.quality}|${link.url}|" +
+                "${link.referer}|${headersKey(link.headers)}"
+
+        private fun subtitleKey(sub: SubtitleData): String =
+            "${sub.url}|${sub.languageCode}|${sub.originalName}|" +
+                headersKey(sub.headers)
         private val inFlight = ConcurrentHashMap<Pair<String, Int>, InFlight>()
     }
 
@@ -138,13 +159,13 @@ class RepoLinkGenerator(
         }
 
         replayLinks.forEach { link ->
-            currentLinksUrls.add("${link.type}|${link.quality}|${link.url}")
+            currentLinksUrls.add(linkKey(link))
             if (sourceTypes.contains(link.type)) {
                 callback(link to null)
             }
         }
         replaySubs.forEach { sub ->
-            currentSubsUrls.add(sub.url)
+            currentSubsUrls.add(subtitleKey(sub))
             lastCountedSuffix.getOrPut(sub.originalName) { AtomicInteger(0) }.incrementAndGet()
             subtitleCallback(sub)
         }
@@ -162,7 +183,7 @@ class RepoLinkGenerator(
             subtitleCallback = { file ->
                 Log.d(TAG, "Loaded SubtitleFile: ${file.lang}")
                 val correctFile = PlayerSubtitleHelper.getSubtitleData(file)
-                if (correctFile.url.isBlank() || !currentSubsUrls.add(correctFile.url)) {
+                if (correctFile.url.isBlank() || !currentSubsUrls.add(subtitleKey(correctFile))) {
                     return@loadLinks
                 }
 
@@ -185,7 +206,7 @@ class RepoLinkGenerator(
             callback = { link ->
                 Log.d(TAG, "Loaded ExtractorLink: ${link.name} (${link.type})")
                 if (link.url.isBlank() ||
-                    !currentLinksUrls.add("${link.type}|${link.quality}|${link.url}")
+                    !currentLinksUrls.add(linkKey(link))
                 ) {
                     return@loadLinks
                 }
