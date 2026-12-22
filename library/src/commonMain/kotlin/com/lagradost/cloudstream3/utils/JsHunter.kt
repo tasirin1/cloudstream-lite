@@ -21,6 +21,8 @@ class JsHunter(private val hunterJS: String) {
      * @return the javascript unhunt or null.
      */
     fun dehunt(): String? {
+        // Audit-30 C#9: see JsUnpacker input bound.
+        if (hunterJS.length > 8_000_000) return null
         try {
             val regex = Regex("""(?s)\}\("([^"]+)",[^,]+,\s*"([^"]+)",\s*(\d+),\s*(\d+)""")
             val match = regex.find(hunterJS)
@@ -61,7 +63,13 @@ class JsHunter(private val hunterJS: String) {
                 }
                 // Ignored digits still occupy a place, as in
                 // the original pow() formulation.
-                value = value * e + if (digit in 0 until e) digit else 0
+                // Audit-30 C#9: an overlong digit run wrapped
+                // the Long accumulator into a garbage char;
+                // clamp once past any valid code point.
+                if (value <= 2_000_000L) {
+                    value = value * e +
+                        if (digit in 0 until e) digit else 0
+                }
                 i++
             }
             result.append((value - t).toInt().toChar())

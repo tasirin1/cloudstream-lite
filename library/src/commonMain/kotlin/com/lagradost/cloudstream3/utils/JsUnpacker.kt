@@ -26,6 +26,10 @@ class JsUnpacker(packedJS: String?) {
      */
     fun unpack(): String? {
         val js = packedJS ?: return null
+        // Audit-30 C#9: the greedy payload group backtracks
+        // quadratically over a huge non-matching script;
+        // real packed embeds are far below this.
+        if (js.length > 8_000_000) return null
         try {
             val match = UNPACK_REGEX.find(js)
             if (match != null && match.groupValues.size == 5) {
