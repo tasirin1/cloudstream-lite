@@ -1692,14 +1692,19 @@ class GeneratorPlayer : FullScreenPlayer() {
     override fun playerError(exception: Throwable) {
         // Audit-26 #31: never log the stream URL/headers/referer
         // (signed URLs and auth headers leak into logcat).
+        // Audit-30 A#18: the comment above was defeated by
+        // logging exception.message AND the throwable —
+        // data-source exceptions embed the signed stream
+        // URL in their message/cause chain. Class only.
         Log.e(
             TAG,
-            "playerError: ${currentSelectedLink?.first?.name} " +
+            "playerError: " +
+                    "${currentSelectedLink?.first?.name?.take(64)} " +
                     "(${currentSelectedLink?.first?.type}), " +
                     "type=${exception::class.qualifiedName}, " +
-                    "message=${exception.message}, position=${player.getPosition() ?: "unknown"}, " +
+                    "position=${player.getPosition() ?: "unknown"}, " +
                     "duration=${player.getDuration() ?: "unknown"}, " +
-                    "isPlaying=${player.getIsPlaying()}", exception
+                    "isPlaying=${player.getIsPlaying()}"
         )
 
         if (!hasNextMirror()) {
@@ -1745,7 +1750,9 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         val load = viewModel.state.generatorState?.response ?: return
         val episode = currentMeta as? ResultEpisode
-        titleView.text = load.name
+        // Audit-30 A#18: provider name/plot/tags were
+        // handed to the overlay (and html()) unbounded.
+        titleView.text = load.name.take(500)
 
         bindLogo(
             url = load.logoUrl,
@@ -1755,7 +1762,8 @@ class GeneratorPlayer : FullScreenPlayer() {
         )
 
         val meta = arrayOf(
-            load.tags?.takeIf { it.isNotEmpty() }?.take(6)?.joinToString(", "),
+            load.tags?.takeIf { it.isNotEmpty() }?.take(6)
+                ?.joinToString(", ") { it.take(64) },
             load.year?.toString(),
             if (!load.type.isMovieType())
                 context?.getShortSeasonText(
@@ -1771,7 +1779,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         metaView.isVisible = meta.isNotBlank()
 
 
-        val description = load.plot
+        val description = load.plot?.take(4000)
 
         if (!description.isNullOrBlank()) {
             descView.isVisible = true
