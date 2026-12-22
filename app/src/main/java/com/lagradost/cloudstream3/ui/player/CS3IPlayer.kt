@@ -2074,9 +2074,12 @@ class CS3IPlayer : IPlayer {
     }
 
     override fun addTimeStamps(timeStamps: List<VideoSkipStamp>) {
-        lastTimeStamps = timeStamps
+        val capped = timeStamps
+            .filter { it.timestamp.startMs >= 0 }
+            .take(64)
+        lastTimeStamps = capped
         cancelTimestampMessages()
-        timeStamps.forEach { timestamp ->
+        capped.forEach { timestamp ->
             exoPlayer?.createMessage { _, _ ->
                 updatedTime(source = PlayerEventSource.Player)
             }
@@ -2109,6 +2112,13 @@ class CS3IPlayer : IPlayer {
             updatedTime()
             exoPlayer?.apply {
                 requestedListeningPercentages?.forEach { percentage ->
+                    // Audit-30 A#12: contentDuration is
+                    // TIME_UNSET (negative) for live/unknown
+                    // durations; scheduling messages at a
+                    // negative position is meaningless.
+                    if (contentDuration <= 0 || percentage !in 0..100) {
+                        return@forEach
+                    }
                     createMessage { _, _ ->
                         updatedTime()
                     }
@@ -2191,7 +2201,12 @@ class CS3IPlayer : IPlayer {
         originPublic: Boolean = false,
     ): Pair<List<SingleSampleMediaSource>, List<SubtitleData>> {
         val activeSubtitles = ArrayList<SubtitleData>()
-        val subSources = subHelper.getAllSubtitles().mapNotNull { sub ->
+        // Audit-30 A#12: subtitle/audio/stamp lists come
+        // from providers; unbounded counts built unbounded
+        // merging sources / player messages. Real releases
+        // carry a handful of each.
+        val subSources = subHelper.getAllSubtitles()
+            .take(64).mapNotNull { sub ->
           // Audit-29 A#8: one malformed subtitle (blank/garbage
           // URL from a provider) threw out of the whole load and
           // killed a healthy video. Skip just that subtitle.
@@ -2260,7 +2275,7 @@ class CS3IPlayer : IPlayer {
         originUrl: String? = null,
         originPublic: Boolean = false,
     ): List<MediaSource> {
-        return audioTracks.mapNotNull { audio ->
+        return audioTracks.take(16).mapNotNull { audio ->
             try {
                 val mediaItem = getMediaItem(MimeTypes.AUDIO_UNKNOWN, audio.url)
                 val dataSourceFactory = createOnlineSource(
