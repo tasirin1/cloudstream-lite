@@ -877,11 +877,25 @@ object PluginManager {
             "Outdated plugins: ${outdatedPlugins.filter { it.isOutdated }}"
         }
 
+        // Audit-30 D4: a disabled plugin REMOVED from its
+        // repository list no longer appears in
+        // outdatedPlugins, so its path dropped out of the
+        // disabled set and the deferred bulk load
+        // resurrected a provider the repository had marked
+        // down (then deleted). Keep every previously
+        // disabled path that this check did not positively
+        // see again as enabled; failedRepoFolders is then
+        // subsumed (kept for the D#10 record).
+        val seenEnabledPaths = outdatedPlugins
+            .filter { !it.isDisabled }
+            .map { it.savedData.filePath }
+            .toSet()
         disabledOnlinePluginPaths = outdatedPlugins
             .filter { it.isDisabled }
             .map { it.savedData.filePath }
             .toSet() + disabledOnlinePluginPaths.filter { path ->
-                File(path).parentFile?.absolutePath in failedRepoFolders
+                path !in seenEnabledPaths ||
+                    File(path).parentFile?.absolutePath in failedRepoFolders
             }
 
         // Audit-14 #33: filled from parallel amap children —
