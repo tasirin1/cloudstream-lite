@@ -143,7 +143,10 @@ open class ParentItemAdapter(
             // CRC32 distributes uniformly, so an accidental
             // collision among a screenful of shelves is negligible.
             val childId = id + 100 + java.util.zip.CRC32().apply {
-                update(item.list.name.toByteArray(Charsets.UTF_8))
+                update(
+                    (if (gridMode) gridNamespace + "\u0000" else "")
+                        .plus(item.list.name).toByteArray(Charsets.UTF_8)
+                )
             }.value.toInt()
             val currentAdapter = (homeChildRecyclerview.adapter as? HomeChildItemAdapter)
                 ?.takeIf { it.id == childId }
@@ -158,6 +161,13 @@ open class ParentItemAdapter(
                     isHorizontal = info.isHorizontalImages
                     hasNext = item.hasNext
                     submitList(item.list.list)
+                }
+                if (gridMode) {
+                    // Audit-30 #9: a new category/provider
+                    // grid starts at the top; the layout
+                    // manager otherwise keeps the previous
+                    // grid's scroll offset.
+                    homeChildRecyclerview.scrollToPosition(0)
                 }
             } else {
                 currentAdapter.apply {

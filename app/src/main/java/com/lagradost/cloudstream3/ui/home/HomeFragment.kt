@@ -678,7 +678,14 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             ?: rows.firstOrNull { it.list.list.isNotEmpty() }
             ?: rows.firstOrNull()
         val sorted = listOfNotNull(activeRow)
-        val signature = sorted.fold(active?.hashCode() ?: 1) { acc, row ->
+        // Audit-30 #9: same category name + same urls
+        // from another provider must not dedupe away.
+        (recycler.adapter as? ParentItemAdapter)?.gridNamespace =
+            homeViewModel.apiName.value ?: currentApiName ?: ""
+        val signature = sorted.fold(
+            (active?.hashCode() ?: 1) * 31 +
+                (homeViewModel.apiName.value?.hashCode() ?: 0)
+        ) { acc, row ->
             // Audit-29 E#9 (bundel Rendah): hasNext and item
             // metadata were invisible to the signature, so a
             // final page of pure duplicates (hasNext flips
