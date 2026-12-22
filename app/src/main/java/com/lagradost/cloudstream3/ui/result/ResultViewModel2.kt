@@ -2482,7 +2482,9 @@ class ResultViewModel2 : ViewModel() {
 
             val validUrl = validUrlResource.value
             val repo = APIRepository(api)
-            currentRepo = repo
+            if (generation == pageLoadGeneration.get()) {
+                currentRepo = repo
+            }
 
             when (val data = repo.load(validUrl)) {
                 is Resource.Failure -> {
@@ -2497,6 +2499,13 @@ class ResultViewModel2 : ViewModel() {
                         applyMeta(data.value, currentMeta, currentSync).first
                     }
                     if (!isActive) return@ioSafe
+                    // Audit-30 A#7: check the generation
+                    // BEFORE writing prefer*/header cache —
+                    // a superseded load that finished late
+                    // overwrote the newer page's preferences
+                    // and download-header cache, and only then
+                    // noticed it was stale.
+                    if (generation != pageLoadGeneration.get()) return@ioSafe
                     val mainId = loadResponse.getId()
 
                     preferDubStatus = getDub(mainId) ?: preferDubStatus
