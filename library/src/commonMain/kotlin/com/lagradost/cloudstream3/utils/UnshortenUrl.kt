@@ -135,16 +135,26 @@ object ShortLink {
     suspend fun unshortenAdfly(url: String): String {
         val html = (getPublic(url) ?: return url).text
         val ysmm = YSMM_REGEX.find(html)?.value ?: return url
+        // Audit-30 C#2: ysmm comes from a remote page and the
+        // deinterleave below concatenated strings per pair —
+        // left += and right = c + right are both O(n^2), so a
+        // hostile/broken adf.ly page with a megabyte ysmm
+        // froze the extractor. A real ysmm is a few KB; cap
+        // it, and build both halves in linear time (the right
+        // half is collected forwards and reversed once).
+        if (ysmm.length > 65_536) return url
         if (ysmm.isNotEmpty()) {
-            var left = ""
-            var right = ""
-
-            for (c in ysmm.replace(YSMM_STRIP_REGEX, "").chunked(2)
-                .dropLastWhile { it.length == 1 }) {
-                left += c[0]
-                right = c[1] + right
+            val pairs = ysmm.replace(YSMM_STRIP_REGEX, "").chunked(2)
+                .dropLastWhile { it.length == 1 }
+            val left = StringBuilder(pairs.size)
+            val rightReversed = StringBuilder(pairs.size)
+            for (c in pairs) {
+                left.append(c[0])
+                rightReversed.append(c[1])
             }
-            val encodedUrl = (left + right).toMutableList()
+            val encodedUrl =
+                (left.toString() + rightReversed.reverse().toString())
+                    .toMutableList()
             val numbers =
                 encodedUrl.mapIndexed { i, n -> Pair(i, n) }.filter { it.second.isDigit() }
             for (el in numbers.chunked(2).dropLastWhile { it.size == 1 }) {
