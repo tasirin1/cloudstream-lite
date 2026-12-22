@@ -8,8 +8,11 @@ import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
 object SubtitleUtils {
 
     // Only these files are allowed, so no videos as subtitles
+    // Audit-30 B2: ".ssa" was missing although the
+    // downloader saves SSA tracks with that extension —
+    // they were never matched in the player or deleted.
     private val allowedExtensions = listOf(
-        ".vtt", ".srt", ".txt", ".ass",
+        ".vtt", ".srt", ".txt", ".ass", ".ssa",
         ".ttml", ".sbv", ".dfxp"
     )
 

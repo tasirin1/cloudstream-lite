@@ -199,13 +199,48 @@ object DownloadUtils {
         val ctx = context ?: return
         // Fork fix (audit #21): link.name comes from the
         // provider; sanitize it before it becomes a file name.
-        val subtitleName = "$fileName ${DownloadFileManagement.sanitizeFilename(link.name)}"
+        // Audit-30 B2: fileName and the sanitized link name
+        // are each capped at 200 bytes separately, so the
+        // combined subtitle name could reach ~400 bytes and
+        // file creation failed outright on long titles. Keep
+        // the video-name prefix exact (the player matches
+        // subtitles by it) and trim the language suffix to
+        // fit a 240-byte total including the extension.
+        val subtitleSuffix = DownloadFileManagement.sanitizeFilename(link.name)
         // Fork fix (audit #20): keep the real subtitle format
         // from the URL; ASS/TTML used to be saved as .vtt and
         // then failed to parse in the player.
-        val extension = link.url.substringBefore('?').substringAfterLast('.', "")
+        // Audit-30 B2 (bundel Rendah): a fragment after the
+        // extension ("…/sub.srt#t=1") made the extension
+        // unrecognizable and the file was saved as .vtt.
+        val extension = link.url.substringBefore('?').substringBefore('#')
+            .substringAfterLast('.', "")
             .lowercase()
             .takeIf { it in setOf("srt", "vtt", "ass", "ssa", "ttml") } ?: "vtt"
+        val suffixBudget = (240 - extension.length - 1 -
+            fileName.toByteArray(Charsets.UTF_8).size - 1).coerceAtLeast(0)
+        val trimmedSuffix = buildString {
+            var bytes = 0
+            var i = 0
+            while (i < subtitleSuffix.length) {
+                val cp = subtitleSuffix.codePointAt(i)
+                val n = when {
+                    cp < 0x80 -> 1
+                    cp < 0x800 -> 2
+                    cp < 0x10000 -> 3
+                    else -> 4
+                }
+                if (bytes + n > suffixBudget) break
+                appendCodePoint(cp)
+                bytes += n
+                i += Character.charCount(cp)
+            }
+        }.trim()
+        val subtitleName = if (trimmedSuffix.isEmpty()) {
+            fileName
+        } else {
+            "$fileName $trimmedSuffix"
+        }
 
         // Audit-25 #18: downloadThing with tryResume=false
         // deletes the existing subtitle file before the new
