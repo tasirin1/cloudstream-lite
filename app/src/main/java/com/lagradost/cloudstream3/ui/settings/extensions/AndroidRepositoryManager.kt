@@ -343,9 +343,17 @@ object AndroidRepositoryManager : RepositoryManager {
                             ) ?: return@withLock null,
                         Array<SitePlugin>::class
                     )
-                all += plugins
+                // Audit-30 D5 (bundel Rendah): getPlugins caps
+                // each list at MAX_PLUGINS_PER_LIST; this
+                // refresh path accumulated every entry of up
+                // to 10 lists unbounded.
+                all += plugins.take(MAX_PLUGINS_PER_LIST)
             }
             synchronized(refreshCache) {
+                // Audit-30 D5 (bundel Rendah): expired entries
+                // for other repositories were never evicted.
+                val cutoff = System.nanoTime() - 60_000_000_000L
+                refreshCache.entries.removeAll { it.value.first < cutoff }
                 refreshCache[repoUrl] =
                     System.nanoTime() to all
             }
@@ -362,7 +370,11 @@ object AndroidRepositoryManager : RepositoryManager {
             val candidates = freshPluginList(repoUrl)
                 ?.filter {
                     it.internalName == source.internalName &&
-                        it.url.isNotBlank()
+                        it.url.isNotBlank() &&
+                        // Audit-30 D5 (bundel Rendah): getPlugins
+                        // hides apiVersion > 1 entries; refresh
+                        // could still adopt one's url/digest.
+                        it.apiVersion <= 1
                 }
                 ?.takeIf { it.isNotEmpty() } ?: return source
             // Audit-27: pick the right entry when several
