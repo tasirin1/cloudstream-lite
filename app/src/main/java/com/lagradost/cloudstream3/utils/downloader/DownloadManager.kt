@@ -3189,9 +3189,19 @@ object VideoDownloadManager {
                 (info.isComplete == null && totalIsEstimate &&
                     getDownloadResumePackage(context, id) == null &&
                     getDownloadQueuePackage(context, id) == null)
+            // Audit-30 B6: a flaky SAF provider can report a
+            // negative/unknown length (the resume path already
+            // refuses it, Audit-29 B#11); serving it as a real
+            // file length painted negative progress and fed
+            // the completeness decision. Unknown = no info.
+            val fileLength = file.lengthOrThrow()
+            if (fileLength < 0L) {
+                fileInfoCache.remove(id)
+                return null
+            }
             val result = DownloadedFileInfoResult(
-                file.lengthOrThrow(),
-                info.totalBytes,
+                fileLength,
+                info.totalBytes.coerceAtLeast(0L),
                 file.uriOrThrow(),
                 totalIsEstimate = totalIsEstimate,
                 isComplete = isComplete
