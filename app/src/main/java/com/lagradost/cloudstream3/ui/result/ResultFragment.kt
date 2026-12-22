@@ -123,7 +123,12 @@ fun ResultEpisode.getWatchProgress(): Float {
     // and every NaN comparison is false, so next-unwatched and
     // autostart skipped fresh episodes entirely.
     if (duration <= 0) return 0f
-    return (getDisplayPosition() / 1000).toFloat() / (duration / 1000).toFloat()
+    // Audit-30 A#8: integer-dividing by 1000 first made a
+    // sub-second duration 0 — x/0f is Infinity/NaN, the
+    // exact failure Audit-24 #2 fixed for duration 0.
+    // Divide as floats and clamp to the documented 0f-1f.
+    return (getDisplayPosition().toFloat() / duration.toFloat())
+        .coerceIn(0f, 1f)
 }
 
 object ResultFragment {

@@ -2262,7 +2262,11 @@ class ResultViewModel2 : ViewModel() {
                 txt(
                     R.string.resume_remaining,
                     secondsToReadable(
-                        ((viewPos.duration - viewPos.position) / 1_000).toInt(),
+                        // Audit-30 A#8: position past the
+                        // duration (stale/poisoned resume)
+                        // showed negative time remaining.
+                        ((viewPos.duration - viewPos.position)
+                            .coerceAtLeast(0L) / 1_000).toInt(),
                         "0 mins"
                     )
                 )
