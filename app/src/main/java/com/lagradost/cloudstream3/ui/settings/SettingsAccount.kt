@@ -191,6 +191,14 @@ class SettingsAccount {
             binding.text1.text = api.name
 
             binding.applyBtt.setOnClickListener {
+                // Audit-30 D7 (bundel Rendah): a double tap ran
+                // two logins in parallel; the second then
+                // failed as a duplicate (or rotated the
+                // session) and toasted failure after success.
+                if (!binding.applyBtt.isEnabled) {
+                    return@setOnClickListener
+                }
+                binding.applyBtt.isEnabled = false
                 val loginData = AuthLoginResponse(
                     username = if (req.username) binding.loginUsernameInput.text?.toString() else null,
                     password = if (req.password) binding.loginPasswordInput.text?.toString() else null,
@@ -229,6 +237,9 @@ class SettingsAccount {
                         )
                     } finally {
                         binding.applyBtt.hideProgress()
+                        activity.runOnUiThread {
+                            binding.applyBtt.isEnabled = true
+                        }
                     }
                 }
             }
