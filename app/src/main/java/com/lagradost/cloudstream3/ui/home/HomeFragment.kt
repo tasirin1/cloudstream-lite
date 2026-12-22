@@ -652,6 +652,29 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     // currently submitted to the adapter (TV waves). Rows
     // are never dropped, only revealed later.
     private var homeRowsFull: List<HomeViewModel.ExpandableHomepageList> = emptyList()
+    // All cached category rows from the last page
+    // emission; only the active category is submitted.
+    private var homeRowsAll: List<HomeViewModel.ExpandableHomepageList> = emptyList()
+    private var lastGridExpandAttempt = 0L
+    private var lastGridExpandSize = -1
+
+    // Active-category grid paging: fetch the next page
+    // when the parent list cannot scroll further (the
+    // grid itself is nested/non-scrolling). Size +
+    // time throttle keeps a failing expand from
+    // looping; a scroll retries after the pause.
+    private fun maybeExpandActiveGrid(recycler: RecyclerView) {
+        val activeRow = homeRowsFull.firstOrNull() ?: return
+        if (!activeRow.hasNext) return
+        if (recycler.canScrollVertically(1)) return
+        val now = System.currentTimeMillis()
+        val size = activeRow.list.list.size
+        if (size == lastGridExpandSize && now - lastGridExpandAttempt <= 2_000) return
+        lastGridExpandAttempt = now
+        lastGridExpandSize = size
+        homeViewModel.expand(activeRow.list.name)
+    }
+
     private var homeRowsRevealed = HOME_INITIAL_ROWS_TV
     private var homeRowsRevealPending = false
     // Audit-26 #81: signature of the last submitted rows;
@@ -664,11 +687,20 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         recycler: RecyclerView,
         rows: List<HomeViewModel.ExpandableHomepageList>
     ) {
-        // Same stable empty-rows-last order ParentItemAdapter
-        // applies, so a wave never shows an empty row while a
-        // non-empty row is still hidden below it.
-        val sorted = rows.sortedBy { it.list.list.isEmpty() }
-        val signature = sorted.fold(1) { acc, row ->
+        homeRowsAll = rows
+        // Single active category (CineFlow-style): only
+        // that shelf is submitted, as a full grid; other
+        // categories stay cached in the ViewModel and
+        // load on chip tap.
+        val active = homeViewModel.activeCategory.value
+        // Active category not fetched yet: keep the
+        // current grid until its page emission lands.
+        if (active != null && rows.none { it.list.name == active }) return
+        val activeRow = rows.firstOrNull { it.list.name == active }
+            ?: rows.firstOrNull { it.list.list.isNotEmpty() }
+            ?: rows.firstOrNull()
+        val sorted = listOfNotNull(activeRow)
+        val signature = sorted.fold(active?.hashCode() ?: 1) { acc, row ->
             // Audit-29 E#9 (bundel Rendah): hasNext and item
             // metadata were invisible to the signature, so a
             // final page of pure duplicates (hasNext flips
@@ -713,6 +745,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         ) {
             homeRowsRevealPending = false
             ensureHomeRowsFillScreen(recycler)
+            // First page may not fill the screen: page
+            // the active grid right away.
+            recycler.post { maybeExpandActiveGrid(recycler) }
         }
     }
 
@@ -765,6 +800,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         // Reset the dedup state with the view.
         lastHomeRowsSignature = null
         homeRowsFull = emptyList()
+        homeRowsAll = emptyList()
         homeRowsRevealed = HOME_INITIAL_ROWS_TV
         homeRowsRevealPending = false
         context?.let { HomeChildItemAdapter.updatePosterSize(it) }
@@ -787,20 +823,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             homeMasterAdapter = HomeParentItemAdapterPreview(
                 homeViewModel, accountViewModel
             ) { category ->
-                // Category chip: open the shelf as a full
-                // grid page (paging via expandAndReturn),
-                // not just a scroll to the row.
-                val shelf = homeRowsFull.firstOrNull {
-                    it.list.name == category
-                }
-                if (shelf != null && bottomSheetDialog == null) {
-                    bottomSheetDialog = activity?.loadHomepageList(
-                        shelf,
-                        expandCallback = { homeViewModel.expandAndReturn(it) },
-                        dismissCallback = { bottomSheetDialog = null },
-                        fullScreen = true
-                    )
-                }
+                // Category chip: switch the one active
+                // home category; it renders full-grid in
+                // place and loads on first tap.
+                homeViewModel.selectCategory(category)
             }
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             homeMasterRecycler.adapter = homeMasterAdapter
@@ -885,6 +911,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             revealMoreHomeRows(recyclerView)
                         }
                     }
+                    maybeExpandActiveGrid(recyclerView)
                     if (isLayout(PHONE)) {
                         // Fab is only relevant to Phone
                         if (dy > 0) { //check for scroll down
@@ -1017,6 +1044,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         // Perf2 #3: next success is a new home,
                         // restart the TV row waves from the top.
                         homeRowsFull = emptyList()
+                        homeRowsAll = emptyList()
                         homeRowsRevealed = HOME_INITIAL_ROWS_TV
                         homeRowsRevealPending = false
                         lastHomeRowsSignature = null
@@ -1033,6 +1061,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         // Perf2 #3: next success is a new home,
                         // restart the TV row waves from the top.
                         homeRowsFull = emptyList()
+                        homeRowsAll = emptyList()
                         homeRowsRevealed = HOME_INITIAL_ROWS_TV
                         homeRowsRevealPending = false
                         lastHomeRowsSignature = null
@@ -1042,6 +1071,14 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         }
                     }
                 }
+            }
+        }
+
+        observe(homeViewModel.activeCategory) {
+            // Cached-category switch emits no new page
+            // data before this; resubmit from cached rows.
+            if (homeRowsAll.isNotEmpty()) {
+                submitHomeRows(binding.homeMasterRecycler, homeRowsAll)
             }
         }
 

@@ -211,6 +211,7 @@ class HomeViewModel : ViewModel() {
     private var isCurrentlyLoadingName: String? = null
     private fun loadAndCancel(api: MainAPI) {
         onGoingLoad?.cancel()
+        selectJob?.cancel()
         isCurrentlyLoadingName = api.name
         // Audit-27: claim the generation HERE, on the caller
         // thread. load() used to increment homeLoadIndex
@@ -243,6 +244,20 @@ class HomeViewModel : ViewModel() {
     private val _page =
         MutableLiveData<Resource<Map<String, ExpandableHomepageList>>>(Resource.Loading())
     val page: LiveData<Resource<Map<String, ExpandableHomepageList>>> = _page
+
+    // CineFlow-style single active category: the home
+    // screen shows ONE category full-grid instead of
+    // every shelf at once. Category names come from the
+    // provider's mainPage declaration, so chips render
+    // without fetching; only the active category is
+    // fetched, switching a chip fetches that category
+    // (already fetched categories stay cached in
+    // expandable for this provider load).
+    private val _categoryNames = MutableLiveData<List<String>>(emptyList())
+    val categoryNames: LiveData<List<String>> = _categoryNames
+    private val _activeCategory = MutableLiveData<String?>(null)
+    val activeCategory: LiveData<String?> = _activeCategory
+    private var selectJob: Job? = null
 
     // Audit-8 #7: home-load generation. load() clears and
     // rebuilds the expandable map on provider/account switch or
@@ -429,6 +444,86 @@ class HomeViewModel : ViewModel() {
         }
     }
 
+    // Hero preview from the active category's first
+    // items (in shelf order, not shuffled across every
+    // category as before).
+    private fun loadPreview(items: List<SearchResponse>, generation: Int) {
+        previewResponses.clear()
+        previewResponsesAdded.clear()
+        currentPreviewList = items
+        addJob?.cancel()
+        if (items.isEmpty()) {
+            _preview.postValue(Resource.Failure(false, "No homepage responses"))
+            return
+        }
+        _preview.postValue(Resource.Loading())
+        addJob = ioSafe {
+            updatePreviewResponses(previewResponses, previewResponsesAdded, items, 3)
+            if (generation != homeLoadIndex) return@ioSafe
+            if (previewResponses.isEmpty()) {
+                _preview.postValue(Resource.Failure(false, "No homepage responses"))
+            } else {
+                _preview.postValue(
+                    Resource.Success(
+                        (previewResponsesAdded.size < items.size) to previewResponses.toList()
+                    )
+                )
+            }
+        }
+    }
+
+    /** Chip tap: make [name] the one active home category. */
+    fun selectCategory(name: String) {
+        if (name == _activeCategory.value && expandable.containsKey(name)) return
+        val generation = homeLoadIndex
+        selectJob?.cancel()
+        selectJob = ioSafe {
+            // Cached category: no fetch, just switch.
+            expandable[name]?.let { cached ->
+                if (generation != homeLoadIndex) return@ioSafe
+                _activeCategory.postValue(name)
+                _page.postValue(Resource.Success(expandableSnapshot()))
+                loadPreview(cached.list.list.toList(), generation)
+                return@ioSafe
+            }
+            val currentRepo = repo ?: return@ioSafe
+            val sectionIndex = currentRepo.mainPage.indexOfFirst { it.name == name }
+            if (sectionIndex < 0) return@ioSafe
+            currentRepo.waitForHomeDelay()
+            if (generation != homeLoadIndex) return@ioSafe
+            val data = currentRepo.getMainPage(1, sectionIndex)
+            if (generation != homeLoadIndex) return@ioSafe
+            if (data is Resource.Success) {
+                var activeName: String? = null
+                data.value.forEach { home ->
+                    home?.items?.forEach { list ->
+                        val filteredList =
+                            context?.filterHomePageListByFilmQuality(list) ?: list
+                        if (filteredList.list.isEmpty()) return@forEach
+                        expandable[list.name] = ExpandableHomepageList(
+                            filteredList.copy(
+                                list = CopyOnWriteArrayList(filteredList.list)
+                            ), 1, home.hasNext
+                        )
+                        if (list.name == name || activeName == null) {
+                            activeName = list.name
+                        }
+                    }
+                }
+                val chosen = activeName
+                if (chosen != null) {
+                    _activeCategory.postValue(chosen)
+                    _page.postValue(Resource.Success(expandableSnapshot()))
+                    expandable[chosen]?.let {
+                        loadPreview(it.list.list.toList(), generation)
+                    }
+                }
+            }
+            // On failure keep the previous active category
+            // on screen; tapping the chip again retries.
+        }
+    }
+
     private fun load(api: MainAPI, generation: Int): Job = ioSafe {
         // Audit-9 #3 / Audit-27: the generation was claimed
         // synchronously by loadAndCancel; if a newer load has
@@ -444,6 +539,8 @@ class HomeViewModel : ViewModel() {
             // Audit-23 #50: a previous provider's load-more
             // could still post Success over this None state.
             addJob?.cancel()
+            _categoryNames.postValue(emptyList())
+            _activeCategory.postValue(null)
             _page.postValue(Resource.Success(emptyMap()))
             _preview.postValue(Resource.Failure(false, "No homepage"))
             return@ioSafe
@@ -455,7 +552,22 @@ class HomeViewModel : ViewModel() {
         // cancel the current preview expand as that is no longer relevant
         addJob?.cancel()
 
-        val data = repo?.getMainPage(1, null)
+        // Single active category: with several declared
+        // categories fetch ONLY the first one; the rest
+        // load on chip tap (selectCategory). Providers
+        // with a single/unnamed mainPage entry keep the
+        // old fetch, their categories come from the
+        // response lists and switching is cache-only.
+        val declaredCategories = repo?.mainPage
+            ?.map { it.name }?.filter { it.isNotBlank() }?.distinct()
+            ?: emptyList()
+        if (declaredCategories.size > 1) {
+            _categoryNames.postValue(declaredCategories)
+        }
+        val firstCategoryIndex = if (declaredCategories.size > 1) {
+            repo?.mainPage?.indexOfFirst { it.name == declaredCategories.first() }
+        } else null
+        val data = repo?.getMainPage(1, firstCategoryIndex)
         // Audit-27: a newer load claimed the generation while
         // this fetch was in flight — drop the stale result
         // instead of clearing/posting over the new home.
@@ -488,60 +600,42 @@ class HomeViewModel : ViewModel() {
                         }
                     }
 
-                    val items = data.value.mapNotNull { it?.items }.flatten()
-
-
-                    previewResponses.clear()
-                    previewResponsesAdded.clear()
+                    // Active category = first non-empty
+                    // shelf; chips = declared categories, or
+                    // the response shelves for single-entry
+                    // providers.
+                    val activeName = expandable.keys.firstOrNull()
+                    _activeCategory.postValue(activeName)
+                    if (declaredCategories.size <= 1) {
+                        _categoryNames.postValue(expandable.keys.toList())
+                    }
 
                     // Audit-26 #79: publish the home sections
-                    // FIRST. The preview fill below loads up to
-                    // 3 full LoadResponses from the provider;
-                    // awaiting it before posting _page held the
-                    // whole home screen hostage to the slowest
-                    // preview (or a hung provider call).
+                    // FIRST. The preview fill loads up to 3
+                    // full LoadResponses from the provider;
+                    // awaiting it before posting _page held
+                    // the whole home screen hostage to the
+                    // slowest preview (or a hung provider
+                    // call).
                     _page.postValue(Resource.Success(expandableSnapshot()))
 
-                    addJob?.cancel()
-                    addJob = ioSafe {
-                        if (items.isNotEmpty()) {
-                            val currentList =
-                                items.shuffled().filter { it.list.isNotEmpty() }
-                                    .flatMap { it.list }
-                                    .distinctBy { it.url }.toList()
-
-                            if (currentList.isNotEmpty()) {
-                                val previewItems =
-                                    context?.filterSearchResultByFilmQuality(currentList.shuffled())
-                                        ?: currentList.shuffled()
-
-                                currentPreviewList = previewItems
-                                updatePreviewResponses(
-                                    previewResponses,
-                                    previewResponsesAdded,
-                                    previewItems,
-                                    3
-                                )
-                            }
-                        }
-                        if (generation != homeLoadIndex) return@ioSafe
-                        if (previewResponses.isEmpty()) {
-                            _preview.postValue(
-                                Resource.Failure(
-                                    false,
-                                    "No homepage responses"
-                                )
-                            )
-                        } else {
-                            _preview.postValue(Resource.Success((previewResponsesAdded.size < currentPreviewList.size) to previewResponses.toList()))
-                        }
-                    }
+                    val activeItems = activeName
+                        ?.let { expandable[it]?.list?.list }
+                        ?.distinctBy { it.url }?.toList()
+                        ?: emptyList()
+                    loadPreview(
+                        context?.filterSearchResultByFilmQuality(activeItems)
+                            ?: activeItems,
+                        generation
+                    )
                 } catch (e: Exception) {
                     logError(e)
                 }
             }
 
             is Resource.Failure -> {
+                _categoryNames.postValue(emptyList())
+                _activeCategory.postValue(null)
                 @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
                 _page.postValue(data!!)
                 @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")

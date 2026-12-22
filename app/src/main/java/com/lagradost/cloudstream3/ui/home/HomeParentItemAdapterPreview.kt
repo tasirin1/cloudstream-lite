@@ -65,8 +65,8 @@ import com.lagradost.cloudstream3.ui.setRecycledViewPool
 class HomeParentItemAdapterPreview(
     private val viewModel: HomeViewModel,
     private val accountViewModel: AccountViewModel,
-    // CineFlow-style category chips scroll the home
-    // recycler to the tapped shelf (fragment owns it).
+    // CineFlow-style category chips switch the one
+    // active home category (fragment/ViewModel own it).
     private val categoryClickCallback: (String) -> Unit = {}
 ) : ParentItemAdapter(
     id = "HomeParentItemAdapterPreview".hashCode(),
@@ -76,7 +76,7 @@ class HomeParentItemAdapterPreview(
         viewModel.popup(it)
     }, expandCallback = {
         viewModel.expand(it)
-    }, limitChildPrefetch = true) {
+    }, limitChildPrefetch = true, gridMode = true) {
     override val headers = 1
     override fun onCreateHeader(parent: ViewGroup): ViewHolderState<Bundle> {
         val inflater = LayoutInflater.from(parent.context)
@@ -748,16 +748,21 @@ class HomeParentItemAdapterPreview(
             group.isGone = providers.isEmpty()
         }
 
-        private fun populateCategoryChips(names: List<String>) {
+        private var categoryChipNames: List<String> = emptyList()
+        private var activeCategoryName: String? = null
+
+        private fun populateCategoryChips() {
             val group = itemView.findViewById<ChipGroup>(R.id.home_category_chips)
                 ?: return
-            val clean = names.filter { it.isNotBlank() }.distinct()
-            val signature = clean.joinToString("|")
+            val clean = categoryChipNames.filter { it.isNotBlank() }.distinct()
+            val signature = clean.joinToString("|") + "#" + activeCategoryName
             if (group.tag == signature) return
             group.tag = signature
             group.removeAllViews()
             for (name in clean) {
-                makeChip(group, name, false) { categoryClickCallback(name) }
+                makeChip(group, name, name == activeCategoryName) {
+                    categoryClickCallback(name)
+                }
             }
             group.isGone = clean.isEmpty()
         }
@@ -778,12 +783,13 @@ class HomeParentItemAdapterPreview(
                 observe(viewModel.apiName) { apiName ->
                     populateProviderChips(apiName)
                 }
-                observe(viewModel.page) { data ->
-                    if (data is Resource.Success) {
-                        populateCategoryChips(
-                            data.value.values.map { it.list.name }
-                        )
-                    }
+                observe(viewModel.categoryNames) { names ->
+                    categoryChipNames = names
+                    populateCategoryChips()
+                }
+                observe(viewModel.activeCategory) { active ->
+                    activeCategoryName = active
+                    populateCategoryChips()
                 }
                 observe(viewModel.availableWatchStatusTypes) { (checked, visible) ->
                     for ((chip, watch) in toggleList) {

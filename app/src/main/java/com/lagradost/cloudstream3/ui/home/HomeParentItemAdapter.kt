@@ -6,6 +6,7 @@ import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
 import com.lagradost.cloudstream3.LoadResponse
@@ -43,6 +44,10 @@ open class ParentItemAdapter(
     // the previous behaviour) — cap child-row poster
     // prefetch on the TV layout.
     private val limitChildPrefetch: Boolean = false,
+    // Single active category (home only): the one
+    // shelf renders as a full vertical grid instead
+    // of a horizontal row. Search keeps rows.
+    private val gridMode: Boolean = false,
 ) : BaseAdapter<HomeViewModel.ExpandableHomepageList, Bundle>(
     id,
     diffCallback = BaseDiffCallback(
@@ -144,11 +149,32 @@ open class ParentItemAdapter(
                 }
             }
 
-            homeChildRecyclerview.setLinearListLayout(
-                isHorizontal = true,
-                nextLeft = startFocus,
-                nextRight = endFocus,
-            )
+            if (gridMode) {
+                // Full grid: span from screen width and
+                // the fixed poster card width, nested
+                // scroll off so the parent list scrolls
+                // (and pages) as one surface.
+                val posterWidth = if (info.isHorizontalImages) {
+                    HomeChildItemAdapter.maxPosterSize
+                } else HomeChildItemAdapter.minPosterSize
+                val span = if (posterWidth > 0) {
+                    (homeChildRecyclerview.resources.displayMetrics.widthPixels /
+                        (posterWidth + 16)).coerceIn(2, 10)
+                } else 3
+                val current = homeChildRecyclerview.layoutManager
+                if (current !is GridLayoutManager || current.spanCount != span) {
+                    homeChildRecyclerview.layoutManager =
+                        GridLayoutManager(homeChildRecyclerview.context, span)
+                }
+                homeChildRecyclerview.isNestedScrollingEnabled = false
+                homeChildRecyclerview.nextFocusLeftId = startFocus
+            } else {
+                homeChildRecyclerview.setLinearListLayout(
+                    isHorizontal = true,
+                    nextLeft = startFocus,
+                    nextRight = endFocus,
+                )
+            }
             if (limitChildPrefetch && isLayout(TV)) {
                 // Perf2 #3: posters outside the visible part
                 // of the row are not prefetched/bound (hence
