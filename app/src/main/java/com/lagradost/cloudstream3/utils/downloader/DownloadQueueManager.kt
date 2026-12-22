@@ -382,7 +382,11 @@ object DownloadQueueManager {
                     !it.isCompleted && !it.isFailed &&
                     !it.isCancelled && !it.isSuperseded
             }
-            if (found == null) remove(id)
+            // Audit-30 B4: also drop any queued twin of an
+            // active instance (legacy/restored queue) —
+            // cancelling only the instance let the twin pop
+            // and restart the download the user just stopped.
+            remove(id)
             found
         }
 
