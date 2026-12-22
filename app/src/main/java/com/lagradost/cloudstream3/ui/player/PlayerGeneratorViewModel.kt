@@ -73,8 +73,18 @@ data class VideoState(
      */
     private fun inheritSortedLinksCache(newState: VideoState): VideoState {
         newState.sortedLinksCache = this.sortedLinksCache
+        newState.linkDedupKeys = this.linkDedupKeys
         return newState
     }
+
+    // Audit-30 A#5: dedup keys of [links], cached like the
+    // sorted-links cache above. add(VideoLink) used to
+    // rebuild every existing link's key (header join
+    // included) for each arriving link — O(n^2) key builds
+    // for a provider emitting hundreds of mirrors, all
+    // inside the synchronized modifyState.
+    @Volatile
+    private var linkDedupKeys: Set<String>? = null
 
     // Modifying the cache is not considered a "visible" side effect, and rerunning it does not change the result
     // It is by all standards, idempotent and by extension also pure as it has no "visible" side effect
@@ -126,8 +136,14 @@ data class VideoState(
     @Contract(pure = true)
     fun add(item: VideoLink): VideoState {
         val key = item.dedupKey()
-        if (key != null && links.any { it.dedupKey() == key }) return this
-        return copy(links = links.add(item))
+        val existingKeys = linkDedupKeys
+            ?: links.mapNotNull { it.dedupKey() }.toSet()
+                .also { linkDedupKeys = it }
+        if (key != null && key in existingKeys) return this
+        return copy(links = links.add(item)).also { newState ->
+            newState.linkDedupKeys =
+                if (key == null) existingKeys else existingKeys + key
+        }
     }
 
     @JvmName("addSubtitleData")
