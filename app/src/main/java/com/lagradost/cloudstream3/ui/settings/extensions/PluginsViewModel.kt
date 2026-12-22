@@ -41,7 +41,8 @@ class PluginsViewModel : ViewModel() {
             // uninstalled/removed plugins used to stay in the
             // language filter for the whole session.
             pluginLanguages = value.map { pluginViewData ->
-                val language = pluginViewData.pluginWrapper.plugin.language?.lowercase()
+                val language = pluginViewData.pluginWrapper.plugin.language
+                ?.trim()?.lowercase()
                 when {
                     language.isNullOrBlank() -> "none"
                     else -> language
@@ -129,13 +130,17 @@ class PluginsViewModel : ViewModel() {
                     return@ioSafe
                 }
 
-                plugins.filter { pluginWrapper ->
-                    !isDownloaded(
-                        activity,
-                        pluginWrapper.plugin.internalName,
-                        repository.url
-                    )
-                }.also { list ->
+                // Audit-30 D6 (bundel Rendah): the same
+                // internalName in several lists downloaded
+                // the same file repeatedly in parallel.
+                plugins.distinctBy { it.plugin.internalName }
+                    .filter { pluginWrapper ->
+                        !isDownloaded(
+                            activity,
+                            pluginWrapper.plugin.internalName,
+                            repository.url
+                        )
+                    }.also { list ->
                     main {
                         showToast(
                             when {
@@ -279,10 +284,16 @@ class PluginsViewModel : ViewModel() {
     private fun List<PluginViewData>.filterLang(): List<PluginViewData> {
         if (selectedLanguages.isEmpty()) return this // do not filter
         return this.filter {
-            if (it.pluginWrapper.plugin.language == null) {
+            // Audit-30 D6 (bundel Rendah): blank/whitespace
+            // languages are listed as "none" above but never
+            // matched it here, so those plugins vanished
+            // when the "none" filter was selected.
+            val language = it.pluginWrapper.plugin.language
+                ?.trim()?.lowercase()
+            if (language.isNullOrBlank()) {
                 return@filter selectedLanguages.contains("none")
             }
-            selectedLanguages.contains(it.pluginWrapper.plugin.language.lowercase())
+            selectedLanguages.contains(language)
         }
     }
 
