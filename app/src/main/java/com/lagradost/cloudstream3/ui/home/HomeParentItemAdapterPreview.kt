@@ -454,9 +454,19 @@ class HomeParentItemAdapterPreview(
             val providers = group.context.filterProviderByPreferredMedia()
             populateChips(
                 group,
-                providers.map { it.name },
+                // Audit-30 #10: duplicate provider names
+                // (same plugin loaded twice) rendered as
+                // identical chips; selection is by name.
+                providers.map { it.name }.distinct(),
                 currentApi
             ) { name ->
+                // Audit-30 #10: tapping the already-active
+                // provider force-reloaded home and threw
+                // away grid scroll/focus; the reload button
+                // exists for that. Read the live value —
+                // the in-place chip update keeps this
+                // listener across provider switches.
+                if (name == viewModel.apiName.value) return@populateChips
                 viewModel.loadAndCancel(name, forceReload = true, fromUI = true)
             }
         }
