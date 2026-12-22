@@ -61,6 +61,18 @@ object CryptoJS {
     @OptIn(DelicateCryptographyApi::class)
     fun decrypt(password: String, cipherText: String): String {
         val ctBytes = base64DecodeArray(cipherText)
+        // Audit-30 C#6: a short or non-Salted__ payload
+        // (truncated page scrape, wrong field) died in
+        // copyOfRange with a bare IndexOutOfBounds, and a
+        // payload without the magic was silently treated
+        // as salt+ciphertext. Validate the frame:
+        // "Salted__" || 8-byte salt || >=1 AES block.
+        require(
+            ctBytes.size >= 32 &&
+                ctBytes.copyOfRange(0, 8)
+                    .contentEquals(APPEND.encodeToByteArray()) &&
+                (ctBytes.size - 16) % 16 == 0
+        ) { "Not a CryptoJS Salted__ ciphertext" }
         val saltBytes = ctBytes.copyOfRange(8, 16)
         val cipherTextBytes = ctBytes.copyOfRange(16, ctBytes.size)
 
