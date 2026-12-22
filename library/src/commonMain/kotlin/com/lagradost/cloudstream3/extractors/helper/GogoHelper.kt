@@ -114,9 +114,7 @@ object GogoHelper {
         // to https://host:443 — a different origin.
         val mainUrl = buildString {
             append(url.protocol.name).append("://").append(url.host)
-            if (url.specifiedPort != 0 &&
-                url.specifiedPort != url.protocol.defaultPort
-            ) append(':').append(url.specifiedPort)
+            if (url.port > 0) append(':').append(url.port)
         }
 
         val encryptedId = cryptoHandler(id, foundIv, foundKey)
