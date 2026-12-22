@@ -55,8 +55,16 @@ class DownloadFileGenerator(
 
         val cleanDisplay = cleanDisplayName(display)
 
-        getFolder(ctx, relative, meta.basePath)?.forEach { (name, uri) ->
-            if (isMatchingSubtitle(name, display, cleanDisplay)) {
+        // Audit-30 A#26: folder scan and matched-subtitle
+        // callbacks were unbounded (a download folder with
+        // tens of thousands of files scanned on every play).
+        var matched = 0
+        getFolder(ctx, relative, meta.basePath)
+            ?.take(10_000)?.forEach { (name, uri) ->
+            if (matched < 64 &&
+                isMatchingSubtitle(name, display, cleanDisplay)
+            ) {
+                matched++
                 val cleanName = cleanDisplayName(name)
                 val nameSuffix = LAST_NUM_REGEX.find(cleanName)?.groupValues?.get(1) ?: ""
                 val originalName = cleanName.removePrefix(cleanDisplay).replace(LAST_NUM_REGEX, "").trim()
