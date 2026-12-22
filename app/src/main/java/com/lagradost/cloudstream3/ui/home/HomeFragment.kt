@@ -722,7 +722,20 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
             homeMasterAdapter = HomeParentItemAdapterPreview(
                 homeViewModel, accountViewModel
-            )
+            ) { category ->
+                // Category chip: reveal every shelf, then
+                // scroll to it (+1 for the hero header).
+                val index = homeRowsFull.indexOfFirst {
+                    it.list.name == category
+                }
+                if (index >= 0) {
+                    homeRowsRevealed = homeRowsFull.size
+                    submitRevealedHomeRows(homeMasterRecycler)
+                    homeMasterRecycler.post {
+                        homeMasterRecycler.scrollToPosition(index + 1)
+                    }
+                }
+            }
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             homeMasterRecycler.adapter = homeMasterAdapter
             if (isLayout(TV)) {

@@ -49,6 +49,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.animationsEnabled
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
 import com.lagradost.cloudstream3.utils.DataStoreHelper
@@ -63,7 +64,10 @@ import com.lagradost.cloudstream3.ui.setRecycledViewPool
 
 class HomeParentItemAdapterPreview(
     private val viewModel: HomeViewModel,
-    private val accountViewModel: AccountViewModel
+    private val accountViewModel: AccountViewModel,
+    // CineFlow-style category chips scroll the home
+    // recycler to the tapped shelf (fragment owns it).
+    private val categoryClickCallback: (String) -> Unit = {}
 ) : ParentItemAdapter(
     id = "HomeParentItemAdapterPreview".hashCode(),
     clickCallback = {
@@ -103,7 +107,7 @@ class HomeParentItemAdapterPreview(
             )
         }
 
-        return HeaderViewHolder(binding, viewModel, accountViewModel)
+        return HeaderViewHolder(binding, viewModel, accountViewModel, categoryClickCallback)
     }
 
     override fun onBindHeader(holder: ViewHolderState<Bundle>) {
@@ -130,6 +134,7 @@ class HomeParentItemAdapterPreview(
         val binding: ViewBinding,
         val viewModel: HomeViewModel,
         accountViewModel: AccountViewModel,
+        private val categoryClickCallback: (String) -> Unit,
     ) :
         ViewHolderState<Bundle>(binding) {
 
@@ -712,6 +717,51 @@ class HomeParentItemAdapterPreview(
             }
         }
 
+        // CineFlow-style chips: one row of providers,
+        // one row of shelf categories under the hero.
+        // Chips are focusable buttons, so D-pad walks
+        // them left/right and down into the shelves.
+        private fun makeChip(group: ChipGroup, text: String, checked: Boolean, onClick: () -> Unit) {
+            val chip = Chip(group.context).apply {
+                this.text = text
+                isCheckable = true
+                isChecked = checked
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }
+            group.addView(chip)
+        }
+
+        private fun populateProviderChips(currentApi: String?) {
+            val group = itemView.findViewById<ChipGroup>(R.id.home_provider_chips)
+                ?: return
+            val providers = group.context.filterProviderByPreferredMedia()
+            val signature = providers.joinToString("|") { it.name } + "#" + currentApi
+            if (group.tag == signature) return
+            group.tag = signature
+            group.removeAllViews()
+            for (api in providers) {
+                makeChip(group, api.name, api.name == currentApi) {
+                    viewModel.loadAndCancel(api.name, forceReload = true, fromUI = true)
+                }
+            }
+            group.isGone = providers.isEmpty()
+        }
+
+        private fun populateCategoryChips(names: List<String>) {
+            val group = itemView.findViewById<ChipGroup>(R.id.home_category_chips)
+                ?: return
+            val clean = names.filter { it.isNotBlank() }.distinct()
+            val signature = clean.joinToString("|")
+            if (group.tag == signature) return
+            group.tag = signature
+            group.removeAllViews()
+            for (name in clean) {
+                makeChip(group, name, false) { categoryClickCallback(name) }
+            }
+            group.isGone = clean.isEmpty()
+        }
+
         fun onViewAttachedToWindow() {
             previewViewpager.registerOnPageChangeCallback(previewCallback)
 
@@ -724,6 +774,16 @@ class HomeParentItemAdapterPreview(
                 }
                 observe(viewModel.bookmarks) {
                     updateBookmarks(it)
+                }
+                observe(viewModel.apiName) { apiName ->
+                    populateProviderChips(apiName)
+                }
+                observe(viewModel.page) { data ->
+                    if (data is Resource.Success) {
+                        populateCategoryChips(
+                            data.value.values.map { it.list.name }
+                        )
+                    }
                 }
                 observe(viewModel.availableWatchStatusTypes) { (checked, visible) ->
                     for ((chip, watch) in toggleList) {
