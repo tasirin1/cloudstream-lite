@@ -206,7 +206,9 @@ class EpisodeAdapter(
                     downloadButton.setStatus(status)
 
                     val name =
-                        if (item.name == null) "${episodeText.context.getString(R.string.episode)} ${item.episode}" else "${item.episode}. ${item.name}"
+                        // Audit-30 A#20: provider name unbounded
+                        // in a recycled row.
+                        if (item.name == null) "${episodeText.context.getString(R.string.episode)} ${item.episode}" else "${item.episode}. ${item.name.take(500)}"
                     episodeText.text =
                         name
                     episodeText.isSelected = true // is needed for text repeating
@@ -268,7 +270,9 @@ class EpisodeAdapter(
                     episodeRating.isGone = episodeRating.text.isNullOrBlank()
 
                     episodeDescript.apply {
-                        text = item.description.html()
+                        // Audit-30 A#20: html() re-parsed an
+                        // unbounded description on every bind.
+                        text = item.description?.take(4000).html()
                         isGone = text.isNullOrBlank()
 
                         // Audit-11 #10: reset the expansion —
@@ -308,7 +312,12 @@ class EpisodeAdapter(
                                 txt(
                                     R.string.episode_upcoming_format,
                                     secondsToReadable(
-                                        item.airDate.minus(unixTimeMS).div(1000).toInt(),
+                                        // Audit-30 A#20: far-future
+                                        // airDate overflowed Int.
+                                        item.airDate.minus(unixTimeMS)
+                                            .div(1000)
+                                            .coerceIn(0L, Int.MAX_VALUE.toLong())
+                                            .toInt(),
                                         ""
                                     )
                                 )
@@ -329,7 +338,10 @@ class EpisodeAdapter(
 
                     episodeRuntime.setText(
                         txt(
-                            item.runTime?.times(60L)?.toInt()?.let { secondsToReadable(it, "") }
+                            // Audit-30 A#20: runTime overflow.
+                            item.runTime?.takeIf { it in 0..100_000 }
+                                ?.times(60L)?.toInt()
+                                ?.let { secondsToReadable(it, "") }
                         )
                     )
 
@@ -402,7 +414,9 @@ class EpisodeAdapter(
                     downloadButton.setStatus(status)
 
                     val name =
-                        if (item.name == null) "${episodeText.context.getString(R.string.episode)} ${item.episode}" else "${item.episode}. ${item.name}"
+                        // Audit-30 A#20: provider name unbounded
+                        // in a recycled row.
+                        if (item.name == null) "${episodeText.context.getString(R.string.episode)} ${item.episode}" else "${item.episode}. ${item.name.take(500)}"
                     episodeText.text =
                         name
                     episodeText.isSelected = true // is needed for text repeating
