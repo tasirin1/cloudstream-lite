@@ -76,8 +76,10 @@ class AtomicMutableList<T> private constructor(
     private val mutableDelegate: MutableList<T>,
 ) : AtomicList<T>(mutableDelegate, owned = true), MutableList<T> {
 
+    constructor() : this(mutableListOf<T>())
+
     constructor(
-        mutableDelegate: MutableList<T> = mutableListOf(),
+        mutableDelegate: MutableList<T>,
     ) : this(mutableDelegate.toMutableList())
 
     override fun add(element: T): Boolean = synchronized(this) { mutableDelegate.add(element) }
