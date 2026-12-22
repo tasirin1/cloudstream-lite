@@ -1061,6 +1061,13 @@ suspend fun loadExtractor(
             }
         }
         // Playlist links carry url="" and item URLs instead.
+        // Audit-30 C#8: playlist/audio counts were
+        // unbounded — vetting (urlAllowed + a header fold
+        // per item) and the player's slice list walked
+        // however many items a hostile embed emitted.
+        if (link is ExtractorLinkPlayList &&
+            link.playlist.size > 1024
+        ) return@guardedCallback
         val allowed = if (link is ExtractorLinkPlayList) {
             link.playlist.isNotEmpty() &&
                 link.playlist.all { urlAllowed(it.url) }
@@ -1096,7 +1103,7 @@ suspend fun loadExtractor(
                 }
             }
         }
-        link.audioTracks = link.audioTracks.mapNotNull { track ->
+        link.audioTracks = link.audioTracks.take(64).mapNotNull { track ->
             val resolved = resolveSideUrl(track.url)
                 ?: return@mapNotNull null
             track.url = resolved
