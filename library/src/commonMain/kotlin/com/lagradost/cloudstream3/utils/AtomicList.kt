@@ -9,9 +9,20 @@ import kotlinx.atomicfu.locks.synchronized
  * For iteration, wrap block in [withLock] to hold the lock for the duration:
  *   list.withLock { list.forEach { ... } }
  */
-open class AtomicList<T>(
-    private val delegate: List<T> = emptyList(),
+open class AtomicList<T> internal constructor(
+    private val delegate: List<T>,
+    @Suppress("UNUSED_PARAMETER") owned: Boolean,
 ) : List<T>, SynchronizedObject() {
+
+    // Audit-30 C#5: the caller's list was aliased as the
+    // delegate, so mutating it afterwards changed this
+    // "thread-safe" list outside the lock (and could throw
+    // ConcurrentModificationException inside synchronized
+    // reads). The public constructor copies; the internal
+    // one is for AtomicMutableList, which passes a list it
+    // created and shares with the base on purpose.
+    constructor(delegate: List<T> = emptyList()) :
+        this(delegate.toList(), owned = true)
 
     fun <R> withLock(block: () -> R): R = synchronized(this) { block() }
 
@@ -61,9 +72,13 @@ open class AtomicList<T>(
     operator fun plus(elements: Collection<T>): AtomicList<T> = synchronized(this) { AtomicList(delegate + elements) }
 }
 
-class AtomicMutableList<T>(
-    private val mutableDelegate: MutableList<T> = mutableListOf(),
-) : AtomicList<T>(mutableDelegate), MutableList<T> {
+class AtomicMutableList<T> private constructor(
+    private val mutableDelegate: MutableList<T>,
+) : AtomicList<T>(mutableDelegate, owned = true), MutableList<T> {
+
+    constructor(
+        mutableDelegate: MutableList<T> = mutableListOf(),
+    ) : this(mutableDelegate.toMutableList())
 
     override fun add(element: T): Boolean = synchronized(this) { mutableDelegate.add(element) }
     override fun add(index: Int, element: T) = synchronized(this) { mutableDelegate.add(index, element) }
