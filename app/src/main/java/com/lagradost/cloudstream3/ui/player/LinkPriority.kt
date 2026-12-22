@@ -12,6 +12,10 @@ import kotlin.math.abs
  * never customised a profile.
  */
 internal fun getLinkPriority(linkData: ExtractorLink?): Int {
-    val target = linkData?.quality ?: return Qualities.Unknown.defaultPriority + 1
+    // Audit-30 A#21: quality is provider-supplied; an
+    // extreme value overflowed abs(it.value - target) and
+    // sorted the link as best quality.
+    val target = linkData?.quality?.coerceIn(0, 4320)
+        ?: return Qualities.Unknown.defaultPriority + 1
     return Qualities.entries.minBy { abs(it.value - target) }.defaultPriority + 1
 }
