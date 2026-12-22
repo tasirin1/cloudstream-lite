@@ -138,6 +138,16 @@ object DownloadQueueManager {
                         getDownloadResumePackage(context, id)?.toWrapper()
                             ?: getDownloadQueuePackage(context, id)
                     }
+                    // Audit-30 B3: a corrupt both-null wrapper
+                    // merged from the resume store popped into
+                    // an instance that started nothing and
+                    // never reached a terminal flag — a zombie
+                    // holding a concurrency slot (the queue
+                    // loader already filters these, Audit-29
+                    // B#26; this merge path did not).
+                    .filter {
+                        it.resumePackage != null || it.downloadItem != null
+                    }
                     // Audit-15 #2: also skip wrappers whose
                     // episode already has a live instance —
                     // currentDownloads only covers downloads

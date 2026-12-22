@@ -4003,6 +4003,10 @@ object VideoDownloadManager {
                         ),
                         downloadQueueWrapper.downloadItem.subs
                     )
+                } else {
+                    // Audit-30 B3: both-null wrapper — fail
+                    // terminally instead of holding the slot.
+                    isFailed = true
                 }
             }
         }
