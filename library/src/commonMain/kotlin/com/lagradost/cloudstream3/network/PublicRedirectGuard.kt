@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.network
 
 import com.lagradost.cloudstream3.InternalAPI
 import com.lagradost.cloudstream3.extractors.helper.isPublicHttpUrl
+import com.lagradost.cloudstream3.extractors.helper.headersForTarget
 import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.IOException
@@ -39,7 +40,7 @@ class PublicRedirectGuardInterceptor(
     private val networkPass: Boolean,
 ) : Interceptor {
 
-    private class Origin(val isPublic: Boolean)
+    private class Origin(val isPublic: Boolean, val url: String)
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -47,7 +48,10 @@ class PublicRedirectGuardInterceptor(
             if (request.tag(Origin::class.java) != null) {
                 return chain.proceed(request)
             }
-            val origin = Origin(isPublicHttpUrl(request.url.toString()))
+            val origin = Origin(
+                isPublicHttpUrl(request.url.toString()),
+                request.url.toString(),
+            )
             return chain.proceed(
                 request.newBuilder().tag(Origin::class.java, origin).build()
             )
@@ -60,6 +64,28 @@ class PublicRedirectGuardInterceptor(
                 "Redirect from a public host to a non-public " +
                     "host blocked: ${request.url.host}"
             )
+        }
+        // Audit-30 C#3: OkHttp strips Authorization on a
+        // cross-host redirect, but a manually-set Cookie /
+        // token header rode along to whatever public host
+        // the redirect named. Strip credential headers
+        // whenever a hop leaves the origin they were minted
+        // for (headersForTarget also covers port changes
+        // and https -> http downgrades). Referer/User-Agent
+        // stay, as CDNs require them cross-host.
+        if (origin != null) {
+            val headers = request.headers.toMultimap()
+                .mapValues { it.value.joinToString(", ") }
+            val kept = headersForTarget(
+                headers, origin.url, request.url.toString()
+            )
+            if (kept.size != headers.size) {
+                val builder = request.newBuilder()
+                headers.keys.forEach { name ->
+                    if (name !in kept) builder.removeHeader(name)
+                }
+                return chain.proceed(builder.build())
+            }
         }
         return chain.proceed(request)
     }
