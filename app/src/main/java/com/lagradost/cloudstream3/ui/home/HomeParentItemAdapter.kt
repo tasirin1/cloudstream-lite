@@ -149,24 +149,48 @@ open class ParentItemAdapter(
                 }
             }
 
+            var gridSpan = 0
             if (gridMode) {
-                // Full grid: span from screen width and
-                // the fixed poster card width, nested
-                // scroll off so the parent list scrolls
-                // (and pages) as one surface.
+                // Audit-30 #2 (F2): the grid used to be
+                // wrap_content inside the wrap_content
+                // parent list, so RecyclerView auto-measure
+                // bound EVERY poster (Coil loads included)
+                // and nothing ever recycled — a hard STB
+                // regression as pages appended. Bound the
+                // grid to one viewport (minus the shelf
+                // title) and let it scroll internally:
+                // only visible posters bind, holders
+                // recycle, and the scroll listener below
+                // pages near the end. Nested scrolling
+                // stays on so the header still scrolls
+                // away first on touch.
                 val posterWidth = if (info.isHorizontalImages) {
                     HomeChildItemAdapter.maxPosterSize
                 } else HomeChildItemAdapter.minPosterSize
-                val span = if (posterWidth > 0) {
-                    (homeChildRecyclerview.resources.displayMetrics.widthPixels /
-                        (posterWidth + 16)).coerceIn(2, 10)
+                val availableWidth = homeChildRecyclerview.width.takeIf { it > 0 }
+                    ?: (homeChildRecyclerview.resources.displayMetrics.widthPixels -
+                        ((homeChildRecyclerview.layoutParams as? ViewGroup.MarginLayoutParams)
+                            ?.let { it.marginStart + it.marginEnd } ?: 0))
+                gridSpan = if (posterWidth > 0) {
+                    (availableWidth / (posterWidth + 16)).coerceIn(2, 10)
                 } else 3
                 val current = homeChildRecyclerview.layoutManager
-                if (current !is GridLayoutManager || current.spanCount != span) {
+                if (current !is GridLayoutManager || current.spanCount != gridSpan) {
                     homeChildRecyclerview.layoutManager =
-                        GridLayoutManager(homeChildRecyclerview.context, span)
+                        GridLayoutManager(homeChildRecyclerview.context, gridSpan)
                 }
-                homeChildRecyclerview.isNestedScrollingEnabled = false
+                val viewportHeight =
+                    ((binding.root.parent as? RecyclerView)?.height ?: 0)
+                        .takeIf { it > 0 }
+                        ?: homeChildRecyclerview.resources.displayMetrics.heightPixels
+                val titleHeight = homeChildMoreInfo.height.takeIf { it > 0 }
+                    ?: (48 * homeChildRecyclerview.resources.displayMetrics.density).toInt()
+                val gridHeight = (viewportHeight - titleHeight).coerceAtLeast(1)
+                if (homeChildRecyclerview.layoutParams.height != gridHeight) {
+                    homeChildRecyclerview.layoutParams =
+                        homeChildRecyclerview.layoutParams.apply { height = gridHeight }
+                }
+                homeChildRecyclerview.isNestedScrollingEnabled = true
                 homeChildRecyclerview.nextFocusLeftId = startFocus
             } else {
                 homeChildRecyclerview.setLinearListLayout(
@@ -197,28 +221,69 @@ open class ParentItemAdapter(
             // has no other scroll listeners, so clearing first
             // keeps exactly the newest bind's listener.
             homeChildRecyclerview.clearOnScrollListeners()
-            homeChildRecyclerview.addOnScrollListener(object :
-                RecyclerView.OnScrollListener() {
-                var expandCount = 0
+            val gridScrollListener = object : RecyclerView.OnScrollListener() {
+                var expandCount = -1
+                var lastExpandAttempt = 0L
                 val name = item.list.name
+                val span = gridSpan
+
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    super.onScrolled(recyclerView, dx, dy)
+                    // D-pad focus moves scroll without a
+                    // scroll-state change on TV.
+                    if (span > 0) maybeExpand(recyclerView)
+                }
 
                 override fun onScrollStateChanged(
                     recyclerView: RecyclerView,
                     newState: Int
                 ) {
                     super.onScrollStateChanged(recyclerView, newState)
+                    maybeExpand(recyclerView)
+                }
 
+                fun maybeExpand(recyclerView: RecyclerView) {
                     val adapter = recyclerView.adapter
                     if (adapter !is HomeChildItemAdapter) return
-
                     val count = adapter.itemCount
-                    val hasNext = adapter.hasNext
-                    if (!recyclerView.isRecyclerScrollable() && hasNext && expandCount != count) {
+                    if (!adapter.hasNext || count == 0) return
+                    val nearEnd = if (span > 0) {
+                        val lastVisible =
+                            (recyclerView.layoutManager as? GridLayoutManager)
+                                ?.findLastVisibleItemPosition()
+                                ?: RecyclerView.NO_POSITION
+                        lastVisible != RecyclerView.NO_POSITION &&
+                            lastVisible >= count - span * 2
+                    } else {
+                        !recyclerView.isRecyclerScrollable()
+                    }
+                    // Audit-30 #2: a failed expand leaves the
+                    // count unchanged; allow a retry on a
+                    // later scroll instead of locking paging
+                    // for this bind, but throttle repeats.
+                    val now = System.currentTimeMillis()
+                    if (nearEnd && (expandCount != count ||
+                            now - lastExpandAttempt > 2_000)
+                    ) {
                         expandCount = count
+                        lastExpandAttempt = now
                         expandCallback?.invoke(name)
                     }
                 }
-            })
+            }
+            homeChildRecyclerview.addOnScrollListener(gridScrollListener)
+            if (gridMode) {
+                // First page may not fill the bounded grid:
+                // page right away instead of waiting for a
+                // scroll that can never happen.
+                homeChildRecyclerview.post {
+                    if (homeChildRecyclerview.height > 0 &&
+                        !homeChildRecyclerview.canScrollVertically(1)
+                    ) {
+                        gridScrollListener.maybeExpand(homeChildRecyclerview)
+                    }
+                }
+            }
 
             if (isLayout(PHONE or EMULATOR)) {
                 homeChildMoreInfo.setOnClickListener {

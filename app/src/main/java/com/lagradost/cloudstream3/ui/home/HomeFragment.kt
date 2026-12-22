@@ -653,26 +653,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     // All cached category rows from the last page
     // emission; only the active category is submitted.
     private var homeRowsAll: List<HomeViewModel.ExpandableHomepageList> = emptyList()
-    private var lastGridExpandAttempt = 0L
-    private var lastGridExpandSize = -1
-
-    // Active-category grid paging: fetch the next page
-    // when the parent list cannot scroll further (the
-    // grid itself is nested/non-scrolling). Size +
-    // time throttle keeps a failing expand from
-    // looping; a scroll retries after the pause.
-    private fun maybeExpandActiveGrid(recycler: RecyclerView) {
-        val activeRow = homeRowsFull.firstOrNull() ?: return
-        if (!activeRow.hasNext) return
-        if (recycler.canScrollVertically(1)) return
-        val now = System.currentTimeMillis()
-        val size = activeRow.list.list.size
-        if (size == lastGridExpandSize && now - lastGridExpandAttempt <= 2_000) return
-        lastGridExpandAttempt = now
-        lastGridExpandSize = size
-        homeViewModel.expand(activeRow.list.name)
-    }
-
     private var homeRowsRevealed = HOME_INITIAL_ROWS_TV
     private var homeRowsRevealPending = false
     // Audit-26 #81: signature of the last submitted rows;
@@ -743,9 +723,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         ) {
             homeRowsRevealPending = false
             ensureHomeRowsFillScreen(recycler)
-            // First page may not fill the screen: page
-            // the active grid right away.
-            recycler.post { maybeExpandActiveGrid(recycler) }
         }
     }
 
@@ -909,7 +886,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                             revealMoreHomeRows(recyclerView)
                         }
                     }
-                    maybeExpandActiveGrid(recyclerView)
                     if (isLayout(PHONE)) {
                         // Fab is only relevant to Phone
                         if (dy > 0) { //check for scroll down
