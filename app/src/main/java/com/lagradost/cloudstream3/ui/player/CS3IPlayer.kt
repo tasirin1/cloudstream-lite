@@ -911,6 +911,33 @@ class CS3IPlayer : IPlayer {
                 java.util.WeakHashMap<Interceptor, okhttp3.OkHttpClient>()
             )
 
+        // Audit-30 A#15: provider headers went to OkHttp
+        // verbatim — one value with CRLF (or a key with a
+        // colon/control char) made every request throw
+        // IllegalArgumentException and playback never
+        // started, with no hint which header. Drop invalid
+        // entries, cap count/sizes.
+        private fun sanitizeHeaders(
+            headers: Map<String, String>?,
+        ): Map<String, String> {
+            if (headers.isNullOrEmpty()) return emptyMap()
+            val out = LinkedHashMap<String, String>()
+            for ((key, value) in headers) {
+                if (out.size >= 64) break
+                if (key.isBlank() || key.length > 128) continue
+                if (key.any { it <= ' ' || it == ':' || it == '\u007F' }) {
+                    continue
+                }
+                if (value.length > 8192) continue
+                if (value.any {
+                        (it < ' ' && it != '\t') || it == '\u007F'
+                    }
+                ) continue
+                out[key] = value
+            }
+            return out
+        }
+
         /// Create a small factory for small things, no cache
         private fun createOnlineSource(
             headers: Map<String, String>?,
@@ -929,8 +956,9 @@ class CS3IPlayer : IPlayer {
             }
             val source = OkHttpDataSource.Factory(client).setUserAgent(USER_AGENT)
 
-            if (!headers.isNullOrEmpty()) {
-                source.setDefaultRequestProperties(headers)
+            val cleanHeaders = sanitizeHeaders(headers)
+            if (cleanHeaders.isNotEmpty()) {
+                source.setDefaultRequestProperties(cleanHeaders)
             }
             // Audit-28 #2: see PublicOriginGuardedDataSource.
             return source.guardedForPublicOrigin(originPublic)
@@ -953,9 +981,9 @@ class CS3IPlayer : IPlayer {
             link: ExtractorLink,
             interceptor: Interceptor?,
         ): HttpDataSource.Factory {
-            val userAgent = link.headers.entries.find {
+            val userAgent = sanitizeHeaders(link.headers).entries.find {
                 it.key.equals("User-Agent", ignoreCase = true)
-            }?.value ?: USER_AGENT
+            }?.value?.takeIf { it.isNotBlank() } ?: USER_AGENT
 
             // Slim #5: every path plays through OkHttp, whose
             // client carries PublicRedirectGuardInterceptor —
@@ -985,7 +1013,7 @@ class CS3IPlayer : IPlayer {
             // These are extra headers the browser like to insert, not sure if we want to include them
             // for WIDEVINE/drm as well? Do that if someone gets 404 and creates an issue.
             val headers =
-                refererMap + link.headers // Adds the headers from the provider, e.g Authorization
+                sanitizeHeaders(refererMap + link.headers)
 
             return source.apply {
                 setDefaultRequestProperties(headers)
@@ -1086,7 +1114,13 @@ class CS3IPlayer : IPlayer {
             trackSelector.parameters = trackSelector.buildUponParameters()
                 // This will not force higher quality videos to fail
                 // but will make the m3u8 pick the correct preferred
-                .setMaxVideoSize(Int.MAX_VALUE, maxVideoHeight ?: Int.MAX_VALUE)
+                // Audit-30 A#15: a corrupted/negative pref
+                // height reached setMaxVideoSize unchecked.
+                .setMaxVideoSize(
+                    Int.MAX_VALUE,
+                    maxVideoHeight?.takeIf { it > 0 }
+                        ?.coerceAtMost(4320) ?: Int.MAX_VALUE
+                )
                 .setPreferredAudioLanguage(null)
                 .build()
             return trackSelector
