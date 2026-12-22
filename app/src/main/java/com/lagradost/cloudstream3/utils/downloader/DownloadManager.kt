@@ -1665,7 +1665,16 @@ object VideoDownloadManager {
         // while serving GET fine, so a failed HEAD falls back
         // to the GET range probe below instead of failing.
         val headOk = headRequest.code in 200..299
+        // Audit-30 B1: the HEAD body was never closed, so
+        // every download attempt (and every mirror retry)
+        // held its connection out of the pool until GC.
+        // Snapshot the headers we need, then close at once.
+        val headAcceptRanges = headRequest.headers["Accept-Ranges"]
+        val headValidator = headRequest.headers["ETag"]
+            ?: headRequest.headers["Last-Modified"]
+        val headContentType = headRequest.headers["Content-Type"]
         var contentLength = if (headOk) headRequest.size else null
+        runCatching { headRequest.body.close() }
         if (contentLength != null && contentLength <= 0) contentLength = null
         var probeValidator: String? = null
         var probeContentType: String? = null
@@ -1677,13 +1686,13 @@ object VideoDownloadManager {
                 probeContentType = contentType
             }
             // server has stated it has no support
-            headRequest.headers["Accept-Ranges"]?.lowercase()?.trim() == "none" -> false
+            headAcceptRanges?.lowercase()?.trim() == "none" -> false
             // server has stated it has support
-            headRequest.headers["Accept-Ranges"]?.lowercase()?.trim() == "bytes" -> true
+            headAcceptRanges?.lowercase()?.trim() == "bytes" -> true
             // if null or undefined (as bytes is the only range unit formally defined)
             // If the get request returns partial content we support range
             else -> {
-                headRequest.headers["Accept-Ranges"]?.let { range ->
+                headAcceptRanges?.let { range ->
                     Log.v(TAG, "Unknown Accept-Ranges tag: $range")
                 }
                 probeRangeSupport(url, headers, referer, contentLength) { length, validator, contentType ->
@@ -1773,11 +1782,10 @@ object VideoDownloadManager {
             // and the resume content check never fired. The
             // probe is the actual ranged response — prefer it.
             contentValidator = probeValidator ?: if (headOk) {
-                headRequest.headers["ETag"]
-                    ?: headRequest.headers["Last-Modified"]
+                headValidator
             } else null,
             contentType = if (headOk) {
-                headRequest.headers["Content-Type"] ?: probeContentType
+                headContentType ?: probeContentType
             } else probeContentType
         )
     }
