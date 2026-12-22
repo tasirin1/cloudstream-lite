@@ -1156,7 +1156,16 @@ class CS3IPlayer : IPlayer {
     private fun ExoPlayer.seekTime(time: Long, source: PlayerEventSource) {
         if (isMediaSeekable) {
             val duration = contentDuration
-            val raw = currentPosition + time
+            // Audit-30 A#10: currentPosition + time can
+            // overflow for an absurd seek delta and wrap
+            // negative, seeking to 0 instead of the end.
+            val raw = if (time > 0 && currentPosition > Long.MAX_VALUE - time) {
+                Long.MAX_VALUE
+            } else if (time < 0 && currentPosition < Long.MIN_VALUE - time) {
+                Long.MIN_VALUE
+            } else {
+                currentPosition + time
+            }
             val target = if (duration > 0L) raw.coerceIn(0L, duration)
             else raw.coerceAtLeast(0L)
             updatedTime(target, source)
@@ -1509,7 +1518,12 @@ class CS3IPlayer : IPlayer {
                             if (videoBufferMs <= 0) {
                                 30000
                             } else {
-                                videoBufferMs.toInt()
+                                // Audit-30 A#10: a corrupt/huge
+                                // pref wrapped to a negative
+                                // buffer and DefaultLoadControl
+                                // threw during player build.
+                                videoBufferMs.coerceAtMost(600_000L)
+                                    .toInt()
                             },
                             DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
                             DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
