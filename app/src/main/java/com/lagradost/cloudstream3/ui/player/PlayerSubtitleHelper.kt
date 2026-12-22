@@ -120,14 +120,25 @@ class PlayerSubtitleHelper {
         }
 
         fun getSubtitleData(subtitleFile: SubtitleFile): SubtitleData {
+            // Audit-30 A#22: provider lang/headers entered
+            // state unbounded (name is rendered, headers are
+            // retained per subtitle in caches).
             return SubtitleData(
-                originalName = subtitleFile.lang,
+                originalName = subtitleFile.lang.take(200),
                 nameSuffix = "",
                 url = subtitleFile.url,
                 origin = SubtitleOrigin.URL,
                 mimeType = subtitleFile.url.toSubtitleMimeType(),
-                headers = subtitleFile.headers ?: emptyMap(),
-                languageCode = subtitleFile.langTag ?: subtitleFile.lang
+                headers = subtitleFile.headers
+                    ?.entries?.take(64)
+                    ?.filter {
+                        it.key.length <= 128 &&
+                            it.value.length <= 8192
+                    }
+                    ?.associate { it.key to it.value }
+                    ?: emptyMap(),
+                languageCode = (subtitleFile.langTag
+                    ?: subtitleFile.lang).take(64)
             )
         }
     }
