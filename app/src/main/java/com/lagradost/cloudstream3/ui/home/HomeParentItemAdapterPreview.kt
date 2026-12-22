@@ -5,6 +5,7 @@ import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.view.isGone
@@ -370,31 +371,94 @@ class HomeParentItemAdapterPreview(
         // one row of shelf categories, no hero feed.
         // Chips are focusable buttons, so D-pad walks
         // them left/right and down into the shelves.
-        private fun makeChip(group: ChipGroup, text: String, checked: Boolean, onClick: () -> Unit) {
+        private fun makeChip(
+            group: ChipGroup,
+            text: String,
+            checked: Boolean,
+            onClick: () -> Unit
+        ): Chip {
             val chip = Chip(group.context).apply {
                 this.text = text
+                tag = text
                 isCheckable = true
                 isChecked = checked
                 isFocusable = true
-                setOnClickListener { onClick() }
+                setOnClickListener {
+                    // Single-active rows: clear siblings now
+                    // so two chips never read checked while
+                    // the switch loads; a failed switch
+                    // re-posts the old active value and the
+                    // in-place update below restores it.
+                    for (i in 0 until group.childCount) {
+                        (group.getChildAt(i) as? Chip)?.isChecked =
+                            group.getChildAt(i) === this
+                    }
+                    onClick()
+                }
             }
             group.addView(chip)
+            return chip
+        }
+
+        // Audit-30 #3 (E2/F5): the checked name used to be
+        // part of the rebuild signature, so every provider/
+        // category switch removeAllViews()-ed the chip row
+        // and destroyed the D-pad-focused chip — focus fell
+        // out of the header entirely. Rebuild only when the
+        // name list itself changes (restoring focus to the
+        // same chip), otherwise update checked in place.
+        private fun populateChips(
+            group: ChipGroup,
+            names: List<String>,
+            checkedName: String?,
+            onClick: (String) -> Unit
+        ) {
+            val existing = (0 until group.childCount)
+                .mapNotNull { group.getChildAt(it) as? Chip }
+            if (existing.map { it.tag as? String } == names) {
+                for (chip in existing) {
+                    chip.isChecked = chip.tag == checkedName
+                }
+                group.isGone = names.isEmpty()
+                return
+            }
+            val focusedChip = existing.firstOrNull { it.hasFocus() }
+            val focusedName = focusedChip?.tag as? String
+            val focusedIndex = focusedChip?.let { existing.indexOf(it) } ?: -1
+            group.removeAllViews()
+            val chips = names.map { name ->
+                makeChip(group, name, name == checkedName) { onClick(name) }
+            }
+            group.isGone = names.isEmpty()
+            val target = chips.firstOrNull { it.tag == focusedName }
+                ?: if (focusedIndex >= 0 && chips.isNotEmpty()) {
+                    chips[focusedIndex.coerceIn(0, chips.lastIndex)]
+                } else {
+                    chips.firstOrNull { it.isChecked }
+                }
+            target?.post {
+                if (focusedIndex >= 0 && target.isAttachedToWindow) {
+                    target.requestFocus()
+                }
+                // Keep the checked/focused chip on screen
+                // when a long row rebuilds off-screen.
+                (group.parent as? HorizontalScrollView)?.smoothScrollTo(
+                    (target.left - group.paddingStart).coerceAtLeast(0), 0
+                )
+            }
         }
 
         private fun populateProviderChips(currentApi: String?) {
             val group = itemView.findViewById<ChipGroup>(R.id.home_provider_chips)
                 ?: return
             val providers = group.context.filterProviderByPreferredMedia()
-            val signature = providers.joinToString("|") { it.name } + "#" + currentApi
-            if (group.tag == signature) return
-            group.tag = signature
-            group.removeAllViews()
-            for (api in providers) {
-                makeChip(group, api.name, api.name == currentApi) {
-                    viewModel.loadAndCancel(api.name, forceReload = true, fromUI = true)
-                }
+            populateChips(
+                group,
+                providers.map { it.name },
+                currentApi
+            ) { name ->
+                viewModel.loadAndCancel(name, forceReload = true, fromUI = true)
             }
-            group.isGone = providers.isEmpty()
         }
 
         private var categoryChipNames: List<String> = emptyList()
@@ -404,16 +468,9 @@ class HomeParentItemAdapterPreview(
             val group = itemView.findViewById<ChipGroup>(R.id.home_category_chips)
                 ?: return
             val clean = categoryChipNames.filter { it.isNotBlank() }.distinct()
-            val signature = clean.joinToString("|") + "#" + activeCategoryName
-            if (group.tag == signature) return
-            group.tag = signature
-            group.removeAllViews()
-            for (name in clean) {
-                makeChip(group, name, name == activeCategoryName) {
-                    categoryClickCallback(name)
-                }
+            populateChips(group, clean, activeCategoryName) { name ->
+                categoryClickCallback(name)
             }
-            group.isGone = clean.isEmpty()
         }
 
         // Audit-30 #1 (E1/F1): the shared View.observe()
