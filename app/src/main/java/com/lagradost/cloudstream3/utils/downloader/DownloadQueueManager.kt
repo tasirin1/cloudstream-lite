@@ -185,8 +185,13 @@ object DownloadQueueManager {
             }
 
             // Make sure the download buttons display a pending status
+            // Audit-30 B5: a queued twin of an ACTIVE download
+            // (legacy/restored queue) repainted it IsPending,
+            // hiding the live progress state.
             newQueue.forEach { obj ->
-                setQueueStatus(obj.id, VideoDownloadManager.DownloadType.IsPending)
+                if (!obj.isCurrentlyDownloading()) {
+                    setQueueStatus(obj.id, VideoDownloadManager.DownloadType.IsPending)
+                }
             }
 
             if (newQueue.any()) {
@@ -211,16 +216,26 @@ object DownloadQueueManager {
         // and signed URLs landed in logcat. Log the id only.
         Log.d(TAG, "Download added to queue: ${downloadQueueWrapper.id}")
         // Audit-27 #10: check+enqueue atomic vs pop+register.
-        val newQueue = synchronized(queueStateLock) {
+        // Audit-30 B5: reassign on every CAS retry (see
+        // popQueue). Returning true for a queued twin of an
+        // ACTIVE download made addToQueue repaint it
+        // IsPending over the live IsDownloading status.
+        var accepted = false
+        synchronized(queueStateLock) {
             _queue.updateAndGet { localQueue ->
             // Do not add the same episode twice
-            if (downloadQueueWrapper.isCurrentlyDownloading() || localQueue.any { it.id == downloadQueueWrapper.id }) {
+            if (downloadQueueWrapper.isCurrentlyDownloading()) {
+                accepted = false
+                return@updateAndGet localQueue
+            }
+            accepted = true
+            if (localQueue.any { it.id == downloadQueueWrapper.id }) {
                 return@updateAndGet localQueue
             }
             localQueue + downloadQueueWrapper
             }
         }
-        return newQueue.any { it.id == downloadQueueWrapper.id }
+        return accepted
     }
 
     /** Removes all objects with the same id from the internal persistent queue */
