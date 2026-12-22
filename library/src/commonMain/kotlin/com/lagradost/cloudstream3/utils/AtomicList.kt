@@ -74,13 +74,14 @@ open class AtomicList<T> internal constructor(
 
 class AtomicMutableList<T> private constructor(
     private val mutableDelegate: MutableList<T>,
+    @Suppress("UNUSED_PARAMETER") owned: Boolean,
 ) : AtomicList<T>(mutableDelegate, owned = true), MutableList<T> {
 
-    constructor() : this(mutableListOf<T>())
+    constructor() : this(mutableListOf<T>(), owned = true)
 
     constructor(
         mutableDelegate: MutableList<T>,
-    ) : this(mutableDelegate.toMutableList())
+    ) : this(mutableDelegate.toMutableList(), owned = true)
 
     override fun add(element: T): Boolean = synchronized(this) { mutableDelegate.add(element) }
     override fun add(index: Int, element: T) = synchronized(this) { mutableDelegate.add(index, element) }
