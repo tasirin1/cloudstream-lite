@@ -379,9 +379,24 @@ class HomeViewModel : ViewModel() {
                 _page.postValue(Resource.Success(expandableSnapshot()))
                 return@ioSafe
             }
-            val currentRepo = repo ?: return@ioSafe
+            // Audit-30 #6: every dead end below re-posts
+            // the still-active category so the chip row
+            // unchecks the tapped chip (it checks itself
+            // optimistically on tap) instead of leaving
+            // two chips checked over the old shelf.
+            fun resyncChips() {
+                if (generation == homeLoadIndex &&
+                    selectGeneration == selectIndex
+                ) {
+                    _activeCategory.postValue(_activeCategory.value)
+                }
+            }
+            val currentRepo = repo ?: run { resyncChips(); return@ioSafe }
             val sectionIndex = currentRepo.mainPage.indexOfFirst { it.name == name }
-            if (sectionIndex < 0) return@ioSafe
+            if (sectionIndex < 0) {
+                resyncChips()
+                return@ioSafe
+            }
             currentRepo.waitForHomeDelay()
             if (generation != homeLoadIndex ||
                 selectGeneration != selectIndex
@@ -391,7 +406,7 @@ class HomeViewModel : ViewModel() {
                 selectGeneration != selectIndex
             ) return@ioSafe
             if (data is Resource.Success) {
-                var activeName: String? = null
+                var foundRequested = false
                 data.value.forEach { home ->
                     home?.items?.forEach { list ->
                         val filteredList =
@@ -402,19 +417,26 @@ class HomeViewModel : ViewModel() {
                                 list = CopyOnWriteArrayList(filteredList.list)
                             ), 1, home.hasNext
                         )
-                        if (list.name == name || activeName == null) {
-                            activeName = list.name
-                        }
+                        if (list.name == name) foundRequested = true
                     }
                 }
-                val chosen = activeName
-                if (chosen != null) {
-                    _activeCategory.postValue(chosen)
+                // Audit-30 #6: only the tapped category may
+                // become active. An empty/renamed response
+                // used to activate the first other shelf in
+                // the payload, showing one category's
+                // posters under another category's chip.
+                // Other shelves are still cached above.
+                if (foundRequested) {
+                    _activeCategory.postValue(name)
                     _page.postValue(Resource.Success(expandableSnapshot()))
+                } else {
+                    resyncChips()
                 }
+            } else {
+                // On failure keep the previous active
+                // category on screen; tapping again retries.
+                resyncChips()
             }
-            // On failure keep the previous active category
-            // on screen; tapping the chip again retries.
         }
     }
 
