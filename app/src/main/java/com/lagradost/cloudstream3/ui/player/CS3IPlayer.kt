@@ -645,8 +645,14 @@ class CS3IPlayer : IPlayer {
     private var currentSubtitleOffset: Long = 0
 
     override fun setSubtitleOffset(offset: Long) {
-        currentSubtitleOffset = offset
-        CustomDecoder.subtitleOffset = offset
+        // Audit-30 A#9: the offset is typed by hand in the
+        // offset dialog; an absurd value overflowed
+        // subtitleOffset * 1000 in the decoder and wrapped
+        // cue times to the opposite direction. Ten minutes
+        // is beyond any real subtitle drift.
+        val safeOffset = offset.coerceIn(-600_000L, 600_000L)
+        currentSubtitleOffset = safeOffset
+        CustomDecoder.subtitleOffset = safeOffset
         if (currentTextRenderer?.state == STATE_ENABLED || currentTextRenderer?.state == STATE_STARTED) {
             exoPlayer?.currentPosition?.also { pos ->
                 // This seems to properly refresh all subtitles
