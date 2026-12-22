@@ -13,6 +13,12 @@ object SubtitleUtils {
         ".ttml", ".sbv", ".dfxp"
     )
 
+    private val EPISODE_MARKER_REGEX = Regex(
+        "(?i)(?:^|[^a-z0-9])(?:s\\d{1,3}[ ._-]*e\\d{1,4}|e\\d{1,4}|" +
+            "ep(?:isode)?[ ._-]*\\d{1,4}|season[ ._-]*\\d{1,3})" +
+            "(?:$|[^a-z0-9])"
+    )
+
     fun deleteMatchingSubtitles(context: Context, info: DownloadObjects.DownloadedFileInfo) {
         val cleanDisplay = cleanDisplayName(info.displayName)
 
@@ -58,7 +64,24 @@ object SubtitleUtils {
             (cleanedName.length == cleanDisplay.length ||
                 !cleanedName[cleanDisplay.length].isLetterOrDigit())
 
-        return hasValidExtension && isNotDisplayName && startsWithCleanDisplay
+        // Audit-30 A#1: the boundary check alone still let a
+        // short display name claim other episodes' subtitles:
+        // deleting "Show.mp4" (or "Show S1.mp4") matched
+        // "Show S1 E2 English.srt" / "Show E2 English.srt"
+        // because the remainder starts with a separator. The
+        // remainder of a genuine subtitle is a language/forced
+        // suffix (" English", ".en", " SDH"); if it carries an
+        // episode/season marker of its own it belongs to a
+        // different episode than the display name, whose own
+        // marker (if any) is already inside cleanDisplay.
+        val remainder = if (startsWithCleanDisplay) {
+            cleanedName.substring(cleanDisplay.length)
+        } else ""
+        val remainderHasEpisodeMarker =
+            EPISODE_MARKER_REGEX.containsMatchIn(remainder)
+
+        return hasValidExtension && isNotDisplayName &&
+            startsWithCleanDisplay && !remainderHasEpisodeMarker
     }
 
     fun cleanDisplayName(name: String): String {
