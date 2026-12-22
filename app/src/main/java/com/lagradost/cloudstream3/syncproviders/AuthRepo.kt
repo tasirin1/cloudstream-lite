@@ -111,13 +111,29 @@ abstract class AuthRepo(open val api: AuthAPI) {
                 // during the refresh network call used to
                 // hand the old profile's fresh token to the
                 // operation anyway, undoing D#4.
-                refreshUser(newAuth, profile, generation)
+                // Audit-30 D2: a logout landing during the
+                // refresh removed the account; handing the
+                // freshly rotated token to the caller anyway
+                // kept a logged-out session alive.
+                if (!refreshUser(newAuth, profile, generation)) {
+                    return@withLock null
+                }
                 if (DataStoreHelper.currentAccount != profile ||
                     AccountManager.profileGeneration(profile) != generation
                 ) {
                     return@withLock null
                 }
                 return@withLock newAuth
+            }
+            // Audit-30 D2: same final re-check as the
+            // refreshed path — a profile switch after the
+            // authData() read must not hand this profile's
+            // token to an operation now running under
+            // another profile.
+            if (DataStoreHelper.currentAccount != profile ||
+                AccountManager.profileGeneration(profile) != generation
+            ) {
+                return@withLock null
             }
             return@withLock data
         }
@@ -212,19 +228,29 @@ abstract class AuthRepo(open val api: AuthAPI) {
         }
     }
 
+    /** Returns false when the account no longer exists
+     * (logged out / profile purged) so callers do not use
+     * the refreshed token. */
     fun refreshUser(
         newAuth: AuthData,
         profile: String = DataStoreHelper.currentAccount,
         generation: Int = AccountManager.profileGeneration(profile)
-    ) {
+    ): Boolean {
         // Audit-10 #4: same write lock as logout/setupLogin.
-        synchronized(AccountManager.accountsWriteLock) {
+        return synchronized(AccountManager.accountsWriteLock) {
             // Audit-27: see logout — a refresh landing after
             // its profile was purged must not resurrect it.
             if (AccountManager.profileGeneration(profile) != generation) {
-                return
+                return@synchronized false
             }
             val currentAccounts = AccountManager.accountsForProfile(idPrefix, profile)
+            if (currentAccounts.none {
+                    it.user.id == newAuth.user.id &&
+                        it.user.name == newAuth.user.name
+                }
+            ) {
+                return@synchronized false
+            }
             val newAccounts = currentAccounts.map {
                 // Audit-13 #26: (id, name), see logout above —
                 // an id-only match let a token refresh overwrite
@@ -236,6 +262,7 @@ abstract class AuthRepo(open val api: AuthAPI) {
                 }
             }.toTypedArray()
             AccountManager.updateAccounts(idPrefix, newAccounts, profile)
+            true
         }
     }
 
@@ -253,8 +280,16 @@ abstract class AuthRepo(open val api: AuthAPI) {
                 // ids, an id-only firstOrNull could pin the
                 // WRONG colliding account forever.
                 val name = AccountManager.cachedAccountNames[idPrefix]
-                accounts?.firstOrNull { data -> data.user.id == id && (name == null || data.user.name == name) }
-                    ?: accounts?.firstOrNull { data -> data.user.id == id }
+                // Audit-30 D2: with a stored selection name,
+                // the id-only fallback pinned a DIFFERENT
+                // hashCode-colliding account when the selected
+                // one was gone — its token was then used as
+                // the selected account. No (id, name) match
+                // means logged out, never a substitute.
+                accounts?.firstOrNull { data ->
+                    data.user.id == id &&
+                        (name == null || data.user.name == name)
+                }
             }
         }
     }
