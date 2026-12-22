@@ -129,43 +129,87 @@ abstract class AccountManager {
         // orphaning every ciphertext made with it.
         private val tokenKeyLock = Any()
 
+        private fun generateTokenKey(): javax.crypto.SecretKey {
+            val generator = javax.crypto.KeyGenerator
+                .getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            generator.init(
+                android.security.keystore.KeyGenParameterSpec.Builder(
+                    TOKEN_KEY_ALIAS,
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                        android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+                ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(
+                        android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE
+                    )
+                    .build()
+            )
+            return generator.generateKey()
+        }
+
         private fun tokenKey(): javax.crypto.SecretKey? = runCatching {
             val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore")
                 .apply { load(null) }
-            (keyStore.getEntry(TOKEN_KEY_ALIAS, null) as?
-                java.security.KeyStore.SecretKeyEntry)?.secretKey ?: synchronized(tokenKeyLock) {
+            // Audit-30 D3: a permanently invalidated key
+            // (lock-screen change) made getEntry throw
+            // UnrecoverableKeyException forever — tokenKey()
+            // returned null, every login failed to store, and
+            // only clearing app data recovered. The old
+            // ciphertext is unreadable either way; drop the
+            // dead alias and generate a fresh key so a new
+            // login can be stored.
+            try {
+                (keyStore.getEntry(TOKEN_KEY_ALIAS, null) as?
+                    java.security.KeyStore.SecretKeyEntry)?.secretKey
+            } catch (_: java.security.UnrecoverableKeyException) {
+                synchronized(tokenKeyLock) {
+                    runCatching { keyStore.deleteEntry(TOKEN_KEY_ALIAS) }
+                    generateTokenKey()
+                }
+            } ?: synchronized(tokenKeyLock) {
                 // Re-check inside the lock: another caller may
                 // have created the key while this one waited.
                 (keyStore.getEntry(TOKEN_KEY_ALIAS, null) as?
-                    java.security.KeyStore.SecretKeyEntry)?.secretKey ?: run {
-                val generator = javax.crypto.KeyGenerator
-                    .getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-                generator.init(
-                    android.security.keystore.KeyGenParameterSpec.Builder(
-                        TOKEN_KEY_ALIAS,
-                        android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
-                            android.security.keystore.KeyProperties.PURPOSE_DECRYPT
-                    ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
-                        .setEncryptionPaddings(
-                            android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE
-                        )
-                        .build()
-                )
-                generator.generateKey()
-                }
+                    java.security.KeyStore.SecretKeyEntry)?.secretKey
+                    ?: generateTokenKey()
             }
         }.getOrNull()
 
+        private fun encryptWithKey(
+            key: javax.crypto.SecretKey,
+            json: String
+        ): String {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+            val body = cipher.doFinal(json.toByteArray(Charsets.UTF_8))
+            return ENCRYPTED_PREFIX + android.util.Base64.encodeToString(
+                cipher.iv + body, android.util.Base64.NO_WRAP
+            )
+        }
+
         private fun encryptTokenJson(json: String): String? {
-            val key = tokenKey() ?: return null
-            return runCatching {
-                val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
-                val body = cipher.doFinal(json.toByteArray(Charsets.UTF_8))
-                ENCRYPTED_PREFIX + android.util.Base64.encodeToString(
-                    cipher.iv + body, android.util.Base64.NO_WRAP
-                )
-            }.getOrNull()
+            // Serialized so two writers cannot both delete a
+            // fresh key while recovering from invalidation.
+            return synchronized(tokenKeyLock) {
+                val key = tokenKey() ?: return@synchronized null
+                try {
+                    encryptWithKey(key, json)
+                } catch (_: java.security.InvalidKeyException) {
+                    // Audit-30 D3: KeyPermanentlyInvalidated-
+                    // Exception (an InvalidKeyException) — see
+                    // tokenKey(). Replace the dead key once.
+                    runCatching {
+                        java.security.KeyStore
+                            .getInstance("AndroidKeyStore")
+                            .apply { load(null) }
+                            .deleteEntry(TOKEN_KEY_ALIAS)
+                    }
+                    val fresh = tokenKey() ?: return@synchronized null
+                    runCatching { encryptWithKey(fresh, json) }
+                        .getOrNull()
+                } catch (_: Throwable) {
+                    null
+                }
+            }
         }
 
         private fun decryptTokenJson(stored: String): String? {
