@@ -157,12 +157,12 @@ object RepositoryManager {
         getKey<Array<RepositoryData>>("PREBUILT_REPOSITORIES") ?: emptyArray()
     }
     private val GH_REGEX =
-        Regex("^https://raw.githubusercontent.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+)/(.*)$")
+        Regex("(?i)^https://raw.githubusercontent.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+)/(.*)$")
 
     // Audit-4 #55: hoisted out of parseRepoUrl, which compiled
     // them (via toRegex()) on every call.
     private val REPO_SHORT_SCHEME_REGEX =
-        Regex("^(?:cloudstreamrepo://|https://cs\\.repo/\\??)")
+        Regex("(?i)^(?:cloudstreamrepo://|https://cs\\.repo/\\??)")
     private val REPO_SHORTCODE_REGEX = Regex("^[a-zA-Z0-9!_-]+$")
 
 
@@ -204,10 +204,19 @@ object RepositoryManager {
      * together, so every URL in that chain is upgraded as well.
      */
     fun upgradeToHttps(url: String): String {
-        return if (url.startsWith("http://")) {
-            "https://" + url.removePrefix("http://")
-        } else {
-            url
+        // Audit-30 D1: schemes are case-insensitive (OkHttp
+        // accepts "HTTP://host"), so a case-sensitive check let
+        // an uppercase plain-HTTP repo/plugin URL through
+        // un-upgraded — a network attacker could MITM the
+        // plugin list, its hashes and the plugin file itself.
+        // Normalize an uppercase HTTPS scheme too, so the
+        // startsWith("https://") gates downstream see it.
+        return when {
+            url.startsWith("http://", ignoreCase = true) ->
+                "https://" + url.substring("http://".length)
+            url.startsWith("https://", ignoreCase = true) ->
+                "https://" + url.substring("https://".length)
+            else -> url
         }
     }
 
@@ -215,7 +224,8 @@ object RepositoryManager {
         val fixedUrl = url.trim()
         // Audit-25 #41: anchor the scheme check — contains()
         // accepted "junk https://host" as a repository URL.
-        return if (fixedUrl.startsWith("http://") || fixedUrl.startsWith("https://")) {
+        return if (fixedUrl.startsWith("http://", ignoreCase = true) ||
+            fixedUrl.startsWith("https://", ignoreCase = true)) {
             // Audit-3 #11: a repository serves the plugin list AND
             // the hashes used to verify plugins; over plain HTTP a
             // network attacker can forge both together, so repo
@@ -229,7 +239,8 @@ object RepositoryManager {
                 // wrapper scheme, unusable as a repo URL.
                 // Return the stripped value, HTTPS-upgraded
                 // like the plain-URL branch above.
-                return@let if (!it.startsWith("http://") && !it.startsWith("https://"))
+                return@let if (!it.startsWith("http://", ignoreCase = true) &&
+                        !it.startsWith("https://", ignoreCase = true))
                     "https://${it}"
                 else upgradeToHttps(it)
             }
@@ -411,7 +422,7 @@ object RepositoryManager {
             // temp file unless the move consumed it.
             var tempMoved = false
             try {
-            val response = app.get(convertRawGitUrl(pluginUrl))
+            val response = app.get(convertRawGitUrl(upgradeToHttps(pluginUrl)))
             val body = response.okhttpResponse.body
             // Audit-23 #53: a 404/500 error page was copied
             // and installed as the plugin file.

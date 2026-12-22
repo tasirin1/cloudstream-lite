@@ -490,7 +490,8 @@ object AndroidRepositoryManager : RepositoryManager {
         )
         try {
         tempFile.outputStream().use { writeStream ->
-            val downloadResponse = app.get(convertRawGitUrl(source.pluginUrl))
+            val downloadResponse =
+                app.get(convertRawGitUrl(upgradeToHttps(source.pluginUrl)))
             if (downloadResponse.code !in 200..299) {
                 downloadResponse.body.close()
                 throw ErrorLoadingException(
