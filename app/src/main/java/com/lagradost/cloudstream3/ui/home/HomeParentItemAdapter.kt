@@ -54,9 +54,21 @@ open class ParentItemAdapter(
     diffCallback = BaseDiffCallback(
         itemSame = { a, b -> a.list.name == b.list.name },
         contentSame = { a, b ->
-            a.list.list == b.list.list
+            // Audit-30 #8: hasNext/isHorizontal flips with
+            // an identical poster list (final page of pure
+            // duplicates) were invisible to the diff, so
+            // the child adapter kept paging past the end.
+            a.list.list == b.list.list &&
+                a.hasNext == b.hasNext &&
+                a.list.isHorizontalImages == b.list.isHorizontalImages
         })
 ) {
+    // Audit-30 #9: provider name for the home grid, so
+    // a same-named category ("Trending") from another
+    // provider does not reuse this row's child adapter
+    // and its scroll position. Search leaves it empty.
+    var gridNamespace: String = ""
+
     companion object {
         val sharedPool =
             newSharedPool { setMaxRecycledViews(CONTENT, 4) }
@@ -93,7 +105,15 @@ open class ParentItemAdapter(
     ) {
         val binding = holder.view
         if (binding !is HomepageParentBinding) return
-        (binding.homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.submitList(item.list.list)
+        // Audit-30 #8: the payload-update path only
+        // submitted posters; title, orientation and
+        // hasNext stayed at the previous bind's values.
+        binding.homeChildMoreInfo.text = item.list.name
+        (binding.homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.apply {
+            isHorizontal = item.list.isHorizontalImages
+            hasNext = item.hasNext
+            submitList(item.list.list)
+        }
     }
 
     override fun onBindContent(
