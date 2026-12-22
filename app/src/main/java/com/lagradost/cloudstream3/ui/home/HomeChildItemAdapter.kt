@@ -121,6 +121,8 @@ open class HomeChildItemAdapter(
             })
     ) {
     var hasNext: Boolean = false
+    // Audit-30 #4: >0 only for the home category grid.
+    var gridSpan: Int = 0
     var isHorizontal: Boolean = false
         set(value) {
             field = value
@@ -229,6 +231,18 @@ open class HomeChildItemAdapter(
             nextFocusDown
         )
 
+        if (gridSpan > 0) {
+            // Audit-30 #4: every poster inherited the row's
+            // nextFocusUp (the shelf title), so D-pad UP
+            // from any grid row jumped out of the grid
+            // instead of to the row above; likewise LEFT
+            // must reach the nav rail only from column 0.
+            // Inner moves stay geometric (NO_ID).
+            holder.itemView.nextFocusUpId =
+                if (position < gridSpan) nextFocusUp ?: View.NO_ID else View.NO_ID
+            holder.itemView.nextFocusLeftId =
+                if (position % gridSpan == 0) R.id.nav_rail_view else View.NO_ID
+        }
         holder.itemView.tag = position
     }
 }

@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.home
 
+import android.annotation.SuppressLint
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
@@ -192,6 +193,17 @@ open class ParentItemAdapter(
                 }
                 homeChildRecyclerview.isNestedScrollingEnabled = true
                 homeChildRecyclerview.nextFocusLeftId = startFocus
+                (homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.let { child ->
+                    if (child.gridSpan != gridSpan) {
+                        child.gridSpan = gridSpan
+                        // Rebind visible posters so their
+                        // first-row/column focus ids match.
+                        if (child.itemCount > 0) {
+                            @SuppressLint("NotifyDataSetChanged")
+                            child.notifyDataSetChanged()
+                        }
+                    }
+                }
             } else {
                 homeChildRecyclerview.setLinearListLayout(
                     isHorizontal = true,
