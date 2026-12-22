@@ -36,14 +36,16 @@ object Levenshtein {
     private const val MAX_INPUT_LENGTH = 1024
 
     fun ratio(s1: String, s2: String, processor: (String) -> String = { it }): Int {
-        val p1 = processor(s1).take(MAX_INPUT_LENGTH)
-        val p2 = processor(s2).take(MAX_INPUT_LENGTH)
+        // Audit-30 C#10: bound before the processor too —
+        // it ran over the full unbounded input first.
+        val p1 = processor(s1.take(4096)).take(MAX_INPUT_LENGTH)
+        val p2 = processor(s2.take(4096)).take(MAX_INPUT_LENGTH)
         return round(100 * basicRatio(p1, p2)).toInt()
     }
 
     fun partialRatio(s1: String, s2: String, processor: (String) -> String = { it }): Int {
-        val p1 = processor(s1).take(MAX_INPUT_LENGTH)
-        val p2 = processor(s2).take(MAX_INPUT_LENGTH)
+        val p1 = processor(s1.take(4096)).take(MAX_INPUT_LENGTH)
+        val p2 = processor(s2.take(4096)).take(MAX_INPUT_LENGTH)
 
         val shorter: String
         val longer: String
@@ -61,7 +63,12 @@ object Levenshtein {
         val matchingBlocks = getMatchingBlocks(shorter.length, longer.length, getEditOps(shorter, longer))
         val scores = mutableListOf<Double>()
 
-        for (mb in matchingBlocks) {
+        // Audit-30 C#10: each block costs a full
+        // O(n*m) basicRatio; two long dissimilar titles
+        // yield hundreds of blocks (hundreds of millions
+        // of cell updates) for one comparison. The best
+        // block is virtually always among the first few.
+        for (mb in matchingBlocks.take(32)) {
             val dist = mb.dpos - mb.spos
             val longStart = if (dist > 0) dist else 0
             var longEnd = longStart + shorter.length
