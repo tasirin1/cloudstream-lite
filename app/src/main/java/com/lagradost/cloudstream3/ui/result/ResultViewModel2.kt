@@ -561,9 +561,12 @@ class ResultViewModel2 : ViewModel() {
             seasonToTxt(getSeason(season), season)
 
 
+        // Audit-30 A#25: compiled per episode before.
+        private val episodeNameRegex = Regex("^[eE]pisode [0-9]*(.*)")
+
         private fun filterName(name: String?): String? {
             if (name == null) return null
-            Regex("^[eE]pisode [0-9]*(.*)").find(name)?.groupValues?.get(1)?.let {
+            episodeNameRegex.find(name.take(500))?.groupValues?.get(1)?.let {
                 if (it.isEmpty())
                     return null
             }
@@ -2027,7 +2030,10 @@ class ResultViewModel2 : ViewModel() {
                     // all assume ascending episode numbers; a
                     // provider returning 100..1 produced reversed
                     // ranges and a "next" that went backwards.
-                    for ((index, i) in ep.value.sortedBy {
+                    // Audit-30 A#25: provider episode lists
+                    // were built unbounded (row + two DataStore
+                    // reads each). 20k is far past any series.
+                    for ((index, i) in ep.value.take(20_000).sortedBy {
                         (it.season?.times(10_000) ?: 0) + (it.episode ?: 0)
                     }.withIndex()) {
                         val episode = i.episode ?: (index + 1)
@@ -2085,7 +2091,8 @@ class ResultViewModel2 : ViewModel() {
                 val episodes: MutableMap<EpisodeIndexer, MutableList<ResultEpisode>> =
                     mutableMapOf()
                 val existingEpisodes = HashMap<Int, String>()
-                for ((index, episode) in loadResponse.episodes.sortedBy {
+                for ((index, episode) in loadResponse.episodes
+                    .take(20_000).sortedBy {
                     (it.season?.times(10_000) ?: 0) + (it.episode ?: 0)
                 }.withIndex()) {
                     val episodeIndex = episode.episode ?: (index + 1)
