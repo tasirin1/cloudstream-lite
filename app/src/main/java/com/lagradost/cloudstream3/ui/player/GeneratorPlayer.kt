@@ -810,14 +810,21 @@ class GeneratorPlayer : FullScreenPlayer() {
                             }
                         }
                     }
-                    val max = results.maxOfOrNull { it.size } ?: return@ioSafe
+                    // Audit-30 A#13: provider result lists
+                    // were unbounded — one provider returning
+                    // a million entities flooded the interleave
+                    // and the dialog list. Cap per provider
+                    // and in total.
+                    val capped = results.map { it.take(100) }
+                    val max = capped.maxOfOrNull { it.size } ?: return@ioSafe
 
                     // very ugly
                     val items = ArrayList<AbstractSubtitleEntities.SubtitleEntity>()
-                    val arrays = results.size
-                    for (index in 0 until max) {
+                    val arrays = capped.size
+                    outer@ for (index in 0 until max) {
                         for (i in 0 until arrays) {
-                            items.add(results[i].getOrNull(index) ?: continue)
+                            if (items.size >= 500) break@outer
+                            items.add(capped[i].getOrNull(index) ?: continue)
                         }
                     }
 
@@ -852,7 +859,9 @@ class GeneratorPlayer : FullScreenPlayer() {
                     ?: return@setOnClickListener,
                 true,
                 { }) { index ->
-                currentLanguageTagIETF = langTagsIETF[index]
+                // Audit-30 A#13: trust no dialog index.
+                currentLanguageTagIETF =
+                    langTagsIETF.getOrNull(index) ?: return@showDialog
                 binding.subtitlesSearch.setQuery(binding.subtitlesSearch.query, true)
             }
         }
@@ -871,6 +880,11 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
 
             binding.applyBtt.showProgress()
+            // Audit-30 A#13: a double tap started a second
+            // fetch whose handle overwrote the first — both
+            // then installed subtitles (and dismiss could
+            // only cancel the second). Cancel like search.
+            subtitleApplyJob?.cancel()
             subtitleApplyJob = ioSafe {
                 val apiResource =
                     Resource.fromResult(api.resource(currentSubtitle))
