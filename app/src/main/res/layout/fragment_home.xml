@@ -33,12 +33,6 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="500dp"
-                    android:alpha="0.25"
-                    android:background="@color/grayShimmer" />
-
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -90,7 +84,7 @@
                 android:nextFocusLeft="@id/home_change_api"
                 android:nextFocusRight="@id/home_preview_search_button"
                 android:nextFocusUp="@id/home_preview_reload_provider"
-                android:nextFocusDown="@id/home_preview_info_btt"
+                android:nextFocusDown="@id/home_provider_chips"
                 android:padding="10dp"
                 android:src="@drawable/ic_refresh"
                 android:tag="@string/tv_no_focus_tag"
@@ -106,7 +100,7 @@
                 android:contentDescription="@string/search"
                 android:nextFocusLeft="@id/home_change_api"
                 android:nextFocusRight="@id/home_switch_account"
-                android:nextFocusDown="@id/home_preview_info_btt"
+                android:nextFocusDown="@id/home_provider_chips"
                 android:padding="10dp"
                 android:src="@drawable/search_icon"
                 android:tag="@string/tv_no_focus_tag"
@@ -121,7 +115,7 @@
                 android:layout_gravity="end"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/account"
-                android:nextFocusLeft="@id/home_search"
+                android:nextFocusLeft="@id/home_change_api"
                 android:padding="10dp"
                 android:src="@drawable/ic_outline_account_circle_24" />
         </LinearLayout>

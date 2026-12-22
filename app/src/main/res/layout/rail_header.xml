@@ -12,7 +12,7 @@
             android:layout_height="24dp"
             app:itemIconTint="@color/item_select_color"
             android:focusable="true"
-            android:nextFocusRight="@id/home_preview_info_btt"
+            android:nextFocusRight="@id/home_provider_chips"
             android:src="@drawable/notifications_icon_selector"
             android:contentDescription="@string/account"
             app:tint="@color/item_select_color" />

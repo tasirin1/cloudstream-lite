@@ -11,11 +11,9 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.HomePageList
-import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.SearchResponse
-import com.lagradost.cloudstream3.amap
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.debugWarning
 import com.lagradost.cloudstream3.mvvm.launchSafe
@@ -29,7 +27,6 @@ import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchHelper
 import com.lagradost.cloudstream3.ui.search.SearchFragment
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterHomePageListByFilmQuality
-import com.lagradost.cloudstream3.utils.AppContextUtils.filterSearchResultByFilmQuality
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadResult
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
@@ -121,8 +118,6 @@ class HomeViewModel : ViewModel() {
     private val _currentAccount = MutableLiveData<DataStoreHelper.Account?>()
     val currentAccount: MutableLiveData<DataStoreHelper.Account?> = _currentAccount
 
-    private var currentPreviewList: List<SearchResponse> = listOf()
-
     private val _availableWatchStatusTypes =
         MutableLiveData<Pair<Set<WatchType>, Set<WatchType>>>()
     val availableWatchStatusTypes: LiveData<Pair<Set<WatchType>, Set<WatchType>>> =
@@ -131,17 +126,7 @@ class HomeViewModel : ViewModel() {
     val bookmarks: LiveData<Pair<Boolean, List<SearchResponse>>> = _bookmarks
 
     private val _resumeWatching = MutableLiveData<List<SearchResponse>>()
-    private val _preview = MutableLiveData<Resource<Pair<Boolean, List<LoadResponse>>>>()
-    private val previewResponses = CopyOnWriteArrayList<LoadResponse>()
-    // Audit-5 #40: this was a plain HashSet mutated from IO
-    // coroutines alongside the (already copy-on-write) response
-    // list — concurrent adds can corrupt a HashSet and lose
-    // entries, desyncing the "added" bookkeeping from the list.
-    private val previewResponsesAdded =
-        java.util.Collections.synchronizedSet(mutableSetOf<String>())
-
     val resumeWatching: LiveData<List<SearchResponse>> = _resumeWatching
-    val preview: LiveData<Resource<Pair<Boolean, List<LoadResponse>>>> = _preview
 
     // Audit-23 #50: cancel the previous load — without a job
     // handle a slow older load could post over a newer one
@@ -367,109 +352,8 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    // this is soo over engineered, but idk how I can make it clean without making the main api harder to use :pensive:
     fun expand(name: String) = viewModelScope.launchSafe {
         expandAndReturn(name)
-    }
-
-    // returns the amount of items added and modifies current
-    private suspend fun updatePreviewResponses(
-        current: MutableList<LoadResponse>,
-        alreadyAdded: MutableSet<String>,
-        shuffledList: List<SearchResponse>,
-        size: Int
-    ): Int {
-        var count = 0
-
-        val addItems = arrayListOf<SearchResponse>()
-        for (searchResponse in shuffledList) {
-            // Audit-11 #7: the contains/add pair must be ONE
-            // atomic step. The set is a synchronizedSet (each
-            // single op atomic), but this loop runs concurrently
-            // from the load() job and the load-more job — the
-            // same URL could pass contains() in both before
-            // either added it, producing duplicate preview rows.
-            val isNew = synchronized(alreadyAdded) {
-                if (alreadyAdded.contains(searchResponse.url)) {
-                    false
-                } else {
-                    alreadyAdded.add(searchResponse.url)
-                    true
-                }
-            }
-            if (isNew) {
-                addItems.add(searchResponse)
-                if (++count >= size) {
-                    break
-                }
-            }
-        }
-
-        // Audit-29 E#3: URLs are claimed before loading, and
-        // loadMore cancels the previous job — a cancelled
-        // batch kept its claims without ever adding the
-        // responses, so those titles were skipped in the
-        // preview carousel for the rest of the home session.
-        // Release this batch's claims on cancellation so a
-        // later load-more can retry them. (A completed load
-        // that merely failed keeps its claim: retrying the
-        // same broken title on every scroll would wedge
-        // load-more on it.)
-        val add = try {
-            addItems.amap { searchResponse ->
-                repo?.load(searchResponse.url)
-            }.mapNotNull { if (it != null && it is Resource.Success) it.value else null }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            synchronized(alreadyAdded) {
-                addItems.forEach { alreadyAdded.remove(it.url) }
-            }
-            throw e
-        }
-        current.addAll(add)
-        return add.size
-    }
-
-    private var addJob: Job? = null
-    fun loadMoreHomeScrollResponses() {
-        // Audit-5 #40: the previous job was overwritten without
-        // being cancelled, so rapid "load more" calls ran several
-        // expanders concurrently over the shared preview lists.
-        addJob?.cancel()
-        val loadIndex = homeLoadIndex
-        addJob = ioSafe {
-            updatePreviewResponses(previewResponses, previewResponsesAdded, currentPreviewList, 1)
-            if (loadIndex == homeLoadIndex) {
-                _preview.postValue(Resource.Success((previewResponsesAdded.size < currentPreviewList.size) to previewResponses.toList()))
-            }
-        }
-    }
-
-    // Hero preview from the active category's first
-    // items (in shelf order, not shuffled across every
-    // category as before).
-    private fun loadPreview(items: List<SearchResponse>, generation: Int) {
-        previewResponses.clear()
-        previewResponsesAdded.clear()
-        currentPreviewList = items
-        addJob?.cancel()
-        if (items.isEmpty()) {
-            _preview.postValue(Resource.Failure(false, "No homepage responses"))
-            return
-        }
-        _preview.postValue(Resource.Loading())
-        addJob = ioSafe {
-            updatePreviewResponses(previewResponses, previewResponsesAdded, items, 3)
-            if (generation != homeLoadIndex) return@ioSafe
-            if (previewResponses.isEmpty()) {
-                _preview.postValue(Resource.Failure(false, "No homepage responses"))
-            } else {
-                _preview.postValue(
-                    Resource.Success(
-                        (previewResponsesAdded.size < items.size) to previewResponses.toList()
-                    )
-                )
-            }
-        }
     }
 
     /** Chip tap: make [name] the one active home category. */
@@ -483,7 +367,6 @@ class HomeViewModel : ViewModel() {
                 if (generation != homeLoadIndex) return@ioSafe
                 _activeCategory.postValue(name)
                 _page.postValue(Resource.Success(expandableSnapshot()))
-                loadPreview(cached.list.list.toList(), generation)
                 return@ioSafe
             }
             val currentRepo = repo ?: return@ioSafe
@@ -514,9 +397,6 @@ class HomeViewModel : ViewModel() {
                 if (chosen != null) {
                     _activeCategory.postValue(chosen)
                     _page.postValue(Resource.Success(expandableSnapshot()))
-                    expandable[chosen]?.let {
-                        loadPreview(it.list.list.toList(), generation)
-                    }
                 }
             }
             // On failure keep the previous active category
@@ -536,21 +416,14 @@ class HomeViewModel : ViewModel() {
         expandable.clear()
 
         if (repo?.hasMainPage != true) {
-            // Audit-23 #50: a previous provider's load-more
-            // could still post Success over this None state.
-            addJob?.cancel()
             _categoryNames.postValue(emptyList())
             _activeCategory.postValue(null)
             _page.postValue(Resource.Success(emptyMap()))
-            _preview.postValue(Resource.Failure(false, "No homepage"))
             return@ioSafe
         }
 
 
         _page.postValue(Resource.Loading())
-        _preview.postValue(Resource.Loading())
-        // cancel the current preview expand as that is no longer relevant
-        addJob?.cancel()
 
         // Single active category: with several declared
         // categories fetch ONLY the first one; the rest
@@ -610,24 +483,7 @@ class HomeViewModel : ViewModel() {
                         _categoryNames.postValue(expandable.keys.toList())
                     }
 
-                    // Audit-26 #79: publish the home sections
-                    // FIRST. The preview fill loads up to 3
-                    // full LoadResponses from the provider;
-                    // awaiting it before posting _page held
-                    // the whole home screen hostage to the
-                    // slowest preview (or a hung provider
-                    // call).
                     _page.postValue(Resource.Success(expandableSnapshot()))
-
-                    val activeItems = activeName
-                        ?.let { expandable[it]?.list?.list }
-                        ?.distinctBy { it.url }?.toList()
-                        ?: emptyList()
-                    loadPreview(
-                        context?.filterSearchResultByFilmQuality(activeItems)
-                            ?: activeItems,
-                        generation
-                    )
                 } catch (e: Exception) {
                     logError(e)
                 }
@@ -638,8 +494,6 @@ class HomeViewModel : ViewModel() {
                 _activeCategory.postValue(null)
                 @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
                 _page.postValue(data!!)
-                @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
-                _preview.postValue(data!!)
             }
 
             else -> Unit
@@ -708,10 +562,6 @@ class HomeViewModel : ViewModel() {
         // Slim #23: QuickSearch is gone; home search lands on the
         // normal search screen (all providers, not just this one).
         activity.navigate(R.id.navigation_search, SearchFragment.newInstance(query))
-    }
-
-    fun queryTextChange(newText: String) {
-        // do nothing
     }
 
     fun loadStoredData() {
