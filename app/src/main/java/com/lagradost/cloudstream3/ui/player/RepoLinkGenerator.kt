@@ -115,6 +115,17 @@ class RepoLinkGenerator(
             cache.entries.removeIf {
                 unixTime - it.value.lastCachedTimestamp > 60 * 20
             }
+            // Audit-30 A#14: within the 20-minute window the
+            // episode map itself was unbounded — browsing many
+            // episodes retained every link/subtitle set. Keep
+            // the 64 most recent episodes.
+            while (cache.size > 64) {
+                val oldest = cache.entries
+                    .filter { it.key != (current.apiName to current.id) }
+                    .minByOrNull { it.value.lastCachedTimestamp }
+                    ?: break
+                cache.remove(oldest.key)
+            }
             cache[current.apiName to current.id] ?: Cache(
                 mutableSetOf(),
                 mutableSetOf(),
@@ -187,6 +198,14 @@ class RepoLinkGenerator(
                 // subtitles are replayed under their decoded
                 // name, so keying on the raw name would let a
                 // re-emitted subtitle in as a duplicate.
+                // Audit-30 A#14: a provider emitting subtitles
+                // without bound grew the cache (and dedup set)
+                // for the whole window. Real episodes carry a
+                // handful; 256 is generous.
+                if (synchronized(currentCache) {
+                        currentCache.subtitleCache.size >= 256
+                    }
+                ) return@loadLinks
                 val nameDecoded = correctFile.originalName.html().toString()
                     .trim() // `%3Ch1%3Esub%20name…` → `<h1>sub name…` → `sub name…`
                 if (correctFile.url.isBlank() ||
@@ -212,6 +231,11 @@ class RepoLinkGenerator(
                 if (added) subtitleCallback(updatedFile)
             },
             callback = { link ->
+                // Audit-30 A#14: same bound for links.
+                if (synchronized(currentCache) {
+                        currentCache.linkCache.size >= 512
+                    }
+                ) return@loadLinks
                 Log.d(TAG, "Loaded ExtractorLink: ${link.name} (${link.type})")
                 if (link.url.isBlank() ||
                     !currentLinksUrls.add(linkKey(link))
