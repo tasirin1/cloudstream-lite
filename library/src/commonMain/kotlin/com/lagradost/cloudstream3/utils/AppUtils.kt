@@ -87,6 +87,13 @@ object AppUtils {
 
     @InternalAPI
     fun <T : Any> parseJson(value: String, kClass: KClass<T>): T {
+        // Audit-30 C#11: depth was bounded, size was not —
+        // a 100 MB page body decoded into an object graph
+        // several times larger (twice, when the Jackson
+        // fallback re-parsed after a kotlinx failure).
+        if (value.length > 32_000_000) {
+            throw SerializationException("JSON input too large")
+        }
         checkJsonDepth(value)
         val serializer = kClass.serializerOrNull() ?: json.serializersModule.getContextual(kClass)
         if (serializer != null) {
@@ -114,6 +121,11 @@ object AppUtils {
         // nested JSON reached the recursive decoder. The
         // scan is duplicated inline on purpose: inlined
         // code must not call new library functions.
+        // Audit-30 C#11: inline-safe size bound (see the
+        // KClass overload).
+        if (value.length > 32_000_000) {
+            throw SerializationException("JSON input too large")
+        }
         run {
             var depth = 0
             var inString = false
