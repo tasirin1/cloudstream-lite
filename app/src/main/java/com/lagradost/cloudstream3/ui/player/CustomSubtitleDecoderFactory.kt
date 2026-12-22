@@ -78,6 +78,10 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
         private var overrideEncoding: String? = null
         val style: SaveCaptionStyle get() = SubtitlesFragment.getCurrentSavedStyle()
         private val locationRegex = Regex("""\{\\an(\d+)\}""", RegexOption.IGNORE_CASE)
+        private val controlCharsRegex = Regex("""[\p{Cntrl}\p{Cf}]""")
+        private val srtIndexRegex = Regex("""^1\s*\r?\n""")
+        private val srtTimingRegex =
+            Regex("""^\d{1,2}:\d{2}:\d{2}[,.]\d+\s*-->""")
 
         // Audit-4 #24: hoisted out of trimStr, which recompiled
         // it for every single cue.
@@ -162,11 +166,19 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
             // (italic/bold/font color from SRT/VTT/SSA). Edit a
             // SpannableStringBuilder in place so styling survives.
             val trimmed = SpannableStringBuilder(original)
-            while (trimmed.isNotEmpty() && trimmed.first().isWhitespace()) {
-                trimmed.delete(0, 1)
-            }
-            while (trimmed.isNotEmpty() && trimmed.last().isWhitespace()) {
-                trimmed.delete(trimmed.length - 1, trimmed.length)
+            // Audit-30 A#17: deleting one char at a time
+            // shifts the whole builder per char — a cue
+            // padded with megabytes of whitespace was
+            // quadratic. Delete each run once.
+            var start = 0
+            while (start < trimmed.length &&
+                trimmed[start].isWhitespace()
+            ) start++
+            if (start > 0) trimmed.delete(0, start)
+            var end = trimmed.length
+            while (end > 0 && trimmed[end - 1].isWhitespace()) end--
+            if (end < trimmed.length) {
+                trimmed.delete(end, trimmed.length)
             }
             // https://github.com/androidx/media/blob/main/libraries/extractor/src/main/java/androidx/media3/extractor/text/ssa/SsaStyle.java
             // exoplayer can already parse this, however for eg webvtt it fails
@@ -237,7 +249,12 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
             val encoding = overrideEncoding ?: detectedEncodingName ?: run {
                 val detector = UniversalDetector()
 
-                detector.handleData(byteArray, 0, byteArray.size)
+                // Audit-30 A#17: charset detection needs a
+                // sample, not the whole (possibly huge)
+                // first chunk fed through the detector.
+                detector.handleData(
+                    byteArray, 0, minOf(byteArray.size, 65_536)
+                )
                 detector.dataEnd()
 
                 detector.detectedCharset // "windows-1256"
@@ -278,9 +295,13 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
         // First we remove all invisible characters at the start, this is an issue in some subtitle files
         // Cntrl is control characters: https://en.wikipedia.org/wiki/Unicode_control_characters
         // Cf is formatting characters: https://www.compart.com/en/unicode/category/Cf
-        val controlCharsRegex = Regex("""[\p{Cntrl}\p{Cf}]""")
+        // Audit-30 A#17: hoisted — this regex was compiled
+        // on every parse call and matched per character.
         val trimmedText =
-            data.trimStart { it.isWhitespace() || controlCharsRegex.matches(it.toString()) }
+            data.trimStart {
+                it.isWhitespace() ||
+                    controlCharsRegex.matches(it.toString())
+            }
 
         //https://github.com/LagradOst/CloudStream-2/blob/ddd774ee66810137ff7bd65dae70bcf3ba2d2489/CloudStreamForms/CloudStreamForms/Script/MainChrome.cs#L388
         val subtitleParser = when {
@@ -297,9 +318,12 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
 
             // Audit-25 #39: indexless SRT starts with the timing
             // line, not "1".
-            trimmedText.startsWith("1", ignoreCase = true) ||
-                Regex("""^\d{1,2}:\d{2}:\d{2}[,.]\d+\s*-->""")
-                    .containsMatchIn(trimmedText) -> CustomSubripParser()
+            // Audit-30 A#17: any text starting with the
+            // digit 1 (a title, a year) was claimed as SRT.
+            // Require the index line shape or a timing line.
+            srtIndexRegex.containsMatchIn(trimmedText) ||
+                srtTimingRegex.containsMatchIn(trimmedText) ->
+                CustomSubripParser()
             fallbackFormat != null -> {
                 when (fallbackFormat.sampleMimeType) {
                     MimeTypes.TEXT_VTT -> WebvttParser()
@@ -354,12 +378,17 @@ class CustomDecoder(private val fallbackFormat: Format?) : SubtitleParser {
 
             // Do not apply the offset to the currentSubtitleCues as those are then used for sync subs
             synchronized(cuesLock) {
-                currentSubtitleCues.add(
-                    SubtitleCue(
-                        newCue.startTimeUs / 1000,
-                        newCue.durationUs / 1000,
-                        newCue.cues.map { it.text.toString() })
-                )
+                // Audit-30 A#17: retained cues were unbounded
+                // for the decoder's life; a hostile file with
+                // millions of cues grew this list forever.
+                if (currentSubtitleCues.size < 20_000) {
+                    currentSubtitleCues.add(
+                        SubtitleCue(
+                            newCue.startTimeUs / 1000,
+                            newCue.durationUs / 1000,
+                            newCue.cues.map { it.text.toString() })
+                    )
+                }
             }
 
             // offset timing for the final
