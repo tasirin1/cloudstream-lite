@@ -21,7 +21,8 @@ import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.databinding.FragmentHomeHeadBinding
 import com.lagradost.cloudstream3.databinding.FragmentHomeHeadTvBinding
 import com.lagradost.cloudstream3.mvvm.logError
-import com.lagradost.cloudstream3.mvvm.observe
+import androidx.lifecycle.Observer
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
@@ -415,35 +416,43 @@ class HomeParentItemAdapterPreview(
             group.isGone = clean.isEmpty()
         }
 
+        // Audit-30 #1 (E1/F1): the shared View.observe()
+        // helper calls removeObservers(owner) first, and
+        // the header shares the fragment view's lifecycle
+        // owner — attaching the header silently deleted
+        // the fragment's own apiName/activeCategory
+        // observers (stale provider label, cached-category
+        // switches never resubmitted). Observe directly,
+        // exactly once per holder, without removing
+        // anyone else's observers.
+        private var headerObserversAttached = false
+
         fun onViewAttachedToWindow() {
-            itemView.apply {
-                observe(viewModel.resumeWatching) {
-                    updateResume(it)
-                }
-                observe(viewModel.bookmarks) {
-                    updateBookmarks(it)
-                }
-                observe(viewModel.apiName) { apiName ->
-                    populateProviderChips(apiName)
-                }
-                observe(viewModel.categoryNames) { names ->
-                    categoryChipNames = names
-                    populateCategoryChips()
-                }
-                observe(viewModel.activeCategory) { active ->
-                    activeCategoryName = active
-                    populateCategoryChips()
-                }
-                observe(viewModel.availableWatchStatusTypes) { (checked, visible) ->
-                    for ((chip, watch) in toggleList) {
-                        chip.apply {
-                            isVisible = visible.contains(watch)
-                            isChecked = checked.contains(watch)
-                        }
+            if (headerObserversAttached) return
+            val owner = itemView.findViewTreeLifecycleOwner() ?: return
+            headerObserversAttached = true
+            viewModel.resumeWatching.observe(owner, Observer { updateResume(it) })
+            viewModel.bookmarks.observe(owner, Observer { updateBookmarks(it) })
+            viewModel.apiName.observe(owner, Observer { apiName ->
+                populateProviderChips(apiName)
+            })
+            viewModel.categoryNames.observe(owner, Observer { names ->
+                categoryChipNames = names
+                populateCategoryChips()
+            })
+            viewModel.activeCategory.observe(owner, Observer { active ->
+                activeCategoryName = active
+                populateCategoryChips()
+            })
+            viewModel.availableWatchStatusTypes.observe(owner, Observer { (checked, visible) ->
+                for ((chip, watch) in toggleList) {
+                    chip.apply {
+                        isVisible = visible.contains(watch)
+                        isChecked = checked.contains(watch)
                     }
-                    toggleListHolder?.isGone = visible.isEmpty()
                 }
-            }
+                toggleListHolder?.isGone = visible.isEmpty()
+            })
         }
     }
 }
