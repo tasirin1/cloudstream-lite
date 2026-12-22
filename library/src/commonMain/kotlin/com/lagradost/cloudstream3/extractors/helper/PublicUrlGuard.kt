@@ -253,9 +253,19 @@ internal fun headersForTarget(
     targetUrl: String,
 ): Map<String, String> {
     if (headers.isEmpty() || originUrl == null) return headers
-    fun hostOf(u: String): String? {
+    // Audit-30 C#1: identity is host AND effective port.
+    // Audit-27 stripped the port so an explicit :443 kept
+    // credentials, but that also kept them for
+    // https://example.com -> https://example.com:8443, a
+    // different service on the same host (shared hosting,
+    // a tenant's dev server) that never minted them.
+    // Normalise the default port instead of dropping it.
+    fun originOf(u: String): String? {
+        val scheme = u.substringBefore("://", "").lowercase()
         val afterScheme = u.substringAfter("://", "")
-        if (afterScheme.isEmpty()) return null
+        if (afterScheme.isEmpty() ||
+            (scheme != "http" && scheme != "https")
+        ) return null
         // Audit-28 #1: a backslash ends the authority for
         // WHATWG fetchers, so it ends it here too —
         // otherwise "https://evil\\@public.example" read
@@ -263,19 +273,36 @@ internal fun headersForTarget(
         val authority = afterScheme.substringBefore('/')
             .substringBefore('\\')
             .substringBefore('?').substringBefore('#')
-            .substringAfterLast('@').lowercase().trimEnd('.')
-        // Audit-27 (Sedang): strip the port — the same host
-        // on an explicit :443 is not a cross-host hop, and
-        // keeping the port stripped credentials from
-        // same-host redirects.
-        return if (authority.startsWith("[")) {
-            authority.substringBefore(']') + "]"
+            .substringAfterLast('@').lowercase()
+        val host: String
+        val portText: String?
+        if (authority.startsWith("[")) {
+            val close = authority.indexOf(']')
+            if (close < 0) return null
+            host = authority.substring(0, close + 1)
+            val rest = authority.substring(close + 1)
+            portText = when {
+                rest.isEmpty() -> null
+                rest.startsWith(":") -> rest.substring(1)
+                else -> return null
+            }
         } else {
-            authority.substringBefore(':')
+            host = authority.substringBefore(':').trimEnd('.')
+            portText = if (':' in authority) {
+                authority.substringAfter(':')
+            } else null
         }
+        if (host.isEmpty()) return null
+        val defaultPort = if (scheme == "https") 443 else 80
+        val port = when {
+            portText.isNullOrEmpty() -> defaultPort
+            else -> portText.toIntOrNull()
+                ?.takeIf { it in 1..65535 } ?: return null
+        }
+        return "$host:$port"
     }
-    val origin = hostOf(originUrl)
-    val target = hostOf(targetUrl)
+    val origin = originOf(originUrl)
+    val target = originOf(targetUrl)
     // Audit-29 C#7: an https -> http hop to the SAME host
     // still puts credentials on the wire in plaintext, and
     // an unparseable origin/target used to fail open with
