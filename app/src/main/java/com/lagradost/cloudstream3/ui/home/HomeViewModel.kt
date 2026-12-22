@@ -197,6 +197,7 @@ class HomeViewModel : ViewModel() {
     private fun loadAndCancel(api: MainAPI) {
         onGoingLoad?.cancel()
         selectJob?.cancel()
+        selectIndex++
         isCurrentlyLoadingName = api.name
         // Audit-27: claim the generation HERE, on the caller
         // thread. load() used to increment homeLoadIndex
@@ -243,6 +244,12 @@ class HomeViewModel : ViewModel() {
     private val _activeCategory = MutableLiveData<String?>(null)
     val activeCategory: LiveData<String?> = _activeCategory
     private var selectJob: Job? = null
+    // Audit-30 #5: chip-tap generation, claimed on the
+    // caller thread like homeLoadIndex. Cancelling
+    // selectJob alone does not stop a provider call that
+    // ignores cancellation: a slow first tap could post
+    // its category over a newer second tap.
+    @Volatile private var selectIndex = 0
 
     // Audit-8 #7: home-load generation. load() clears and
     // rebuilds the expandable map on provider/account switch or
@@ -360,11 +367,14 @@ class HomeViewModel : ViewModel() {
     fun selectCategory(name: String) {
         if (name == _activeCategory.value && expandable.containsKey(name)) return
         val generation = homeLoadIndex
+        val selectGeneration = ++selectIndex
         selectJob?.cancel()
         selectJob = ioSafe {
             // Cached category: no fetch, just switch.
             expandable[name]?.let { cached ->
-                if (generation != homeLoadIndex) return@ioSafe
+                if (generation != homeLoadIndex ||
+                    selectGeneration != selectIndex
+                ) return@ioSafe
                 _activeCategory.postValue(name)
                 _page.postValue(Resource.Success(expandableSnapshot()))
                 return@ioSafe
@@ -373,9 +383,13 @@ class HomeViewModel : ViewModel() {
             val sectionIndex = currentRepo.mainPage.indexOfFirst { it.name == name }
             if (sectionIndex < 0) return@ioSafe
             currentRepo.waitForHomeDelay()
-            if (generation != homeLoadIndex) return@ioSafe
+            if (generation != homeLoadIndex ||
+                selectGeneration != selectIndex
+            ) return@ioSafe
             val data = currentRepo.getMainPage(1, sectionIndex)
-            if (generation != homeLoadIndex) return@ioSafe
+            if (generation != homeLoadIndex ||
+                selectGeneration != selectIndex
+            ) return@ioSafe
             if (data is Resource.Success) {
                 var activeName: String? = null
                 data.value.forEach { home ->

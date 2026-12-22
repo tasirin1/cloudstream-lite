@@ -183,13 +183,21 @@ class RepoLinkGenerator(
             subtitleCallback = { file ->
                 Log.d(TAG, "Loaded SubtitleFile: ${file.lang}")
                 val correctFile = PlayerSubtitleHelper.getSubtitleData(file)
-                if (correctFile.url.isBlank() || !currentSubsUrls.add(subtitleKey(correctFile))) {
+                // Decode the name BEFORE the dedup key: cached
+                // subtitles are replayed under their decoded
+                // name, so keying on the raw name would let a
+                // re-emitted subtitle in as a duplicate.
+                val nameDecoded = correctFile.originalName.html().toString()
+                    .trim() // `%3Ch1%3Esub%20name…` → `<h1>sub name…` → `sub name…`
+                if (correctFile.url.isBlank() ||
+                    !currentSubsUrls.add(
+                        subtitleKey(correctFile.copy(originalName = nameDecoded))
+                    )
+                ) {
                     return@loadLinks
                 }
 
                 // this part makes sure that all names are unique for UX
-                val nameDecoded = correctFile.originalName.html().toString()
-                    .trim() // `%3Ch1%3Esub%20name…` → `<h1>sub name…` → `sub name…`
                 val suffixCount =
                     lastCountedSuffix.getOrPut(nameDecoded) { AtomicInteger(0) }.incrementAndGet()
 
