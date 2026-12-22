@@ -242,6 +242,11 @@ class PlayerGeneratorViewModel : ViewModel() {
      */
     private var currentLoadingEpisodeId: Int? = null
 
+    // Audit-30 A#19: episode whose next-links preload
+    // already completed (see preLoadNextLinks).
+    private var preloadedEpisodeId: Int? = null
+    private var preloadedEpisodeIndex: Int = -1
+
     var forceClearCache = false
 
     fun setSubtitleYear(year: Int?) {
@@ -281,8 +286,17 @@ class PlayerGeneratorViewModel : ViewModel() {
         val gen = generator
         val index = episodeIndex
         val id = gen?.getId(index)
-        // Do not preload if already loading
-        if (id == currentLoadingEpisodeId) return
+        // Do not preload if already loading. Audit-30 A#19:
+        // a null id equalled the initial null guard and
+        // preload never ran at all for such generators.
+        if (id != null && id == currentLoadingEpisodeId) return
+        // Audit-30 A#19: this is called on every position
+        // update past 80%; the guard only covered the
+        // in-flight window, so a finished preload restarted
+        // (cancelling itself) on the next update, forever.
+        if (index == preloadedEpisodeIndex &&
+            id == preloadedEpisodeId
+        ) return
 
         Log.i(TAG, "preLoadNextLinks")
         // Audit-7 #7: the preload gets its OWN job. It used to
@@ -321,6 +335,10 @@ class PlayerGeneratorViewModel : ViewModel() {
                     currentLoadingEpisodeId = null
                 }
             }
+            // Reached only when not cancelled (Cancellation-
+            // Exception rethrows above).
+            preloadedEpisodeId = id
+            preloadedEpisodeIndex = index
         }
     }
 
