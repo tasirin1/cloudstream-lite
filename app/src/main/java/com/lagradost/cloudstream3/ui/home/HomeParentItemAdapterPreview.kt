@@ -228,6 +228,11 @@ class HomeParentItemAdapterPreview(
             onClick: () -> Unit
         ): Chip {
             val chip = Chip(group.context).apply {
+                // Compact top: 28dp chips, no 48dp touch
+                // target inflating each row (D-pad/tap on
+                // the chip itself still works).
+                chipMinHeight = 28f * resources.displayMetrics.density
+                ensureMinTouchTargetSize(false)
                 this.text = text
                 tag = text
                 isCheckable = true
