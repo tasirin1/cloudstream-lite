@@ -24,16 +24,6 @@
             android:orientation="horizontal"
             android:paddingStart="10dp">
 
-            <!-- Compact entry to the dedicated watch-history
-                 page; replaces the old continue-watching shelf
-                 that wasted the top of home. -->
-            <com.google.android.material.chip.Chip
-                android:id="@+id/home_history_chip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:focusable="true"
-                android:text="@string/watch_history" />
-
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/home_provider_chips"
                 android:layout_width="wrap_content"

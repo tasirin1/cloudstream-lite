@@ -642,12 +642,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
              * highlight the wrong one in UI.
              */
             when (destination.id) {
-                // History is reached from home; keep Home lit.
-                R.id.navigation_history -> {
-                    navRailView.menu.findItem(R.id.navigation_home)?.isChecked = true
-                    navView.menu.findItem(R.id.navigation_home)?.isChecked = true
-                }
-
                 in listOf(
                     R.id.navigation_downloads,
                     R.id.navigation_download_child,
@@ -836,6 +830,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
                 for (focusView in arrayOf(
                     R.id.navigation_downloads,
                     R.id.navigation_home,
+                    R.id.navigation_history,
                     R.id.navigation_search,
                     R.id.navigation_library,
                     R.id.navigation_settings,

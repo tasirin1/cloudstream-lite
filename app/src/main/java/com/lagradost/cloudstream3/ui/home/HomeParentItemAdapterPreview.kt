@@ -32,7 +32,6 @@ import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
 import com.lagradost.cloudstream3.utils.UIHelper.fixPaddingStatusbarView
-import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
 
 class HomeParentItemAdapterPreview(
@@ -123,9 +122,6 @@ class HomeParentItemAdapterPreview(
             
         }
 
-        private val historyChip: Chip? =
-            itemView.findViewById(R.id.home_history_chip)
-
         private val bookmarkHolder: View = itemView.findViewById(R.id.home_bookmarked_holder)
         private val bookmarkRecyclerView: RecyclerView =
             itemView.findViewById(R.id.home_bookmarked_child_recyclerview)
@@ -173,11 +169,6 @@ class HomeParentItemAdapterPreview(
                 fixPaddingStatusbarView(homeNonePadding)
             }
 
-            historyChip?.setOnClickListener {
-                itemView.context?.getActivity()
-                    ?.navigate(R.id.navigation_history)
-            }
-
             for ((chip, watch) in toggleList) {
                 chip.isChecked = false
                 chip.setOnCheckedChangeListener { _, isChecked ->
@@ -190,17 +181,6 @@ class HomeParentItemAdapterPreview(
                     }
                 }
             }
-        }
-
-        // The continue-watching shelf moved to its own
-        // page; home keeps only this compact chip (with
-        // the item count) in the provider row, so the
-        // top of home is chips + grid and nothing else.
-        private fun updateResume(resumeWatching: List<SearchResponse>) {
-            val chip = historyChip ?: return
-            val base = chip.context.getString(R.string.watch_history)
-            chip.text = if (resumeWatching.isEmpty()) base
-            else "$base (${resumeWatching.size})"
         }
 
         private fun updateBookmarks(data: Pair<Boolean, List<SearchResponse>>) {
@@ -368,7 +348,6 @@ class HomeParentItemAdapterPreview(
             if (headerObserversAttached) return
             val owner = itemView.findViewTreeLifecycleOwner() ?: return
             headerObserversAttached = true
-            viewModel.resumeWatching.observe(owner, Observer { updateResume(it) })
             viewModel.bookmarks.observe(owner, Observer { updateBookmarks(it) })
             viewModel.apiName.observe(owner, Observer { apiName ->
                 populateProviderChips(apiName)
