@@ -26,6 +26,7 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.fixVisual
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.SubtitleHelper
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
+import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.getImageFromDrawable
 
 object SearchResultBuilder {
@@ -130,7 +131,24 @@ object SearchResultBuilder {
         cardText?.isVisible = showTitle
         cardView.isVisible = true
         if (!card.posterUrl.isNullOrEmpty()) {
+            // Perf (owner 2026-12-23): explicit decode cap
+            // for poster cards. Coil's view size resolver
+            // only knows the card size once the view is
+            // measured; a request started before that (first
+            // bind, recycled holder mid-layout) can decode
+            // far larger than the card. The card size is
+            // known without measuring: home cards carry it
+            // in layoutParams (114x180dp, scaled by the
+            // poster-size setting, swapped for horizontal
+            // images), search/library/history cards are
+            // screen-width/spanCount wide with a 1:1.5
+            // ratio. Precision stays Coil's INEXACT default,
+            // so this only caps, never forces an upscale.
+            // Detail poster/backdrop loads do not go
+            // through here and stay uncapped.
+            val (decodeWidth, decodeHeight) = posterDecodeSize(cardView, bg)
             cardView.loadImage(card.posterUrl, card.posterHeaders) {
+                size(decodeWidth, decodeHeight)
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }
             }
         } else cardView.loadImage(R.drawable.default_cover)
@@ -301,5 +319,32 @@ object SearchResultBuilder {
         textIsDub?.apply {
             backgroundTintList = ColorStateList.valueOf(context.colorFromAttribute(R.attr.textColor))
         }
+    }
+
+    // Absolute ceiling so no card path (extreme poster-size
+    // setting on a high-density screen) decodes a full-res
+    // poster into a grid cell. Normal cards are well under
+    // this: home 114x180dp, search/library/history at most
+    // screen-width/3 wide in portrait.
+    private const val MAX_POSTER_DECODE_WIDTH = 640
+    private const val MAX_POSTER_DECODE_HEIGHT = 960
+
+    private fun posterDecodeSize(cardView: ImageView, bg: CardView): Pair<Int, Int> {
+        val params = bg.layoutParams
+        val width = when {
+            params != null && params.width > 0 -> params.width
+            cardView.width > 0 -> cardView.width
+            else -> {
+                val context = cardView.context
+                val span = context.getSpanCount().coerceAtLeast(1)
+                (context.resources.displayMetrics.widthPixels / span).coerceAtLeast(1)
+            }
+        }.coerceIn(1, MAX_POSTER_DECODE_WIDTH)
+        val height = when {
+            params != null && params.height > 0 -> params.height
+            cardView.height > 0 -> cardView.height
+            else -> width * 3 / 2 // card ratio 1:1.5
+        }.coerceIn(1, MAX_POSTER_DECODE_HEIGHT)
+        return width to height
     }
 }
