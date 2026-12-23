@@ -7,6 +7,7 @@ import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.isGone
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewbinding.ViewBinding
@@ -142,6 +143,14 @@ open class ParentItemAdapter(
             // one shelf reuse another's adapter and scroll state.
             // CRC32 distributes uniformly, so an accidental
             // collision among a screenful of shelves is negligible.
+            if (gridMode) {
+                // Shelf title is hidden in grid mode (see
+                // below); D-pad UP from the first poster
+                // row goes geometric (bookmark row when
+                // visible, else the category chips). Set
+                // before the child adapter captures it.
+                homeChildRecyclerview.nextFocusUpId = View.NO_ID
+            }
             val childId = id + 100 + java.util.zip.CRC32().apply {
                 update(
                     (if (gridMode) gridNamespace + "\u0000" else "")
@@ -218,8 +227,10 @@ open class ParentItemAdapter(
                     (parentRecycler?.height ?: 0).takeIf { it > 0 }
                         ?: homeChildRecyclerview.resources.displayMetrics.heightPixels
                 val density = homeChildRecyclerview.resources.displayMetrics.density
-                val titleHeight = homeChildMoreInfo.height.takeIf { it > 0 }
-                    ?: (48 * density).toInt()
+                // Grid mode hides the shelf title below
+                // (the active category chip already names
+                // it), so it takes no height here.
+                val titleHeight = 0
                 // Header (chips + optional watch/bookmark
                 // rows) is item 0; subtract its real height
                 // so header + title + grid fit one screen.
@@ -290,6 +301,10 @@ open class ParentItemAdapter(
                 }
             }
             homeChildMoreInfo.text = info.name
+            // Home grid: the active category chip already
+            // shows this name; the duplicate title row
+            // only ate top space. Search rows keep it.
+            homeChildMoreInfo.isGone = gridMode
 
             // Audit-4 #15: this bind runs for every (re)bind and the
             // listener was never removed, so a recycled row

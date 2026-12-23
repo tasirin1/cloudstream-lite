@@ -32,7 +32,6 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE_BACKUP
 import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.DataStoreHelper.deleteAllResumeStateIds
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllResumeStateIds
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllWatchStateIds
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getBookmarkedData
@@ -98,11 +97,6 @@ class HomeViewModel : ViewModel() {
             }
             return resumeWatchingResult
         }
-    }
-
-    fun deleteResumeWatching() {
-        deleteAllResumeStateIds()
-        loadResumeWatching()
     }
 
     fun deleteBookmarks(list: List<SearchResponse>) {

@@ -6,8 +6,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
-import androidx.appcompat.app.AlertDialog
-import androidx.core.content.ContextCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
@@ -21,26 +19,20 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.databinding.FragmentHomeHeadBinding
 import com.lagradost.cloudstream3.databinding.FragmentHomeHeadTvBinding
-import com.lagradost.cloudstream3.mvvm.logError
 import androidx.lifecycle.Observer
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
-import com.lagradost.cloudstream3.ui.result.START_ACTION_RESUME_LATEST
 import com.lagradost.cloudstream3.ui.result.LinearListLayout
 import com.lagradost.cloudstream3.ui.result.setLinearListLayout
-import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_SHOW_METADATA
-import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterProviderByPreferredMedia
-import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
-import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showOptionSelectStringRes
 import com.lagradost.cloudstream3.utils.UIHelper.fixPaddingStatusbarView
+import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
 
 class HomeParentItemAdapterPreview(
@@ -76,15 +68,6 @@ class HomeParentItemAdapterPreview(
             val params = binding.horizontalScrollChips.layoutParams as ViewGroup.MarginLayoutParams
             params.marginEnd = marginInPixels
             binding.horizontalScrollChips.layoutParams = params
-            binding.homeWatchParentItemTitle.setCompoundDrawablesWithIntrinsicBounds(
-                null,
-                null,
-                ContextCompat.getDrawable(
-                    parent.context,
-                    R.drawable.ic_baseline_arrow_forward_24
-                ),
-                null
-            )
         }
 
         return HeaderViewHolder(binding, viewModel, categoryClickCallback)
@@ -112,111 +95,17 @@ class HomeParentItemAdapterPreview(
         override fun save(): Bundle =
             Bundle().apply {
                 putParcelable(
-                    "resumeRecyclerView",
-                    resumeRecyclerView.layoutManager?.onSaveInstanceState()
-                )
-                putParcelable(
                     "bookmarkRecyclerView",
                     bookmarkRecyclerView.layoutManager?.onSaveInstanceState()
                 )
             }
 
         override fun restore(state: Bundle) {
-            state.getSafeParcelable<Parcelable>("resumeRecyclerView")?.let { recycle ->
-                resumeRecyclerView.layoutManager?.onRestoreInstanceState(recycle)
-            }
             state.getSafeParcelable<Parcelable>("bookmarkRecyclerView")?.let { recycle ->
                 bookmarkRecyclerView.layoutManager?.onRestoreInstanceState(recycle)
             }
         }
 
-        private val resumeAdapter = ResumeItemAdapter(
-            nextFocusUp = itemView.nextFocusUpId,
-            nextFocusDown = itemView.nextFocusDownId,
-            removeCallback = { v ->
-                try {
-                    val context = v.context ?: return@ResumeItemAdapter
-                    val builder: AlertDialog.Builder =
-                        AlertDialog.Builder(context)
-                    // Copy pasted from https://github.com/recloudstream/cloudstream/pull/1658/files
-                    builder.apply {
-                        setTitle(R.string.clear_history)
-                        setMessage(
-                            context.getString(R.string.delete_message).format(
-                                context.getString(
-                                    R.string.continue_watching
-                                )
-                            )
-                        )
-                        setNegativeButton(R.string.cancel) { _, _ -> /*NO-OP*/ }
-                        setPositiveButton(R.string.delete) { _, _ ->
-                            DataStoreHelper.deleteAllResumeStateIds()
-                            viewModel.reloadStored()
-                        }
-                        show().setDefaultFocus()
-                    }
-                } catch (t: Throwable) {
-                    // This may throw a formatting error
-                    logError(t)
-                }
-            },
-            clickCallback = { callback ->
-                if (callback.action != SEARCH_ACTION_SHOW_METADATA) {
-                    viewModel.click(callback)
-                    return@ResumeItemAdapter
-                }
-                // Audit-28: showOptionSelectStringRes ignores
-                // its tvOptions list and always shows the first
-                // list, so the TV long-press menu never offered
-                // Play. Pass the TV list as the shown options
-                // on TV layouts and map indices accordingly.
-                val tvMenu = isLayout(TV or EMULATOR)
-                callback.view.context?.getActivity()?.showOptionSelectStringRes(
-                    callback.view,
-                    callback.card.posterUrl,
-                    if (tvMenu) listOf(
-                        R.string.action_open_play,
-                        R.string.action_open_watching,
-                        R.string.action_remove_watching
-                    ) else listOf(
-                        R.string.action_open_watching,
-                        R.string.action_remove_watching
-                    )
-                ) { (_, actionId) ->
-                    when (actionId + if (tvMenu) 0 else 1) {
-                        // play
-                        0 -> {
-                            viewModel.click(
-                                SearchClickCallback(
-                                    START_ACTION_RESUME_LATEST,
-                                    callback.view,
-                                    -1,
-                                    callback.card
-                                )
-                            )
-                        }
-                        //info
-                        1 -> {
-                            viewModel.click(
-                                SearchClickCallback(
-                                    SEARCH_ACTION_LOAD,
-                                    callback.view,
-                                    -1,
-                                    callback.card
-                                )
-                            )
-                        }
-                        // remove
-                        2 -> {
-                            val card = callback.card
-                            if (card is DataStoreHelper.ResumeWatchingResult) {
-                                DataStoreHelper.removeLastWatched(card.parentId)
-                                viewModel.reloadStored()
-                            }
-                        }
-                    }
-                }
-            })
         private val bookmarkAdapter = HomeChildItemAdapter(
             id = "bookmarkAdapter".hashCode(),
             nextFocusUp = itemView.nextFocusUpId,
@@ -234,9 +123,9 @@ class HomeParentItemAdapterPreview(
             
         }
 
-        private val resumeHolder: View = itemView.findViewById(R.id.home_watch_holder)
-        private val resumeRecyclerView: RecyclerView =
-            itemView.findViewById(R.id.home_watch_child_recyclerview)
+        private val historyChip: Chip? =
+            itemView.findViewById(R.id.home_history_chip)
+
         private val bookmarkHolder: View = itemView.findViewById(R.id.home_bookmarked_holder)
         private val bookmarkRecyclerView: RecyclerView =
             itemView.findViewById(R.id.home_bookmarked_child_recyclerview)
@@ -256,14 +145,8 @@ class HomeParentItemAdapterPreview(
         fun bind() = Unit
 
         init {
-            resumeRecyclerView.adapter = resumeAdapter
             bookmarkRecyclerView.setRecycledViewPool(HomeChildItemAdapter.sharedPool)
             bookmarkRecyclerView.adapter = bookmarkAdapter
-
-            resumeRecyclerView.setLinearListLayout(
-                nextLeft = R.id.nav_rail_view,
-                nextRight = FOCUS_SELF
-            )
 
             bookmarkRecyclerView.setLinearListLayout(
                 nextLeft = R.id.nav_rail_view,
@@ -275,7 +158,7 @@ class HomeParentItemAdapterPreview(
                 // as home rows on TV/STB — no prefetch binding
                 // (poster Coil loads) beyond the visible
                 // posters, one cached holder.
-                listOf(resumeRecyclerView, bookmarkRecyclerView).forEach { row ->
+                listOf(bookmarkRecyclerView).forEach { row ->
                     row.setItemViewCacheSize(1)
                     row.layoutManager?.apply {
                         isItemPrefetchEnabled = false
@@ -288,6 +171,11 @@ class HomeParentItemAdapterPreview(
             // keep them clear of the phone status bar.
             if (!isLayout(TV or EMULATOR)) {
                 fixPaddingStatusbarView(homeNonePadding)
+            }
+
+            historyChip?.setOnClickListener {
+                itemView.context?.getActivity()
+                    ?.navigate(R.id.navigation_history)
             }
 
             for ((chip, watch) in toggleList) {
@@ -304,33 +192,15 @@ class HomeParentItemAdapterPreview(
             }
         }
 
+        // The continue-watching shelf moved to its own
+        // page; home keeps only this compact chip (with
+        // the item count) in the provider row, so the
+        // top of home is chips + grid and nothing else.
         private fun updateResume(resumeWatching: List<SearchResponse>) {
-            resumeHolder.isVisible = resumeWatching.isNotEmpty()
-            resumeAdapter.submitList(resumeWatching)
-
-            if (
-                binding is FragmentHomeHeadBinding ||
-                binding is FragmentHomeHeadTvBinding &&
-                isLayout(EMULATOR)
-            ) {
-                val title = (binding as? FragmentHomeHeadBinding)?.homeWatchParentItemTitle
-                    ?: (binding as? FragmentHomeHeadTvBinding)?.homeWatchParentItemTitle
-
-                title?.setOnClickListener {
-                    viewModel.popup(
-                        HomeViewModel.ExpandableHomepageList(
-                            HomePageList(
-                                title.text.toString(),
-                                resumeWatching,
-                                false
-                            ), 1, false
-                        ),
-                        deleteCallback = {
-                            viewModel.deleteResumeWatching()
-                        }
-                    )
-                }
-            }
+            val chip = historyChip ?: return
+            val base = chip.context.getString(R.string.watch_history)
+            chip.text = if (resumeWatching.isEmpty()) base
+            else "$base (${resumeWatching.size})"
         }
 
         private fun updateBookmarks(data: Pair<Boolean, List<SearchResponse>>) {
