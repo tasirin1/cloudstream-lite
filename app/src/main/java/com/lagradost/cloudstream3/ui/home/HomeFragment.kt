@@ -1124,6 +1124,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         for (focusView in arrayOf(
             R.id.navigation_downloads,
             R.id.navigation_home,
+            R.id.navigation_history,
             R.id.navigation_search,
             R.id.navigation_library,
             R.id.navigation_settings,

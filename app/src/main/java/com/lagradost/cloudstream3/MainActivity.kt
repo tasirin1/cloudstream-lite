@@ -1575,6 +1575,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener {
                 R.id.nav_footer_profile_card
             for (id in arrayOf(
                 R.id.navigation_home,
+                R.id.navigation_history,
                 R.id.navigation_search,
                 R.id.navigation_library,
                 R.id.navigation_downloads,
