@@ -232,7 +232,6 @@ class HomeParentItemAdapterPreview(
                 // target inflating each row (D-pad/tap on
                 // the chip itself still works).
                 chipMinHeight = 28f * resources.displayMetrics.density
-                ensureMinTouchTargetSize(false)
                 this.text = text
                 tag = text
                 isCheckable = true
