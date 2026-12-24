@@ -69,7 +69,7 @@
             android:nextFocusUp="@id/history_clear"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:paddingBottom="16dp"
+            android:paddingBottom="2dp"
             tools:listitem="@layout/search_result_grid" />
 
         <TextView

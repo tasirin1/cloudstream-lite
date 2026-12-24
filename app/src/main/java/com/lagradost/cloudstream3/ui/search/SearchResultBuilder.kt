@@ -138,7 +138,7 @@ object SearchResultBuilder {
             // bind, recycled holder mid-layout) can decode
             // far larger than the card. The card size is
             // known without measuring: home cards carry it
-            // in layoutParams (114x180dp, scaled by the
+            // in layoutParams (114x171dp, scaled by the
             // poster-size setting, swapped for horizontal
             // images), search/library/history cards are
             // screen-width/spanCount wide with a 1:1.5
@@ -324,7 +324,7 @@ object SearchResultBuilder {
     // Absolute ceiling so no card path (extreme poster-size
     // setting on a high-density screen) decodes a full-res
     // poster into a grid cell. Normal cards are well under
-    // this: home 114x180dp, search/library/history at most
+    // this: home 114x171dp, search/library/history at most
     // screen-width/3 wide in portrait.
     private const val MAX_POSTER_DECODE_WIDTH = 640
     private const val MAX_POSTER_DECODE_HEIGHT = 960

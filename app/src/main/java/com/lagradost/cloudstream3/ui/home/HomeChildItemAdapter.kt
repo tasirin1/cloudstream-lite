@@ -116,7 +116,10 @@ open class HomeChildItemAdapter(
             // Scale by +10% per step
             val mul = 1.0f + scale * 0.1f
             minPosterSize = (114.toPx.toFloat() * mul).toInt()
-            maxPosterSize = (180.toPx.toFloat() * mul).toInt()
+            // Standard 2:3 poster ratio (114x171dp). The old
+            // 180dp height added 9dp of dead pitch to every
+            // grid row, pushing the next row off the bottom.
+            maxPosterSize = (171.toPx.toFloat() * mul).toInt()
         }
 
         fun updateLayoutParms(layout: FrameLayout, width: Int, height: Int) {
