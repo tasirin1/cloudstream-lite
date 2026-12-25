@@ -1,0 +1,24 @@
+# Konfigurasi detekt: aturan bawaan detekt 1.23.8 berlaku penuh
+# (--build-upon-default-config pada tugas :detekt di build.gradle.kts
+# akar); berkas ini hanya memaku ambang gagal dan pengecualian sempit
+# untuk skrip build. Temuan lama yang sudah ada sebelum gerbang ini
+# dipasang tercatat di config/detekt/baseline.xml — utang lama
+# terlihat, temuan baru menggagalkan CI.
+build:
+  maxIssues: 0
+  excludeCorrectable: false
+config:
+  validation: true
+  warningsAsErrors: false
+  checkExhaustiveness: false
+  excludes: ''
+complexity:
+  # Blok DSL Gradle memang bersarang dalam (android > defaultConfig);
+  # kedalaman sarang skrip build bukan bau kode aplikasi.
+  NestedBlockDepth:
+    excludes: ['**/*.kts']
+style:
+  # Angka di skrip build adalah konfigurasi (compileSdk, minSdk, versi),
+  # bukan magic number logika; berkas .kt tetap kena aturan ini.
+  MagicNumber:
+    excludes: ['**/*.kts']

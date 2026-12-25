@@ -291,6 +291,18 @@ WAJIB dicatat di tabel ini pada commit yang sama.
 - Vonis kualitas kode bersandar pada `Fork Build` dan
   `pull_request.yml` (Artifact Build: `checkKotlinAbi` + assemble +
   lint + check).
+- **Gerbang audit (2026-12-25, perintah owner "Pasang yang
+  kurang")**: tiga workflow baru jalan pada push `master` + PR —
+  `detekt.yml` (detekt 1.23.8 sebagai CLI lewat tugas `:detekt` di
+  `build.gradle.kts` akar, BUKAN plugin Gradle: plugin 1.23.8
+  dibangun untuk Gradle 8.12.1/Kotlin 2.0.21 sedangkan repo ini
+  Gradle 9.4.1/Kotlin 2.4.0; cakupan app+library+shared+skrip .kts,
+  config `config/detekt/detekt.yml`, temuan lama di
+  `config/detekt/baseline.xml`, temuan baru menggagalkan CI;
+  baseline dibuat ulang hanya lewat `workflow_dispatch` input
+  `buat-baseline`), `codeql.yml` (java-kotlin, build manual
+  `assemblePrereleaseDebug`, mingguan), dan `gitleaks.yml` (pindai
+  secret seluruh riwayat, tanpa paths-ignore).
 - Workflow mengabaikan perubahan `*.md` (`paths-ignore`), jadi
   commit dokumen saja tidak memicu build.
 

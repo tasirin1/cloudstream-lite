@@ -1,0 +1,90 @@
+name: Detekt (audit statis Kotlin)
+
+# Gerbang detekt 1.23.8 (tugas :detekt di build.gradle.kts akar).
+# Temuan lama tercatat di config/detekt/baseline.xml; temuan BARU
+# menggagalkan workflow ini. Baseline dibuat ulang hanya lewat
+# workflow_dispatch dengan input buat-baseline=true, lalu artefak
+# baseline-detekt diunduh dan di-commit secara sadar.
+
+on:
+  push:
+    branches: ["master"]
+    paths-ignore:
+      - '**.md'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      buat-baseline:
+        description: "Buat ulang baseline detekt dan unggah sebagai artefak"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: detekt-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  detekt:
+    name: Detekt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+
+      - name: Buat baseline detekt
+        if: ${{ inputs.buat-baseline == true }}
+        run: |
+          mkdir -p build/reports/detekt
+          ./gradlew --no-daemon :detektBaseline
+          echo "Jumlah temuan baseline:"
+          grep -c '<ID>' config/detekt/baseline.xml || true
+
+      - name: Unggah baseline detekt
+        if: ${{ inputs.buat-baseline == true }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: baseline-detekt
+          path: config/detekt/baseline.xml
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Detekt (analisis statis Kotlin)
+        if: ${{ inputs.buat-baseline != true }}
+        run: |
+          mkdir -p build/reports/detekt
+          ./gradlew --no-daemon :detekt
+
+      - name: Tampilkan laporan detekt di log
+        if: ${{ always() && inputs.buat-baseline != true }}
+        run: |
+          if [ -f build/reports/detekt/detekt.txt ]; then
+            cat build/reports/detekt/detekt.txt
+          else
+            echo "Laporan detekt tidak ditemukan."
+          fi
+
+      - name: Unggah laporan detekt
+        if: ${{ always() && inputs.buat-baseline != true }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: laporan-detekt
+          path: build/reports/detekt/
+          if-no-files-found: ignore
+          retention-days: 7
