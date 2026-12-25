@@ -298,7 +298,8 @@ WAJIB dicatat di tabel ini pada commit yang sama.
   dibangun untuk Gradle 8.12.1/Kotlin 2.0.21 sedangkan repo ini
   Gradle 9.4.1/Kotlin 2.4.0; cakupan app+library+shared+skrip .kts,
   config `config/detekt/detekt.yml`, temuan lama di
-  `config/detekt/baseline.xml`, temuan baru menggagalkan CI;
+  `config/detekt/baseline.xml` (2.967 temuan lama saat dipasang),
+  temuan baru menggagalkan CI;
   baseline dibuat ulang hanya lewat `workflow_dispatch` input
   `buat-baseline`), `codeql.yml` (java-kotlin, build manual
   `assemblePrereleaseDebug`, mingguan), dan `gitleaks.yml` (pindai
